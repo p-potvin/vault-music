@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node tests/run_tests.js"
+    "test": "node tests/run_tests.js",
+    "desktop": "npm --prefix desktop start",
+    "desktop:install": "npm --prefix desktop install"
   },
   "keywords": [
     "music",
