@@ -1,0 +1,214 @@
+/**
+ * Shrinks songs to AAC 128 kbps (.m4a) to keep the library small while staying listenable.
+ *
+ * A file is re-encoded only when it saves space:
+ *   - lossless (FLAC, ALAC, WAV, AIFF, APE, WavPack): always;
+ *   - lossy above COMPRESS_SKIP_KBPS (170: anything ~160k or below is left alone, since a second lossy pass costs
+ *     quality and saves little);
+ *   - and only when the estimated result is under 90 % of the file (checked again on the real result).
+ *
+ * Tags and the cover picture are copied. The result replaces the original: `song.mp3` becomes `song.m4a`, and the
+ * sidecars named after the full file name (`song.mp3.json`, `song.mp3.meta.json`, vault-explorer's sidecar-names.js)
+ * are renamed with it; stem-named ones (`song.nfo`, `song.json`) need nothing.
+ *
+ * Measured Sat 28 Nov 2026 on the Ryzen 5 7600X, one ffmpeg per core: ~100-130x real time for AAC; the whole
+ * 87 h library is ~7-8 min with 12 workers. Audio encoders are CPU-only (NVENC/AMF are video encoders).
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
+const config = require('../config');
+
+const LOSSLESS_CODECS = new Set(['flac', 'alac', 'ape', 'wavpack', 'tta', 'mlp', 'truehd']);
+const AUDIO_EXT = new Set(['.mp3', '.flac', '.m4a', '.wav', '.ogg', '.aac', '.opus', '.wma', '.aiff', '.aif', '.ape', '.wv']);
+
+function run(cmd, args, { timeout = 10 * 60 * 1000 } = {}) {
+    return new Promise((resolve, reject) => {
+        execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+            if (err) {
+                err.stderr = stderr;
+                reject(err);
+            } else {
+                resolve(stdout);
+            }
+        });
+    });
+}
+
+class CompressionService {
+    constructor({
+        ffmpeg = config.FFMPEG_PATH,
+        ffprobe = config.FFPROBE_PATH,
+        bitrateKbps = config.COMPRESS_BITRATE_KBPS,
+        skipKbps = config.COMPRESS_SKIP_KBPS,
+        concurrency = Math.max(1, os.cpus().length - 2),
+    } = {}) {
+        this.ffmpeg = ffmpeg;
+        this.ffprobe = ffprobe;
+        this.bitrateKbps = bitrateKbps;
+        this.skipKbps = skipKbps;
+        this.concurrency = concurrency;
+    }
+
+    async probe(file) {
+        const out = await run(this.ffprobe, [
+            '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file,
+        ], { timeout: 60000 });
+        const data = JSON.parse(out);
+        const audio = (data.streams || []).find(s => s.codec_type === 'audio');
+        const cover = (data.streams || []).find(s => s.codec_type === 'video');
+        const duration = parseFloat((data.format && data.format.duration) || (audio && audio.duration) || 0);
+        const size = parseInt((data.format && data.format.size) || 0, 10) || fs.statSync(file).size;
+        const coverBytes = cover ? (parseInt(cover.tags && cover.tags.NUMBER_OF_BYTES, 10) || 0) : 0;
+        // the audio stream's own bitrate when given (a cover inflates the container's), else the container's
+        let kbps = parseInt((audio && audio.bit_rate) || 0, 10) / 1000;
+        if (!kbps && duration > 0) kbps = ((size - coverBytes) * 8) / duration / 1000;
+        return {
+            codec: audio ? audio.codec_name : null,
+            kbps: Math.round(kbps),
+            duration,
+            size,
+            hasCover: Boolean(cover),
+        };
+    }
+
+    /** { compress: bool, reason } for a probed file. Pure: tests call it directly. */
+    decide(info) {
+        if (!info.codec) return { compress: false, reason: 'no audio stream' };
+        if (!(info.duration > 0)) return { compress: false, reason: 'unknown duration' };
+        const lossless = LOSSLESS_CODECS.has(info.codec) || info.codec.startsWith('pcm_');
+        if (!lossless && info.kbps <= this.skipKbps) {
+            return { compress: false, reason: `already ${info.kbps} kbps (<= ${this.skipKbps})` };
+        }
+        const estimate = (info.duration * this.bitrateKbps * 1000) / 8 + 64 * 1024; // + container and cover margin
+        if (estimate >= info.size * 0.9) {
+            return { compress: false, reason: 'would not save space' };
+        }
+        return {
+            compress: true,
+            reason: lossless ? `lossless ${info.codec}` : `${info.codec} ${info.kbps} kbps`,
+            estimatedBytes: Math.round(estimate),
+        };
+    }
+
+    _encodeArgs(input, output, withCover) {
+        const args = ['-v', 'error', '-y', '-i', input, '-map', '0:a:0'];
+        if (withCover) args.push('-map', '0:v:0?', '-c:v', 'copy', '-disposition:v:0', 'attached_pic');
+        args.push('-c:a', 'aac', '-b:a', `${this.bitrateKbps}k`, '-map_metadata', '0', '-movflags', '+faststart', output);
+        return args;
+    }
+
+    /** Renames the sidecars named after the whole file (`song.mp3.json` -> `song.m4a.json`). */
+    _moveSidecars(from, to) {
+        if (from === to) return;
+        for (const suffix of ['.json', '.meta.json']) {
+            const src = from + suffix;
+            const dst = to + suffix;
+            if (fs.existsSync(src) && !fs.existsSync(dst)) fs.renameSync(src, dst);
+        }
+    }
+
+    /**
+     * Compresses one file in place (see the header). Returns { file, action: 'compressed'|'skipped'|'planned'|'error',
+     * reason, before, after, output }.
+     */
+    async compressFile(file, { dryRun = false } = {}) {
+        let info;
+        try {
+            info = await this.probe(file);
+        } catch (err) {
+            return { file, action: 'error', reason: `probe failed: ${(err.stderr || err.message).trim()}` };
+        }
+        const decision = this.decide(info);
+        if (!decision.compress) return { file, action: 'skipped', reason: decision.reason, before: info.size };
+
+        const dir = path.dirname(file);
+        const stem = path.basename(file, path.extname(file));
+        const target = path.join(dir, `${stem}.m4a`);
+        if (target.toLowerCase() !== file.toLowerCase() && fs.existsSync(target)) {
+            return { file, action: 'skipped', reason: `${stem}.m4a already exists`, before: info.size };
+        }
+        if (dryRun) {
+            return { file, action: 'planned', reason: decision.reason, before: info.size, after: decision.estimatedBytes, output: target };
+        }
+
+        const tmp = path.join(dir, `.${stem}.vwtmp.m4a`);
+        try {
+            try {
+                await run(this.ffmpeg, this._encodeArgs(file, tmp, info.hasCover));
+            } catch (err) {
+                if (!info.hasCover) throw err;
+                await run(this.ffmpeg, this._encodeArgs(file, tmp, false)); // a cover ffmpeg cannot carry: drop it
+            }
+            const out = await this.probe(tmp);
+            if (Math.abs(out.duration - info.duration) > Math.max(1, info.duration * 0.01)) {
+                throw new Error(`duration changed (${info.duration.toFixed(1)} s -> ${out.duration.toFixed(1)} s)`);
+            }
+            if (out.size >= info.size * 0.95) {
+                fs.unlinkSync(tmp);
+                return { file, action: 'skipped', reason: 'result was not smaller', before: info.size };
+            }
+            fs.renameSync(tmp, target); // replaces `file` itself when it was already .m4a (ALAC, high-bitrate AAC)
+            if (target.toLowerCase() !== file.toLowerCase()) fs.unlinkSync(file);
+            this._moveSidecars(file, target);
+            return { file, action: 'compressed', reason: decision.reason, before: info.size, after: out.size, output: target };
+        } catch (err) {
+            if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+            return { file, action: 'error', reason: (err.stderr || err.message || String(err)).trim().slice(0, 300) };
+        }
+    }
+
+    /** Audio files under the given files / folders, skipping `exclude` folders and our own temp files. */
+    collect(paths, { exclude = [] } = {}) {
+        const excluded = exclude.map(p => path.resolve(p).toLowerCase());
+        const files = [];
+        const walk = (p) => {
+            const resolved = path.resolve(p);
+            if (excluded.some(e => resolved.toLowerCase() === e || resolved.toLowerCase().startsWith(e + path.sep))) return;
+            let stat;
+            try { stat = fs.statSync(resolved); } catch (_) { return; }
+            if (stat.isDirectory()) {
+                for (const name of fs.readdirSync(resolved)) walk(path.join(resolved, name));
+            } else if (AUDIO_EXT.has(path.extname(resolved).toLowerCase()) && !path.basename(resolved).includes('.vwtmp.')) {
+                files.push(resolved);
+            }
+        };
+        for (const p of [].concat(paths)) walk(p);
+        return files;
+    }
+
+    /** Compresses every audio file under `paths` with `concurrency` ffmpeg processes; returns a summary. */
+    async compressPaths(paths, { dryRun = false, exclude = [], onResult = null } = {}) {
+        const files = this.collect(paths, { exclude });
+        const results = [];
+        let cursor = 0;
+        const worker = async () => {
+            while (cursor < files.length) {
+                const file = files[cursor++];
+                const result = await this.compressFile(file, { dryRun });
+                results.push(result);
+                if (onResult) onResult(result, results.length, files.length);
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(this.concurrency, files.length) }, worker));
+        const changed = results.filter(r => r.action === 'compressed' || r.action === 'planned');
+        const before = changed.reduce((n, r) => n + (r.before || 0), 0);
+        const after = changed.reduce((n, r) => n + (r.after || 0), 0);
+        return {
+            dryRun,
+            scanned: files.length,
+            compressed: results.filter(r => r.action === 'compressed').length,
+            planned: results.filter(r => r.action === 'planned').length,
+            skipped: results.filter(r => r.action === 'skipped').length,
+            errors: results.filter(r => r.action === 'error'),
+            bytesBefore: before,
+            bytesAfter: after,
+            bytesSaved: before - after,
+            results,
+        };
+    }
+}
+
+module.exports = { CompressionService, LOSSLESS_CODECS };

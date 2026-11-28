@@ -29,6 +29,11 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 const { AppleMusicLocalService } = require('./services/apple-music-local-service');
 const { LocalDownloadReconstructor } = require('./services/local-download-reconstructor');
 const { PostDownloadProcessor } = require('./services/post-download-processor');
+const { QbitClient } = require('./services/qbit-client');
+const { CompressionService } = require('./services/compression-service');
+const { FinishService } = require('./services/finish-service');
+const { RequestService } = require('./services/request-service');
+const { createRequestsRouter } = require('./routes/requests');
 
 // Services Initialization
 const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS);
@@ -62,12 +67,23 @@ const postDownloadProcessor = new PostDownloadProcessor({
     downloadsDir: config.DOWNLOADS_DIR,
     libraryService: libraryService
 });
+const qbit = new QbitClient();
+const compression = new CompressionService();
+const finishService = new FinishService({ qbit, compression, postDownloadProcessor, libraryService });
+const requestService = new RequestService({
+    reconstructor: localReconstructor,
+    qbit,
+    localMbDb: postDownloadProcessor.localMbDb,
+    onTorrentFinished: (hash) => finishService.finish(hash),
+    autoStart: require.main === module,
+});
 
 // Setup Swagger UI & OpenAPI Specification at /docs & /openapi.json
 setupSwagger(app);
 
 // Mount API Routes
 const apiRouter = express.Router();
+apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression }));
 apiRouter.use('/', createLibraryRouter(libraryService));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));

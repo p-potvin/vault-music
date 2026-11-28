@@ -1,0 +1,64 @@
+const express = require('express');
+const config = require('../config');
+const { tailnetOnly } = require('../middleware/tailnet-only');
+const { RequestService } = require('../services/request-service');
+
+/**
+ * Download requests from other apps (see request-service.js), and the hooks that act on finished torrents and on
+ * the library's files. All loopback / tailnet only: music.vaultwares.ca is public.
+ */
+function createRequestsRouter({ requestService, finishService, compression }) {
+    const router = express.Router();
+
+    /** Queue a request: { kind: album|track|artist, artist, album?, title?, trackCount?, mbid?, source? }. */
+    router.post('/requests', tailnetOnly, (req, res) => {
+        const { error, value } = RequestService.validate(req.body);
+        if (error) return res.status(400).json({ error });
+        const { request, duplicate } = requestService.add(value);
+        res.status(duplicate ? 200 : 202).json({ duplicate, request });
+    });
+
+    router.get('/requests', tailnetOnly, (req, res) => {
+        res.json({ requests: requestService.list({ status: req.query.status || null, limit: parseInt(req.query.limit, 10) || 200 }) });
+    });
+
+    router.get('/requests/:id', tailnetOnly, (req, res) => {
+        const r = requestService.get(req.params.id);
+        if (!r) return res.status(404).json({ error: 'No such request' });
+        res.json({ request: r, children: (r.children || []).map(id => requestService.get(id)).filter(Boolean) });
+    });
+
+    router.delete('/requests/:id', tailnetOnly, (req, res) => {
+        const r = requestService.cancel(req.params.id);
+        if (!r) return res.status(404).json({ error: 'No such request' });
+        res.json({ request: r });
+    });
+
+    /** qBittorrent's "torrent finished" hook: { hash }. Compresses, tags and rescans (finish-service.js). */
+    router.post('/downloads/finished', tailnetOnly, async (req, res) => {
+        const hash = (req.body && req.body.hash) || req.query.hash;
+        try {
+            res.json(await finishService.finish(hash));
+        } catch (err) {
+            res.status(400).json({ error: err.message });
+        }
+    });
+
+    router.get('/downloads/finished', tailnetOnly, (req, res) => res.json({ recent: finishService.recent }));
+
+    /**
+     * Compress files or folders of the library: { paths?: [...], dryRun?: true }. A dry run (the default) only
+     * reports what would change; { dryRun: false } replaces the files.
+     */
+    router.post('/library/compress', tailnetOnly, async (req, res) => {
+        const body = req.body || {};
+        const paths = Array.isArray(body.paths) && body.paths.length ? body.paths : [config.MUSIC_DIR];
+        const dryRun = body.dryRun !== false;
+        const summary = await compression.compressPaths(paths, { dryRun, exclude: [config.APPLE_MUSIC_BACKUP_DIR] });
+        res.json({ ...summary, results: summary.results.filter(r => r.action !== 'skipped').slice(0, 500) });
+    });
+
+    return router;
+}
+
+module.exports = { createRequestsRouter };

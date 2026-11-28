@@ -30,5 +30,20 @@ module.exports = {
     QBITTORRENT_USER: process.env.QBITTORRENT_USER || 'vault-music',
     QBITTORRENT_PASS: process.env.QBITTORRENT_PASS || '',
 
+    // AAC compression of finished downloads (compression-service.js). With it on, the release picker ranks by
+    // seeders under a generous size ceiling instead of preferring small releases, and lossless is grabbed freely.
+    COMPRESS_ENABLED: (process.env.COMPRESS_ENABLED || 'true').toLowerCase() !== 'false',
+    COMPRESS_BITRATE_KBPS: parseInt(process.env.COMPRESS_BITRATE_KBPS, 10) || 128,
+    COMPRESS_SKIP_KBPS: parseInt(process.env.COMPRESS_SKIP_KBPS, 10) || 170,
+    // The torrent is removed from qBittorrent (files kept) before its files are compressed: they no longer match it.
+    COMPRESS_REMOVE_TORRENT: (process.env.COMPRESS_REMOVE_TORRENT || 'true').toLowerCase() !== 'false',
+    MAX_MB_PER_TRACK: parseFloat(process.env.MAX_MB_PER_TRACK) || 120,
+    FFMPEG_PATH: process.env.FFMPEG_PATH || 'ffmpeg',
+    FFPROBE_PATH: process.env.FFPROBE_PATH || 'ffprobe',
+
+    // Download requests from other apps (POST /api/v1/requests); loopback and tailnet callers only.
+    REQUESTS_PATH: process.env.REQUESTS_PATH || path.join(__dirname, '..', 'data', 'requests.json'),
+    REQUESTS_MAX_ARTIST_ALBUMS: parseInt(process.env.REQUESTS_MAX_ARTIST_ALBUMS, 10) || 15,
+
     SUPPORTED_AUDIO_EXT: new Set(['.mp3', '.flac', '.m4a', '.wav', '.ogg', '.aac', '.opus', '.wma', '.aiff'])
 };

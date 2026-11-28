@@ -13,7 +13,8 @@ const testSuites = [
     { name: 'MusicBrainz via vault-raggae & Tag Formats', script: 'tests/musicbrainz_raggae_test.js' },
     { name: 'Library, Artists, Albums & Search', script: 'tests/library_search_test.js' },
     { name: 'Lidarr Integration & OVH Media Stack', script: 'tests/lidarr_test.js' },
-    { name: 'Apple Music Reconstructor & Jackett Pipeline', script: 'tests/apple_music_reconstructor_test.js' }
+    { name: 'Apple Music Reconstructor & Jackett Pipeline', script: 'tests/apple_music_reconstructor_test.js' },
+    { name: 'Requests, Tailnet Guard & Compression', script: 'tests/requests_compression_test.js' }
 ];
 
 console.log('===============================================================');
