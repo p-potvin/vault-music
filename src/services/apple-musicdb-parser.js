@@ -23,7 +23,8 @@ const FIELD = {
     ALBUM_ARTIST_2: 302,
     ARTIST_NAME: 400,
     PLAYLIST_NAME: 200,
-    PLAYLIST_ITEM: 206,
+    PLAYLIST_ITEM: 206,      // "ipfa", 76 bytes: position at 16, track ID at 28 (format 1.6.x)
+    PLAYLIST_ITEM_V17: 218,  // "IPfa", 40 bytes: no position (field order), track ID at 24 (format 1.7.x)
 };
 
 const SYSTEM_PLAYLISTS = new Set([
@@ -109,6 +110,11 @@ function readRecordId(payload) {
     return payload.length >= 16 ? payload.readBigInt64LE(8).toString() : null;
 }
 
+/** A playlist's persistent ID (bytes 22-29 of its lpma payload, as hex): unique, and kept across library rebuilds. */
+function readPlaylistId(payload) {
+    return payload.length >= 30 ? payload.readBigUInt64LE(22).toString(16).toUpperCase().padStart(16, '0') : null;
+}
+
 function firstField(record, subtypes) {
     for (const field of record.fields) {
         if (subtypes.includes(field.subtype) && field.value) return field.value;
@@ -139,17 +145,24 @@ function readPlaylists(filePath) {
     const playlists = [];
     for (const record of records) {
         if (record.fourcc !== 'lpma') continue;
-        const id = readRecordId(record.payload);
+        const id = readPlaylistId(record.payload);
         const name = firstField(record, [FIELD.PLAYLIST_NAME]);
         if (!name) continue;
 
         const items = [];
         for (const field of record.fields) {
-            if (field.subtype !== FIELD.PLAYLIST_ITEM) continue;
             const payload = field.payload;
-            if (payload.length < 36) continue;
-            const position = payload.readUInt32LE(16);
-            const trackId = payload.readBigInt64LE(28).toString();
+            let position;
+            let trackId;
+            if (field.subtype === FIELD.PLAYLIST_ITEM && payload.length >= 36) {
+                position = payload.readUInt32LE(16);
+                trackId = payload.readBigInt64LE(28).toString();
+            } else if (field.subtype === FIELD.PLAYLIST_ITEM_V17 && payload.length >= 32) {
+                position = items.length;
+                trackId = payload.readBigInt64LE(24).toString();
+            } else {
+                continue;
+            }
             const track = tracks.get(trackId);
             items.push({
                 position,

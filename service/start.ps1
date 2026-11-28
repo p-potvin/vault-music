@@ -1,4 +1,7 @@
 # start.ps1 — start the VaultMusic scheduled task
-Start-ScheduledTask -TaskName 'VaultMusic' -TaskPath '\VaultWares\'
+. (Join-Path $PSScriptRoot 'task.ps1')
+$task = Get-VaultMusicTask
+if (-not $task) { exit 1 }
+$task | Start-ScheduledTask
 Start-Sleep -Seconds 1
-Get-ScheduledTask -TaskName 'VaultMusic' -TaskPath '\VaultWares\' | Format-List TaskName, State
+Get-VaultMusicTask | Format-List TaskPath, TaskName, State
