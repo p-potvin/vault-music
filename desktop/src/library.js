@@ -1,0 +1,95 @@
+/**
+ * The desktop app's library: vault-music's tracks (ids, stream URLs, albums), with what vault-raggae knows about each
+ * file laid over them, as vault-explorer's Music tab does (src/ipc/music.ipc.js there):
+ *
+ *   vault-music   GET  /api/v1/tracks?limit=…           id, streamUrl, albumId, filePath, fileSize, lastModified
+ *   vault-raggae  GET  /v1/music/tracks?under=<root>    title without its track number, artist, album, album
+ *                                                       artist, track, disc, year, genre, duration, bitrate,
+ *                                                       codec, sample rate, picture (music-art\<vw_id>.jpg)
+ *
+ * Matched by file path. A file vault-raggae does not know keeps vault-music's tags. `local` says the file is on
+ * this PC (played from disk, which the spectrum needs); otherwise it is streamed from the server.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const RAGGAE_URL = process.env.RAGGAE_URL || 'http://127.0.0.1:8750';
+const ART_DIR = process.env.RAGGAE_MUSIC_ART_DIR
+    || path.join(process.env.LOCALAPPDATA || '', 'VaultWares', 'raggae', 'music-art');
+
+const norm = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
+
+async function getJson(url, { timeout = 20000, headers = {} } = {}) {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return res.json();
+}
+
+/** The library roots: the folders every track sits under, cut to their first two levels (G:\Music). */
+function rootsOf(tracks) {
+    const roots = new Set();
+    for (const t of tracks) {
+        const parts = String(t.filePath || '').split(/[\\/]/);
+        if (parts.length > 2) roots.add(parts.slice(0, 2).join('\\'));
+    }
+    return [...roots];
+}
+
+async function raggaeTracks(roots) {
+    const byPath = new Map();
+    for (const root of roots) {
+        try {
+            const data = await getJson(`${RAGGAE_URL}/v1/music/tracks?under=${encodeURIComponent(root)}`, {
+                headers: { 'x-vw-project': 'vault-music-desktop' },
+            });
+            for (const it of data.items || []) byPath.set(norm(it.path), it);
+        } catch (err) {
+            console.warn(`[library] vault-raggae: ${err.message}`);
+        }
+    }
+    return byPath;
+}
+
+/** All tracks, merged; `serverUrl` is vault-music's base URL. */
+async function loadLibrary(serverUrl) {
+    const base = serverUrl.replace(/\/$/, '');
+    const data = await getJson(`${base}/api/v1/tracks?limit=100000&sort=title`);
+    const tracks = data.tracks || [];
+    const meta = await raggaeTracks(rootsOf(tracks));
+
+    const items = tracks.map((t) => {
+        const m = meta.get(norm(t.filePath)) || {};
+        const local = fs.existsSync(t.filePath);
+        const artFile = m.vw_id && m.art ? path.join(ART_DIR, `${m.vw_id}.jpg`) : null;
+        return {
+            id: t.id,
+            path: t.filePath,
+            name: t.fileName,
+            folder: path.basename(path.dirname(t.filePath)),
+            title: m.title || t.title,
+            artist: m.artist || t.artist,
+            album: m.album || t.album,
+            album_artist: m.album_artist || null,
+            albumId: t.albumId,
+            track: m.track || (parseInt(t.trackNumber, 10) || null),
+            disc: m.disc || null,
+            year: m.year || (parseInt(t.year, 10) || null),
+            genre: m.genre || t.genre || null,
+            duration: m.duration || null,
+            bitrate: m.bitrate || null,
+            codec: m.codec || null,
+            sample_rate: m.sample_rate || null,
+            size: t.fileSize,
+            mtime: t.lastModified ? Date.parse(t.lastModified) : null,
+            vw_id: m.vw_id || null,
+            artFile: artFile && fs.existsSync(artFile) ? artFile : null,
+            coverUrl: t.coverUrl ? `${base}${t.coverUrl}` : null,
+            local,
+            src: local ? null : `${base}${t.streamUrl}`,
+        };
+    });
+    return { items, raggae: meta.size > 0, server: base };
+}
+
+module.exports = { loadLibrary, norm };
