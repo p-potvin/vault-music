@@ -65,12 +65,101 @@ class CompressionService {
         // the audio stream's own bitrate when given (a cover inflates the container's), else the container's
         let kbps = parseInt((audio && audio.bit_rate) || 0, 10) / 1000;
         if (!kbps && duration > 0) kbps = ((size - coverBytes) * 8) / duration / 1000;
+        // tag names differ by container (ID3 TPE2 -> album_artist, Vorbis ALBUMARTIST); compare lower-cased
+        const raw = { ...((audio && audio.tags) || {}), ...((data.format && data.format.tags) || {}) };
+        const tags = {};
+        for (const [k, v] of Object.entries(raw)) tags[k.toLowerCase().replace(/[^a-z]/g, '')] = v;
         return {
             codec: audio ? audio.codec_name : null,
             kbps: Math.round(kbps),
             duration,
             size,
             hasCover: Boolean(cover),
+            tags: {
+                artist: tags.artist || null,
+                albumArtist: tags.albumartist || null,
+                album: tags.album || null,
+                title: tags.title || null,
+            },
+        };
+    }
+
+    /**
+     * Brings a finished download into the library without touching it (it keeps seeding): compressed to AAC when
+     * that saves space, copied as it is otherwise, into <libraryRoot>\<album artist>\<album>\ from its tags
+     * (`fallbackAlbum`, the torrent's name, when it has none). Its full-name sidecar (`song.flac.json`) is copied
+     * along. Returns { file, action: 'compressed'|'copied'|'skipped'|'error', reason, output, before, after }.
+     */
+    async importFile(file, { libraryRoot, fallbackAlbum = 'Unknown Album' }) {
+        let info;
+        try {
+            info = await this.probe(file);
+        } catch (err) {
+            return { file, action: 'error', reason: `probe failed: ${(err.stderr || err.message).trim()}` };
+        }
+        const safe = (s) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').trim().slice(0, 120);
+        const artistDir = safe(info.tags.albumArtist || info.tags.artist) || 'Unknown Artist';
+        const albumDir = safe(info.tags.album || fallbackAlbum) || 'Unknown Album';
+        const destDir = path.join(libraryRoot, artistDir, albumDir);
+        const decision = this.decide(info);
+        const stem = path.basename(file, path.extname(file));
+        const output = decision.compress ? path.join(destDir, `${stem}.m4a`) : path.join(destDir, path.basename(file));
+        if (fs.existsSync(output)) return { file, action: 'skipped', reason: 'already in the library', output, before: info.size };
+        fs.mkdirSync(destDir, { recursive: true });
+        try {
+            if (!decision.compress) {
+                fs.copyFileSync(file, output);
+            } else {
+                const tmp = path.join(destDir, `.${stem}.vwtmp.m4a`);
+                try {
+                    try {
+                        await run(this.ffmpeg, this._encodeArgs(file, tmp, info.hasCover));
+                    } catch (err) {
+                        if (!info.hasCover) throw err;
+                        await run(this.ffmpeg, this._encodeArgs(file, tmp, false));
+                    }
+                    const out = await this.probe(tmp);
+                    if (Math.abs(out.duration - info.duration) > Math.max(1, info.duration * 0.01)) {
+                        throw new Error(`duration changed (${info.duration.toFixed(1)} s -> ${out.duration.toFixed(1)} s)`);
+                    }
+                    fs.renameSync(tmp, output);
+                } finally {
+                    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+                }
+            }
+            if (fs.existsSync(`${file}.json`) && !fs.existsSync(`${output}.json`)) fs.copyFileSync(`${file}.json`, `${output}.json`);
+            const after = fs.statSync(output).size;
+            return { file, action: decision.compress ? 'compressed' : 'copied', reason: decision.reason, output, before: info.size, after };
+        } catch (err) {
+            return { file, action: 'error', reason: (err.stderr || err.message || String(err)).trim().slice(0, 300) };
+        }
+    }
+
+    /** importFile for every audio file under `paths`, `concurrency` at a time. */
+    async importPaths(paths, { libraryRoot, fallbackAlbum, onResult = null } = {}) {
+        const files = this.collect(paths, { skipHidden: false });
+        const results = [];
+        let cursor = 0;
+        const worker = async () => {
+            while (cursor < files.length) {
+                const file = files[cursor++];
+                const r = await this.importFile(file, { libraryRoot, fallbackAlbum });
+                results.push(r);
+                if (onResult) onResult(r, results.length, files.length);
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(this.concurrency, files.length) }, worker));
+        const done = results.filter(r => r.action === 'compressed' || r.action === 'copied');
+        return {
+            scanned: files.length,
+            compressed: results.filter(r => r.action === 'compressed').length,
+            copied: results.filter(r => r.action === 'copied').length,
+            skipped: results.filter(r => r.action === 'skipped').length,
+            errors: results.filter(r => r.action === 'error'),
+            bytesBefore: done.reduce((n, r) => n + (r.before || 0), 0),
+            bytesAfter: done.reduce((n, r) => n + (r.after || 0), 0),
+            outputs: results.filter(r => r.output && (r.action === 'compressed' || r.action === 'copied')).map(r => r.output),
+            results,
         };
     }
 
@@ -160,8 +249,12 @@ class CompressionService {
         }
     }
 
-    /** Audio files under the given files / folders, skipping `exclude` folders and our own temp files. */
-    collect(paths, { exclude = [] } = {}) {
+    /**
+     * Audio files under the given files / folders, skipping `exclude` folders and our own temp files. Inside a folder
+     * walked, `skipHidden` (the default) leaves out dot folders (.downloads, .incomplete: torrents still seeding) and
+     * AppleMusic_Backup, as the library scan does.
+     */
+    collect(paths, { exclude = [], skipHidden = true } = {}) {
         const excluded = exclude.map(p => path.resolve(p).toLowerCase());
         const files = [];
         const walk = (p) => {
@@ -170,7 +263,10 @@ class CompressionService {
             let stat;
             try { stat = fs.statSync(resolved); } catch (_) { return; }
             if (stat.isDirectory()) {
-                for (const name of fs.readdirSync(resolved)) walk(path.join(resolved, name));
+                for (const name of fs.readdirSync(resolved)) {
+                    if (skipHidden && (name.startsWith('.') || name.toLowerCase() === 'applemusic_backup')) continue;
+                    walk(path.join(resolved, name));
+                }
             } else if (AUDIO_EXT.has(path.extname(resolved).toLowerCase()) && !path.basename(resolved).includes('.vwtmp.')) {
                 files.push(resolved);
             }

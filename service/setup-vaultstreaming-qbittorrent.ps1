@@ -10,14 +10,14 @@ $IniPath = "$ConfigDir\qBittorrent.ini"
 Write-Host "Creating VaultStreaming qBittorrent profile directory at: $ProfileDir"
 New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
 New-Item -ItemType Directory -Force -Path "$DataDir\BT_backup" | Out-Null
-New-Item -ItemType Directory -Force -Path "G:\Music\Downloads" | Out-Null
+New-Item -ItemType Directory -Force -Path "G:\Music\.downloads" | Out-Null
 
 $lines = @(
     "[BitTorrent]",
-    "Session\DefaultSavePath=G:/Music/Downloads",
+    "Session\DefaultSavePath=G:/Music/.downloads",
     "Session\Port=19450",
     "Session\Categories=@Invalid()",
-    "Session\TempPath=G:/Music/Downloads/temp",
+    "Session\TempPath=G:/Music/.incomplete",
     "Session\TempPathEnabled=false",
     "",
     "[Core]",
@@ -34,8 +34,8 @@ $lines = @(
     "Bittorrent\MaxConnsPerTorrent=100",
     "Bittorrent\MaxRatioAction=0",
     "Connection\PortRangeMin=19450",
-    "Downloads\SavePath=G:/Music/Downloads",
-    "Downloads\TempPath=G:/Music/Downloads/temp",
+    "Downloads\SavePath=G:/Music/.downloads",
+    "Downloads\TempPath=G:/Music/.incomplete",
     "General\Locale=en",
     "Queueing\MaxActiveDownloads=10",
     "Queueing\MaxActiveTorrents=20",

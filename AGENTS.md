@@ -37,10 +37,12 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - `POST /api/v1/requests` (`kind` album / track / artist) is grabbed without review, one at a time
   (`src/services/request-service.js`); loopback and tailnet callers only (`src/middleware/tailnet-only.js`).
   Torrents are tagged `vmreq-<id>`; queue in `data/requests.json`.
-- The 8082 qBittorrent runs `service/on-torrent-finished.ps1` when a torrent finishes (set by
-  `service/enable-finish-hook.ps1`). Only category `music` is touched: the instance is shared with vault-streaming.
-  A music torrent is removed (files kept), compressed to AAC 128k (`compression-service.js`; lossy ≤ 170 kbps and
-  no-saving files are left alone), tagged and rescanned.
+- The 8082 qBittorrent saves to `G:\Music\.downloads` (temp `.incomplete`); dot folders are not part of the
+  library. When a torrent finishes it runs `service/on-torrent-finished.ps1` (set by `service/enable-finish-hook.ps1`).
+  Only category `music` is touched: the instance is shared with vault-streaming. The torrent keeps seeding; its audio
+  is imported into `G:\Music\<album artist>\<album>\` (AAC 128k when that saves space, copied otherwise; the source
+  is only read), tagged, rescanned, and the torrent is tagged `vm-imported`. Once it reaches its share limits
+  (ratio 2 / 24 h) it is deleted with its files (`DELETE_AFTER_SEEDING`, checked every 10 min).
 - Library-wide: `node scripts/compress-library.js` (dry run) / `--apply`.
 - The service runs from this checkout, so switching branches changes what the live service runs on restart.
 

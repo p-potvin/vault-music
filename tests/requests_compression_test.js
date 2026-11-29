@@ -136,7 +136,51 @@ main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch
     const { FinishService } = require('../src/services/finish-service');
     const removed = [];
     const fake = { torrents: async () => [{ hash: 'b'.repeat(40), category: 'movies', content_path: 'X:\v' }], remove: async (h) => removed.push(h) };
-    const out = await new FinishService({ qbit: fake, compression: { compressPaths: async () => { throw new Error('must not run'); } } }).finish('b'.repeat(40));
+    const out = await new FinishService({ qbit: fake, compression: { importPaths: async () => { throw new Error('must not run'); } } }).finish('b'.repeat(40));
     assert.ok(out.skipped && removed.length === 0, 'a non-music torrent is skipped');
-    console.log('✓ finish hook: only category "music" torrents are removed and compressed');
+    console.log('✓ finish hook: only category "music" torrents are imported');
+})().catch((err) => { console.error(err); process.exit(1); });
+
+// ── finished music torrents keep seeding; deleted only after their share limits ──
+(async () => {
+    const { FinishService, limitsReached, IMPORTED_TAG } = require('../src/services/finish-service');
+    const h = 'c'.repeat(40);
+    const calls = [];
+    const torrents = [{ hash: h, name: 'X - Y [FLAC]', category: 'music', state: 'stalledUP', progress: 1, content_path: 'G:\Music\.downloads\X - Y', tags: '' }];
+    const qbit = {
+        torrents: async ({ tag } = {}) => torrents.filter(t => !tag || t.tags.split(', ').includes(tag)),
+        remove: async (hs, o) => calls.push(['remove', hs, o]),
+        addTags: async (hs, tags) => { calls.push(['tag', hs, tags]); torrents[0].tags = tags.join(', '); },
+    };
+    const compression = { importPaths: async (paths, o) => { calls.push(['import', paths, o.fallbackAlbum]); return { scanned: 2, compressed: 2, copied: 0, skipped: 0, errors: [], bytesBefore: 100, bytesAfter: 20, outputs: ['G:\Music\X\Y\1.m4a'] }; } };
+    const processed = [];
+    const svc = new FinishService({ qbit, compression, postDownloadProcessor: { processFiles: async (f) => { processed.push(...f); return { processedCount: f.length }; } }, libraryRoot: 'G:\Music' });
+    const out = await svc.finish(h);
+    assert.strictEqual(out.imported.compressed, 2);
+    assert.ok(!calls.some(c => c[0] === 'remove'), 'the torrent is not removed: it keeps seeding');
+    assert.deepStrictEqual(calls.find(c => c[0] === 'tag')[2], [IMPORTED_TAG]);
+    assert.strictEqual(calls.find(c => c[0] === 'import')[2], 'X - Y [FLAC]', 'torrent name is the fallback album');
+    assert.deepStrictEqual(processed, ['G:\Music\X\Y\1.m4a'], 'only the new library files are tagged');
+
+    assert.ok(!limitsReached({ ratio: 0.7, max_ratio: 2, seeding_time: 3600, max_seeding_time: 1440 }));
+    assert.ok(limitsReached({ ratio: 2.1, max_ratio: 2, seeding_time: 60, max_seeding_time: 1440 }));
+    assert.ok(limitsReached({ ratio: 0.1, max_ratio: 2, seeding_time: 1440 * 60, max_seeding_time: 1440 }));
+    assert.ok(!limitsReached({ ratio: 9, max_ratio: -1, seeding_time: 9e9, max_seeding_time: -1 }), 'no limits: kept');
+    Object.assign(torrents[0], { ratio: 0.5, max_ratio: 2, seeding_time: 60, max_seeding_time: 1440 });
+    assert.deepStrictEqual(await svc.cleanup(), [], 'still seeding: kept');
+    torrents[0].ratio = 2.5;
+    assert.deepStrictEqual(await svc.cleanup(), ['X - Y [FLAC]']);
+    assert.deepStrictEqual(calls.find(c => c[0] === 'remove').slice(1), [[h], { deleteFiles: true }]);
+    console.log('✓ finish hook: imported into the library while seeding; deleted with its files after its share limits');
+
+    // the library walk leaves dot folders (.downloads: still seeding) and AppleMusic_Backup alone
+    const { CompressionService } = require('../src/services/compression-service');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-walk-'));
+    for (const rel of ['A/B/1.mp3', '.downloads/T/2.flac', 'AppleMusic_Backup/3.m4a', '.incomplete/4.mp3']) {
+        fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+        fs.writeFileSync(path.join(root, rel), '');
+    }
+    const found = new CompressionService().collect([root]).map(f => path.relative(root, f));
+    assert.deepStrictEqual(found, [path.join('A', 'B', '1.mp3')]);
+    console.log('✓ library walk: dot folders and AppleMusic_Backup skipped');
 })().catch((err) => { console.error(err); process.exit(1); });

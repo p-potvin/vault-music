@@ -42,7 +42,11 @@ class PostDownloadProcessor {
         };
 
         scan(this.downloadsDir);
+        return this.processFiles(audioFiles);
+    }
 
+    /** MusicBrainz tags (.nfo) for the given audio files, then a library rescan when any was tagged. */
+    async processFiles(audioFiles) {
         const results = [];
         for (const filePath of audioFiles) {
             try {
