@@ -149,14 +149,15 @@ class CompressionService {
             }
         };
         await Promise.all(Array.from({ length: Math.min(this.concurrency, files.length) }, worker));
+        const done = results.filter(r => r.action === 'compressed' || r.action === 'copied');
         return {
             scanned: files.length,
             compressed: results.filter(r => r.action === 'compressed').length,
             copied: results.filter(r => r.action === 'copied').length,
             skipped: results.filter(r => r.action === 'skipped').length,
             errors: results.filter(r => r.action === 'error'),
-            bytesBefore: results.reduce((n, r) => n + (r.before || 0), 0),
-            bytesAfter: results.reduce((n, r) => n + (r.after || 0), 0),
+            bytesBefore: done.reduce((n, r) => n + (r.before || 0), 0),
+            bytesAfter: done.reduce((n, r) => n + (r.after || 0), 0),
             outputs: results.filter(r => r.output && (r.action === 'compressed' || r.action === 'copied')).map(r => r.output),
             results,
         };

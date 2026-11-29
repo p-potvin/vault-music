@@ -9,6 +9,9 @@
 
 const config = require('../config');
 
+/** Paths go to qBittorrent with forward slashes: setLocation drops backslashes ("G:\Music\x" became "G:Musicx"). */
+const qbitPath = (p) => String(p || '').replace(/\\/g, '/');
+
 class QbitClient {
     constructor({ url = config.QBITTORRENT_URL, user = config.QBITTORRENT_USER, pass = config.QBITTORRENT_PASS, fetchImpl } = {}) {
         this.url = url.replace(/\/$/, '');
@@ -58,7 +61,7 @@ class QbitClient {
         const form = new FormData();
         form.append('urls', urlOrMagnet);
         form.append('category', category);
-        form.append('savepath', savePath);
+        form.append('savepath', qbitPath(savePath));
         if (tags.length) form.append('tags', tags.join(','));
         if (stopped) form.append('stopped', 'true');
         return this._call('torrents/add', { form });
@@ -106,8 +109,12 @@ class QbitClient {
     async setLocation(hashes, location) {
         const form = new FormData();
         form.append('hashes', [].concat(hashes).join('|'));
-        form.append('location', location);
+        form.append('location', qbitPath(location));
         await this._call('torrents/setLocation', { form });
+        const dl = new FormData();       // an incomplete torrent is checked at its download path, not its save path
+        dl.append('id', [].concat(hashes).join('|'));
+        dl.append('path', qbitPath(location));
+        await this._call('torrents/setDownloadPath', { form: dl });
         const recheck = new FormData();
         recheck.append('hashes', [].concat(hashes).join('|'));
         await this._call('torrents/recheck', { form: recheck });
@@ -129,4 +136,4 @@ function isComplete(torrent) {
     return Boolean(torrent) && (torrent.progress >= 1 || DONE_STATES.has(torrent.state));
 }
 
-module.exports = { QbitClient, isComplete };
+module.exports = { QbitClient, isComplete, qbitPath };
