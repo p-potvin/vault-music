@@ -1,5 +1,6 @@
 # status.ps1 — check VaultMusic scheduled task status and HTTP health
-Get-ScheduledTask -TaskName 'VaultMusic' -TaskPath '\VaultWares\' | Format-List TaskName, State, Actions
+. (Join-Path $PSScriptRoot 'task.ps1')
+Get-VaultMusicTask | Format-List TaskPath, TaskName, State, Actions
 
 $listening = netstat -ano | Select-String ':8733\s.*LISTENING'
 if ($listening) {

@@ -13,9 +13,11 @@ if (-not (Test-Path -LiteralPath $ScriptPath)) {
     throw "Target script not found: $ScriptPath"
 }
 
-# Unregister existing task if present
-Get-ScheduledTask -TaskName $TaskName -TaskPath '\VaultWares\' -ErrorAction SilentlyContinue |
-    Unregister-ScheduledTask -Confirm:$false
+# Unregister existing task if present, including an older copy registered at the root (\), so only one runs
+foreach ($taskPath in '\VaultWares\', '\') {
+    Get-ScheduledTask -TaskName $TaskName -TaskPath $taskPath -ErrorAction SilentlyContinue |
+        Unregister-ScheduledTask -Confirm:$false
+}
 
 $argString = '--headless pwsh.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $ScriptPath + '"'
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $argString
