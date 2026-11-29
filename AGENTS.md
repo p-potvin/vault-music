@@ -32,6 +32,18 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   instead — they answer in milliseconds.
 - **Lidarr** on the OVH media stack (`100.67.25.118:8686`).
 
+## Requests, finished downloads, compression
+
+- `POST /api/v1/requests` (`kind` album / track / artist) is grabbed without review, one at a time
+  (`src/services/request-service.js`); loopback and tailnet callers only (`src/middleware/tailnet-only.js`).
+  Torrents are tagged `vmreq-<id>`; queue in `data/requests.json`.
+- The 8082 qBittorrent runs `service/on-torrent-finished.ps1` when a torrent finishes (set by
+  `service/enable-finish-hook.ps1`). Only category `music` is touched: the instance is shared with vault-streaming.
+  A music torrent is removed (files kept), compressed to AAC 128k (`compression-service.js`; lossy ≤ 170 kbps and
+  no-saving files are left alone), tagged and rescanned.
+- Library-wide: `node scripts/compress-library.js` (dry run) / `--apply`.
+- The service runs from this checkout, so switching branches changes what the live service runs on restart.
+
 ## Apple Music library
 
 - `Library.musicdb` is an `hfma` container: AES-128-ECB (key in

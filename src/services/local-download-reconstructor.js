@@ -306,9 +306,29 @@ class LocalDownloadReconstructor {
      * Lexical token-based matching: checks if releaseTitle contains the
      * required targetTitle tokens (song title or album) and artist tokens.
      */
+    /**
+     * A token is in the release title as a whole word; tokens of 5+ letters may also sit inside a longer word
+     * ("peppers" in "pepperss", a glued "ofmice"). Short ones may not: "art" is not in "heart", "red" not in "fred".
+     */
+    _hasToken(normRelease, token) {
+        return normRelease.includes(' ' + token + ' ') || (token.length >= 5 && normRelease.includes(token));
+    }
+
+    /** Releases that are someone else playing the music: excluded unless the request itself asks for them. */
+    _isUnwantedVariant(releaseTitle, artist, targetTitle) {
+        const norm = ' ' + this._normalizeKey(releaseTitle) + ' ';
+        const wanted = ' ' + this._normalizeKey(`${artist} ${targetTitle}`) + ' ';
+        const words = ['karaoke', 'tribute', 'instrumental', 'instrumentals', 'covers', 'covered', 'lullaby', 'lullabies',
+            '8 bit', 'made famous', 'originally performed', 'piano versions', 'string quartet', 'backing track'];
+        if (words.some(w => norm.includes(` ${w} `) && !wanted.includes(` ${w} `))) return true;
+        const isVariousWanted = /\b(various|va)\b/.test(this._normalizeKey(artist));
+        return !isVariousWanted && (norm.includes(' various artists ') || norm.startsWith(' va '));
+    }
+
     _isExactReleaseMatch(releaseTitle, artist, targetTitle) {
         if (!releaseTitle || !targetTitle) return false;
         const normRelease = ' ' + this._normalizeKey(releaseTitle) + ' ';
+        if (this._isUnwantedVariant(releaseTitle, artist, targetTitle)) return false;
 
         // 1. Target tokens (track title or album title)
         const allTargetTokens = this._cleanTokens(targetTitle);
@@ -319,7 +339,7 @@ class LocalDownloadReconstructor {
         const tokensToMatch = filteredTarget.length > 0 ? filteredTarget : allTargetTokens;
 
         // Match tokens against release title
-        const matchedCount = tokensToMatch.filter(t => normRelease.includes(' ' + t + ' ') || normRelease.includes(t)).length;
+        const matchedCount = tokensToMatch.filter(t => this._hasToken(normRelease, t)).length;
         if (tokensToMatch.length <= 3) {
             if (matchedCount !== tokensToMatch.length) return false;
         } else {
@@ -327,15 +347,17 @@ class LocalDownloadReconstructor {
             if ((matchedCount / tokensToMatch.length) < 0.75) return false;
         }
 
-        // 2. Artist tokens (if artist is provided)
+        // 2. Artist tokens (if artist is provided): all of a one- or two-word name, else at least half of it
+        // (one word was enough before, so "Red" alone passed for Red Hot Chili Peppers)
         if (artist) {
             const allArtistTokens = this._cleanTokens(artist).filter(t => !['the', 'and', 'feat', 'ft', 'vs', 'dj'].includes(t));
             const significantArtist = allArtistTokens.filter(t => t.length > 1);
             const artistTokens = significantArtist.length > 0 ? significantArtist : allArtistTokens;
 
             if (artistTokens.length > 0) {
-                const matchedArtist = artistTokens.filter(t => normRelease.includes(' ' + t + ' ') || normRelease.includes(t)).length;
-                if (matchedArtist === 0) return false;
+                const matchedArtist = artistTokens.filter(t => this._hasToken(normRelease, t)).length;
+                const needed = artistTokens.length <= 2 ? artistTokens.length : Math.ceil(artistTokens.length / 2);
+                if (matchedArtist < needed) return false;
             }
         }
 
@@ -353,8 +375,9 @@ class LocalDownloadReconstructor {
      *     Top by seeders under the 30MB/track ceiling
      * - No match found: null
      */
-    _selectBestRelease(releases, { artist = '', targetTitle = '', trackCount = 1 } = {}) {
+    _selectBestRelease(releases, { artist = '', targetTitle = '', trackCount = 1, seedersFirst = config.COMPRESS_ENABLED } = {}) {
         const count = Math.max(1, parseInt(trackCount, 10) || 1);
+        if (seedersFirst) return this._selectBySeeders(releases, { artist, targetTitle, count });
         const maxBytes = count * 30 * 1024 * 1024;
         const tier1Bytes = count * 5 * 1024 * 1024;
         const tier2Bytes = count * 10 * 1024 * 1024;
@@ -469,6 +492,33 @@ class LocalDownloadReconstructor {
                 candidates: exactMatches.slice(0, 5)
             };
         }
+    }
+
+    /**
+     * Selection when finished downloads are compressed (config.COMPRESS_ENABLED): size no longer matters much, so
+     * the exact matches are ranked by seeders (then quality score, then smaller size) under a ceiling of
+     * MAX_MB_PER_TRACK per track (120 MB: a 24-bit FLAC track, not a whole discography for one album).
+     */
+    _selectBySeeders(releases, { artist, targetTitle, count }) {
+        const maxBytes = count * config.MAX_MB_PER_TRACK * 1024 * 1024;
+        const viable = (releases || []).filter(r => (r.magnetUrl || r.downloadUrl) && (r.seeders || 0) >= 1);
+        const exact = viable.filter(r => this._isExactReleaseMatch(r.title, artist, targetTitle));
+        if (exact.length === 0) {
+            return { bestRelease: null, route: null, tier: null, tierLabel: 'No exact title match', exactMatchesCount: 0, candidates: viable.slice(0, 5) };
+        }
+        const sorter = (a, b) => (b.seeders || 0) - (a.seeders || 0) || (b.score || 0) - (a.score || 0) || (a.size || 0) - (b.size || 0);
+        const eligible = exact.filter(r => (r.size || 0) <= maxBytes).sort(sorter);
+        if (eligible.length === 0) {
+            return { bestRelease: null, route: 3, tier: null, tierLabel: `Exceeded size ceiling (> ${Math.round(maxBytes / 1048576)}MB)`, exactMatchesCount: exact.length, candidates: exact.slice(0, 5) };
+        }
+        return {
+            bestRelease: eligible[0],
+            route: 3,
+            tier: null,
+            tierLabel: `Seeders first (<= ${Math.round(maxBytes / 1048576)}MB, compressed after download)`,
+            exactMatchesCount: exact.length,
+            candidates: eligible.slice(0, 5),
+        };
     }
 
     /**
