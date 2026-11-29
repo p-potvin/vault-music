@@ -9,7 +9,8 @@ module.exports = {
     HOST: process.env.HOST || '0.0.0.0',
     MUSIC_DIR: primaryMusicDir,
     MUSIC_DIRS: [primaryMusicDir, secondaryMusicDir].filter(Boolean),
-    DOWNLOADS_DIR: process.env.DOWNLOADS_DIR || path.join(primaryMusicDir, 'Downloads'),
+    // qBittorrent's save folder: a dot folder, so the library scan leaves it out (finished torrents seed from it)
+    DOWNLOADS_DIR: process.env.DOWNLOADS_DIR || path.join(primaryMusicDir, '.downloads'),
     APPLE_MUSIC_SOURCE_DIR: process.env.APPLE_MUSIC_SOURCE_DIR || path.join(process.env.USERPROFILE || 'C:\\Users\\Administrator', 'Music', 'Apple Music'),
     APPLE_MUSIC_BACKUP_DIR: process.env.APPLE_MUSIC_BACKUP_DIR || path.join(primaryMusicDir, 'AppleMusic_Backup'),
     MAX_LIBRARY_SIZE_GB: parseFloat(process.env.MAX_LIBRARY_SIZE_GB) || 35.0,
@@ -35,8 +36,9 @@ module.exports = {
     COMPRESS_ENABLED: (process.env.COMPRESS_ENABLED || 'true').toLowerCase() !== 'false',
     COMPRESS_BITRATE_KBPS: parseInt(process.env.COMPRESS_BITRATE_KBPS, 10) || 128,
     COMPRESS_SKIP_KBPS: parseInt(process.env.COMPRESS_SKIP_KBPS, 10) || 170,
-    // The torrent is removed from qBittorrent (files kept) before its files are compressed: they no longer match it.
-    COMPRESS_REMOVE_TORRENT: (process.env.COMPRESS_REMOVE_TORRENT || 'true').toLowerCase() !== 'false',
+    // A finished music torrent keeps seeding; its compressed copy goes to the library. Once it reaches its share
+    // limits it is deleted with its files (finish-service.js cleanup).
+    DELETE_AFTER_SEEDING: (process.env.DELETE_AFTER_SEEDING || 'true').toLowerCase() !== 'false',
     MAX_MB_PER_TRACK: parseFloat(process.env.MAX_MB_PER_TRACK) || 120,
     FFMPEG_PATH: process.env.FFMPEG_PATH || 'ffmpeg',
     FFPROBE_PATH: process.env.FFPROBE_PATH || 'ffprobe',

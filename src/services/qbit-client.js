@@ -95,6 +95,24 @@ class QbitClient {
         await this._call('torrents/stop', { form });
     }
 
+    async addTags(hashes, tags) {
+        const form = new FormData();
+        form.append('hashes', [].concat(hashes).join('|'));
+        form.append('tags', tags.join(','));
+        await this._call('torrents/addTags', { form });
+    }
+
+    /** Points a torrent at another folder (its files already there) and rechecks it. */
+    async setLocation(hashes, location) {
+        const form = new FormData();
+        form.append('hashes', [].concat(hashes).join('|'));
+        form.append('location', location);
+        await this._call('torrents/setLocation', { form });
+        const recheck = new FormData();
+        recheck.append('hashes', [].concat(hashes).join('|'));
+        await this._call('torrents/recheck', { form: recheck });
+    }
+
     /** Removes torrents from the client; their files stay on disk unless `deleteFiles`. */
     async remove(hashes, { deleteFiles = false } = {}) {
         const form = new FormData();

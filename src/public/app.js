@@ -1354,7 +1354,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     torrentSummary.innerText = `${dlTracks.length} torrent track(s) • ${dlMb} MB`;
                 }
                 if (dlTracks.length === 0) {
-                    torrentContainer.innerHTML = `<div class="empty-state">No torrent-downloaded audio files in <code>G:\\Music\\Downloads</code> yet.</div>`;
+                    torrentContainer.innerHTML = `<div class="empty-state">No torrent-downloaded audio files in <code>G:\\Music\\.downloads</code> yet.</div>`;
                 } else {
                     renderTrackList(dlTracks, torrentContainer);
                 }
