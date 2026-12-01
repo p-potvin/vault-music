@@ -823,6 +823,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     body: JSON.stringify({ trackId: t.id })
                 });
                 const data = await res.json();
+                histEvent(data.isFavorite ? 'favorite' : 'unfavorite', t, { context: listContext.get(trackList) || 'library' });
                 btnFav.innerHTML = data.isFavorite ? icon('heart-filled', '', 16) : icon('heart', '', 16);
                 btnFav.classList.toggle('fav-active', data.isFavorite);
                 if (currentProfile) currentProfile.homeView.favoriteTrackIds = data.favoriteTrackIds;
@@ -1540,8 +1541,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!q.length) return;
         histFlushing = true;
         try {
-            const r = await fetch('/api/v1/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: q }) });
-            if (r.ok || r.status === 400 || r.status === 403) histSave(histQueue().slice(q.length));   // sent, or never will be
+            const events = q.map(({ _id, ...e }) => e);                  // the queue's own id stays here
+            const r = await fetch('/api/v1/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) });
+            if (r.ok || r.status === 400 || r.status === 403) {          // sent, or never will be
+                // only the events this request carried leave the queue: one appended meanwhile stays
+                const sent = new Set(q.map(e => e._id));
+                histSave(histQueue().filter(e => !sent.has(e._id)));
+            }
         } catch (_) { /* offline: kept */ } finally { histFlushing = false; }
     }
     function histEvent(kind, t, extra = {}) {
@@ -1549,6 +1555,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const ctx = extra.context || listContext.get(tracks) || 'library';
         const q = histQueue();
         q.push({
+            _id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
             at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), kind,
             title_key: `${histNorm(t.artist)}|${histNorm(t.title)}`,
             listened_s: Number.isFinite(audio.currentTime) ? Math.round(audio.currentTime * 10) / 10 : null,
@@ -1568,6 +1575,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     function playTrack(index) {
         if (index < 0 || index >= tracks.length) return;
         histLeave();
+        histCounted = null;                   // a new listen (the same song again counts again)
         histStartedAt = Date.now();
         currentTrackIndex = index;
         const t = tracks[index];

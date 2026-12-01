@@ -14,13 +14,18 @@
     const GENERATED = new Set(['for_you', 'discover', 'new_releases']);
 
     let hidden = new Map();                       // vw_id -> Set of targets ('song' | 'album' | 'artist')
+    let songKeys = new Set();                     // marked song keys (vw_id, artist|title): songs not in the library
     let loadedAt = 0;
+    // main.js's norm: the artist|title key a song with no vw_id is sent (and marked) by
+    const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const titleKey = (i) => `${norm(i.artist)}|${norm(i.title)}`;
 
     async function load(force = false) {
         if (!force && Date.now() - loadedAt < 5 * 60 * 1000) return;
         try {
             const d = await api('/api/v1/taste/not-for-me', { timeout: 30000 });
             hidden = new Map(Object.entries(d.library_hidden || {}).map(([k, v]) => [k, new Set(v)]));
+            songKeys = new Set(((d.marks && d.marks.song) || []).map(m => m.key));
             loadedAt = Date.now();
         } catch (_) { /* vault-raggae down: the menus show nothing marked */ }
     }
@@ -30,16 +35,19 @@
     const sameArtist = (a, b) => artistOf(a) === artistOf(b);
 
     function has(item, target) {
-        const s = item && item.vw_id && hidden.get(item.vw_id);
+        if (!item) return false;
+        if (!item.vw_id) return target === 'song' && songKeys.has(titleKey(item));   // a recommendation not in the library
+        const s = hidden.get(item.vw_id);
         return !!(s && s.has(target));
     }
 
     /** Marks (on = true) or lifts the mark on the item's song, album or artist. */
-    function set(item, target, on, { quiet = false } = {}) {
+    function set(item, target, on, { quiet = false, match = null } = {}) {
         if (!item || !window.logListeningEvent) return;
         window.logListeningEvent(on ? 'not_for_me' : 'not_for_me_clear', item, { target });
+        if (!item.vw_id && target === 'song') { if (on) songKeys.add(titleKey(item)); else songKeys.delete(titleKey(item)); }
         // shown at once; the server's answer replaces this guess a few seconds later
-        const match = target === 'song' ? (i) => i === item : target === 'album' ? (i) => sameAlbum(i, item) : (i) => sameArtist(i, item);
+        match = match || (target === 'song' ? (i) => i === item : target === 'album' ? (i) => sameAlbum(i, item) : (i) => sameArtist(i, item));
         for (const i of (LIB.items || []).filter(i => i.vw_id && match(i))) {
             const s = hidden.get(i.vw_id) || new Set();
             if (on) s.add(target); else s.delete(target);
@@ -65,12 +73,18 @@
         return out;
     }
 
-    /** One menu entry for an album or artist card (its first song stands for it). */
-    function groupEntry(items, target) {
-        const first = (items || []).find(i => i && !i.missing);
-        if (!first) return null;
-        const on = (items || []).some(i => has(i, target));
-        return { label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on, onClick: () => set(first, target, !on) };
+    /** One menu entry for an album or artist card. An artist card groups by album artist (views.js): a song whose
+     *  own first artist is the card's stands for it (the server marks by that song's artist), and the card's songs are
+     *  shown as marked at once. */
+    function groupEntry(items, target, groupName) {
+        const songs = (items || []).filter(i => i && !i.missing);
+        if (!songs.length) return null;
+        const g = normKey(groupName || '');
+        const rep = (target === 'artist' && g && songs.find(i => artistOf(i) === g)) || songs[0];
+        const inGroup = target === 'artist' && g ? (i) => normKey(i.album_artist || i.artist) === g : null;
+        const on = songs.some(i => has(i, target));
+        return { label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on,
+            onClick: () => set(rep, target, !on, { match: inGroup || undefined }) };
     }
 
     // ── the skip prompt ──

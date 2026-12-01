@@ -25,7 +25,7 @@
             if (songs.length) menu.push({ label: 'Play', icon: 'play', onClick: () => window.playAudio(songs[0], songs, 0) },
                 { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext(songs); showToast(`"${name}" plays next`); } },
                 { label: 'Open', icon: target === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
-            const nfm = window.NotForMe && NotForMe.groupEntry(songs, target);
+            const nfm = window.NotForMe && NotForMe.groupEntry(songs, target, name);
             if (nfm) menu.push('sep', nfm);
             showMenu(e, menu);
         });
