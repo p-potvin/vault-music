@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- v1.5.0 -->
+    <!-- v1.6.0 -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Vault Music</title>
@@ -154,6 +154,23 @@
                     <div class="ios-page-header">
                         <div class="ios-date-badge" id="ios-today-date">TODAY</div>
                         <h1 class="ios-large-title" id="home-greeting">Listen Now</h1>
+                    </div>
+
+                    <!-- For You / Discover / New Releases (the taste profile, vault-raggae; tailnet only) -->
+                    <div class="ios-section" id="home-taste" style="display: none;">
+                        <div class="ios-section-header">
+                            <h2 class="ios-section-title">For You</h2>
+                            <button class="ios-link-btn" id="home-foryou-play">Play</button>
+                        </div>
+                        <div class="tracks-container" id="home-foryou-container"></div>
+                        <div class="ios-section-header" style="margin-top: 24px;">
+                            <h2 class="ios-section-title">Discover</h2>
+                        </div>
+                        <div class="tracks-container" id="home-discover-container"></div>
+                        <div class="ios-section-header" style="margin-top: 24px;">
+                            <h2 class="ios-section-title">New Releases</h2>
+                        </div>
+                        <div class="tracks-container" id="home-newreleases-container"></div>
                     </div>
 
                     <!-- Pinned Playlists Horizontal Carousel -->

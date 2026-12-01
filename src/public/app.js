@@ -579,6 +579,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         }
 
+        loadTasteSections();      // not awaited: the taste lists can take a few seconds
+
         // Render Favorite Tracks
         homeFavoritesContainer.innerHTML = '';
         if (favIds.length === 0) {
@@ -587,6 +589,60 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (tracks.length === 0) await loadTracksData();
             const favTracks = tracks.filter(t => favIds.includes(t.id));
             renderTrackList(favTracks, homeFavoritesContainer);
+        }
+    }
+
+    // =========================================================================
+    // For You / Discover / New Releases (vault-raggae's taste profile, through /api/v1/taste; Tue 01 Dec 2026)
+    // Songs are matched to this library by file path; the section stays hidden when the lists cannot be read
+    // (a visitor outside the tailnet, vault-raggae down).
+    // =========================================================================
+    async function loadTasteSections() {
+        const box = document.getElementById('home-taste');
+        if (!box) return;
+        try {
+            const get = async (page, limit) => {
+                const r = await fetch(`/api/v1/taste/pages/${page}?limit=${limit}`);
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.json();
+            };
+            const [forYou, discover] = await Promise.all([get('for_you', 15), get('discover', 15)]);
+            // the whole library (`tracks` may hold a play queue by now)
+            const lib = await (await fetch('/api/v1/tracks?limit=100000')).json();
+            const byPath = new Map((lib.tracks || []).map(t => [String(t.filePath || '').toLowerCase(), t]));
+            const mapItems = (d) => (d.items || []).map(i => byPath.get(String(i.path || '').toLowerCase())).filter(Boolean);
+            const fy = mapItems(forYou);
+            const dc = mapItems(discover);
+            renderTrackList(fy, document.getElementById('home-foryou-container'));
+            renderTrackList(dc, document.getElementById('home-discover-container'));
+            document.getElementById('home-foryou-play').onclick = () => {
+                if (!fy.length) return;
+                tracks = fy;                  // the list is the queue, as a row click does
+                playTrack(0);
+            };
+            const nr = await get('new_releases', 12);
+            const nrBox = document.getElementById('home-newreleases-container');
+            nrBox.innerHTML = '';
+            for (const r of nr.items || []) {
+                const row = document.createElement('div');
+                row.className = 'track-row';
+                row.innerHTML = `<div class="track-main-info"><div><div class="track-title">${escapeHtml(r.title)}</div>
+                    <div class="track-sub">${escapeHtml(r.artist)} — ${escapeHtml([r.type, r.date].filter(Boolean).join(' · '))}</div></div></div>
+                    <div class="track-actions"><button class="track-action-btn" title="Request this release">Request</button></div>`;
+                row.querySelector('button').addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const res = await fetch('/api/v1/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ kind: 'album', artist: r.artist, album: r.title, mbid: r.rg_mbid, source: 'vault-music-web' }) });
+                    e.target.textContent = res.ok ? 'Requested' : 'Failed';
+                    e.target.disabled = res.ok;
+                });
+                nrBox.appendChild(row);
+            }
+            if (!(nr.items || []).length) nrBox.innerHTML = '<div class="empty-state">No new release fits yet.</div>';
+            box.style.display = '';           // shown once all three lists are in
+        } catch (err) {
+            box.style.display = 'none';       // hidden unless all three lists could be read
+            console.warn('[taste] lists unavailable:', err.message);
         }
     }
 

@@ -457,5 +457,101 @@
         }
     };
 
+    // ── For You / Discover / New Releases (operator, Tue 01 Dec 2026; vault-raggae's taste profile) ──
+    // The lists come from GET /api/v1/taste/pages/:page (vault-music relays vault-raggae's app/music/taste.py). For You
+    // and Discover open as track lists (a song not in the library is listed greyed out with Request); New Releases is
+    // a grid of releases with Request album. A list is kept 10 min, then asked again.
+    const TASTE = {
+        for_you: { name: 'For You', kind: 'Made for you · near what you play, little of what you skip', limit: 50 },
+        discover: { name: 'Discover', kind: 'Discover · songs you barely know, close to your taste', limit: 60 },
+        new_releases: { name: 'New Releases', kind: 'New releases · the last 90 days, by your artists and genres', limit: 60 },
+    };
+    const tasteCache = new Map();
+
+    async function tastePage(page, { fresh = false } = {}) {
+        const hit = tasteCache.get(page);
+        if (hit && !fresh && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
+        const data = await api(`/api/v1/taste/pages/${page}?limit=${TASTE[page].limit}`, { timeout: 120000 });
+        tasteCache.set(page, { at: Date.now(), data });
+        return data;
+    }
+
+    function tasteLoading(page) {
+        el('view').innerHTML = `<h1 class="view-title">${escapeHtml(TASTE[page].name)}</h1>
+            <div class="empty">${page === 'new_releases' ? 'Ranking the last 90 days of releases… (up to half a minute the first time)' : 'Ranking the library by your taste…'}</div>`;
+    }
+
+    function tasteError(page, e) {
+        el('view').innerHTML = `<h1 class="view-title">${escapeHtml(TASTE[page].name)}</h1>
+            <div class="empty">The taste profile did not answer: ${escapeHtml(e.message)}<br><small class="muted">vault-raggae's gateway builds it from the listening history (GET /api/v1/taste/pages/${page}).</small></div>`;
+    }
+
+    async function trackPage(page, fresh = false) {
+        tasteLoading(page);
+        let data;
+        try { data = await tastePage(page, { fresh }); } catch (e) { tasteError(page, e); return; }
+        if (App.currentKey() !== page && document.querySelector('.nav-item.active')?.dataset.view !== page) return;   // navigated away
+        LIB.dynamic.set(page, { name: TASTE[page].name, kind: TASTE[page].kind, raw: data.items || [] });
+        App.open(page, { replace: true });
+    }
+    V.for_you = () => trackPage('for_you');
+    V.discover = () => trackPage('discover');
+
+    V.new_releases = async function () {
+        const page = 'new_releases';
+        tasteLoading(page);
+        let data;
+        try { data = await tastePage(page); } catch (e) { tasteError(page, e); return; }
+        const view = el('view');
+        if (!view.querySelector('.view-title') || view.querySelector('.view-title').textContent !== TASTE[page].name) return;
+        const items = data.items || [];
+        view.innerHTML = `<div class="row"><h1 class="view-title grow">New Releases</h1>
+            <span class="muted">${items.length} releases · ${escapeHtml(TASTE[page].kind.split(' · ')[1])}</span></div>
+            <div class="grid" id="nr-grid"></div>`;
+        const grid = el('nr-grid');
+        if (!items.length) grid.outerHTML = '<div class="empty">No release of the last 90 days fits yet.</div>';
+        for (const r of items) {
+            // the same album by the same (album) artist, compared whole: "The Beatles" must not match "The Who"
+            const inLib = LIB.items.filter(i => normKey(i.album) === normKey(r.title)
+                && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
+            const c = document.createElement('div');
+            c.className = 'card card--release';
+            // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
+            const src = r.cover_file ? fileUrl(r.cover_file) : r.cover;
+            c.innerHTML = `<div class="card__art">${src ? `<img src="${escapeHtml(src)}" alt="" loading="lazy">` : Tracks.coverHtml(null, [], r.title, true)}</div>
+                <div class="card__title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
+                <div class="card__sub">${escapeHtml(r.artist)}</div>
+                <div class="card__meta">${escapeHtml([r.type, r.date].filter(Boolean).join(' · '))}${r.known_artist ? ' · <span class="badge" title="An artist you listen to">★ your artist</span>' : ''}</div>
+                <div class="card__actions">${inLib.length ? '<button class="btn btn-sm" data-a="open">In the library</button>' : '<button class="btn btn-sm btn-primary" data-a="req">Request</button>'}
+                    <button class="btn btn-sm" data-a="mb" title="Open on musicbrainz.org">MB</button></div>`;
+            c.title = (r.genres || []).join(', ');
+            const img = c.querySelector('.card__art img');
+            // our copy unreadable: the Cover Art Archive's, then a generated cover
+            if (img) img.onerror = () => {
+                if (r.cover && img.dataset.tried !== 'caa' && img.getAttribute('src') !== r.cover) {
+                    img.dataset.tried = 'caa';
+                    img.src = r.cover;
+                } else {
+                    img.onerror = null;
+                    img.parentElement.innerHTML = Tracks.coverHtml(null, [], r.title, true);
+                }
+            };
+            c.addEventListener('click', async (e) => {
+                const a = e.target.dataset && e.target.dataset.a;
+                if (a === 'mb') { window.open(`https://musicbrainz.org/release-group/${r.rg_mbid}`); return; }
+                if (a === 'open' || (!a && inLib.length)) { App.open(`album:${albumKeyOf(inLib[0])}`); return; }
+                if (a === 'req') {
+                    try {
+                        const out = await api('/api/v1/requests', { method: 'POST', body: { kind: 'album', artist: r.artist, album: r.title, mbid: r.rg_mbid, source: 'vault-music-desktop' } });
+                        showToast(out.duplicate ? `"${r.title}" is already requested` : `Requested "${r.title}"`, 'success');
+                        e.target.disabled = true;
+                        e.target.textContent = 'Requested';
+                    } catch (err) { showToast(`Request failed: ${err.message}`, 'error'); }
+                }
+            });
+            grid.appendChild(c);
+        }
+    };
+
     window.Views = V;
 })();

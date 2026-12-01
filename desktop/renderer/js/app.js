@@ -2,7 +2,7 @@
    the shared and Apple Music playlists; App.go(view) and App.open(key) switch what #view shows. */
 (function () {
     window.SETTINGS = {};
-    window.LIB = { items: [], byId: new Map(), byPath: new Map(), byArtistTitle: new Map(), byTitle: new Map(), shared: [], apple: [] };
+    window.LIB = { items: [], byId: new Map(), byPath: new Map(), byVw: new Map(), byArtistTitle: new Map(), byTitle: new Map(), shared: [], apple: [], dynamic: new Map() };
     window.saveSettings = () => window.vm.saveSettings(window.SETTINGS);
 
     const norm = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
@@ -12,6 +12,7 @@
         LIB.items = items;
         LIB.byId = new Map(items.map(i => [i.id, i]));
         LIB.byPath = new Map(items.map(i => [norm(i.path), i]));
+        LIB.byVw = new Map(items.filter(i => i.vw_id).map(i => [i.vw_id, i]));
         LIB.byArtistTitle = new Map();
         LIB.byTitle = new Map();
         for (const it of items) {
@@ -177,10 +178,10 @@
                 spec = { key, name, kind: 'Artist', items, defaultSort: { by: 'album', dir: 1 } };
             }
             if (!spec) spec = lists.get('all');
-            spec = { ...spec, ordered: Boolean(spec.user || spec.apple || spec.sortTrack), sorted: false };
+            spec = { ...spec, ordered: Boolean(spec.user || spec.apple || spec.sortTrack || spec.ordered), sorted: false };
             if (!keepFilter) Tracks.clearCurrent();
             if (!replace) history.pushState({ key }, '');
-            currentView = spec.key === 'all' ? 'songs' : null;
+            currentView = spec.key === 'all' ? 'songs' : (spec.nav || null);
             document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === currentView));
             if (!keepFilter) el('audio-main').scrollTop = 0;
             openKey = spec.key;
