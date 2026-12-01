@@ -9,6 +9,9 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *
  *   GET /api/v1/taste                        the profile: clusters, anti-taste per genre / decade / language
  *   GET /api/v1/taste/pages/:page?limit=40   for_you | discover | new_releases
+ *   GET /api/v1/taste/not-for-me             the active Not for me marks and the library songs they hide from
+ *                                            generated content ({ marks, library_hidden: { vw_id: [targets] } });
+ *                                            marks are set and lifted as history events (not_for_me / _clear)
  */
 const PAGES = new Set(['for_you', 'discover', 'new_releases']);
 
@@ -29,6 +32,8 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
     };
 
     router.get('/taste', tailnetOnly, (req, res) => relay(res, `${raggaeUrl}/v1/taste/${profile}`));
+
+    router.get('/taste/not-for-me', tailnetOnly, (req, res) => relay(res, `${raggaeUrl}/v1/history/not-for-me`));
 
     router.get('/taste/pages/:page', tailnetOnly, (req, res) => {
         const page = String(req.params.page || '');

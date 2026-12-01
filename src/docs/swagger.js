@@ -325,6 +325,14 @@ const openApiSpec = {
                 responses: { 200: { description: 'The profile' }, 404: { description: 'No listening history yet' }, 503: { description: 'vault-raggae did not answer' } }
             }
         },
+        '/api/v1/taste/not-for-me': {
+            get: {
+                tags: ['Taste'],
+                summary: 'The active Not for me marks (song / album / artist) and the library songs they hide from generated pages (tailnet only)',
+                description: 'Marks are set and lifted as history events (POST /api/v1/history, kind not_for_me / not_for_me_clear with a target); a later play lifts one.',
+                responses: { 200: { description: '{ marks: { song, album, artist }, library_hidden: { vw_id: [targets] } }' }, 503: { description: 'vault-raggae did not answer' } }
+            }
+        },
         '/api/v1/taste/pages/{page}': {
             get: {
                 tags: ['Taste'],

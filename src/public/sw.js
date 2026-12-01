@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vault-music-shell-v4';
+const CACHE_NAME = 'vault-music-shell-v5';
 const ASSETS = [
     '/',
     '/index.html',

@@ -280,6 +280,10 @@
         const items = [];
         if (item.missing) {
             items.push({ label: 'Request this song', icon: 'download', onClick: () => requestTrack(item) });
+            if (window.NotForMe) {
+                const on = NotForMe.has(item, 'song');                  // a recommendation not in the library: by artist|title
+                items.push({ label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on, onClick: () => NotForMe.set(item, 'song', !on) });
+            }
             return showMenu(ev, items);
         }
         items.push(
@@ -290,6 +294,7 @@
             { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu([item]) },
             { label: fav ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', onClick: () => toggleFavoriteItem(item) },
         );
+        if (window.NotForMe) items.push({ label: 'Not for me', icon: 'eye-off', submenu: () => NotForMe.submenu(item) });
         if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, [item]) });
         items.push(
             'sep',

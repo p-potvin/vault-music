@@ -122,10 +122,12 @@
     }
     window.addEventListener('beforeunload', commitPlay);
     /** One listening-history event (main.js sends it to the server, queued while it is down); every song counts. */
-    function logEvent(kind, item = currentPlaylist[currentIndex]) {
-        if (!item || item.missing || !window.vm.addHistory) return;
+    function logEvent(kind, item = currentPlaylist[currentIndex], extra = {}) {
+        // a song not in the library may still be marked Not for me (a For You / Discover row: sent by artist|title)
+        if (!item || (item.missing && !extra.target) || !window.vm.addHistory) return;
         Promise.resolve(window.vm.addHistory({ kind, item, listened: audioEl ? audioEl.currentTime : null,
-            context: currentContext, shuffle: isShuffle, repeat: repeatMode })).catch(() => {});
+            context: extra.context !== undefined ? extra.context : currentContext, shuffle: isShuffle, repeat: repeatMode,
+            ...(extra.target ? { target: extra.target } : {}) })).catch(() => {});
     }
     window.logListeningEvent = logEvent;      // favourites, playlist changes, the queue (tracks.js, queue.js)
 
@@ -143,7 +145,10 @@
     function noteSkip() {
         const a = audioEl;
         const item = currentPlaylist[currentIndex];
-        if (a && item && countedFor !== item.path && a.currentTime > startOf(item) && a.currentTime < startOf(item) + 20) recordListening(item, 'skip');
+        if (a && item && countedFor !== item.path && a.currentTime > startOf(item) && a.currentTime < startOf(item) + 20) {
+            recordListening(item, 'skip');
+            if (window.NotForMe) NotForMe.maybePrompt(item, currentContext);     // generated content only, rarely
+        }
     }
 
     // ── Saved state ──

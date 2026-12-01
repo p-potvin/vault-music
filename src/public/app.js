@@ -613,6 +613,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             const mapItems = (d) => (d.items || []).map(i => byPath.get(String(i.path || '').toLowerCase())).filter(Boolean);
             const fy = mapItems(forYou);
             const dc = mapItems(discover);
+            listContext.set(fy, 'for_you');       // their skips count in the taste (generated content)
+            listContext.set(dc, 'discover');
             renderTrackList(fy, document.getElementById('home-foryou-container'));
             renderTrackList(dc, document.getElementById('home-discover-container'));
             document.getElementById('home-foryou-play').onclick = () => {
@@ -821,6 +823,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     body: JSON.stringify({ trackId: t.id })
                 });
                 const data = await res.json();
+                histEvent(data.isFavorite ? 'favorite' : 'unfavorite', t, { context: listContext.get(trackList) || 'library' });
                 btnFav.innerHTML = data.isFavorite ? icon('heart-filled', '', 16) : icon('heart', '', 16);
                 btnFav.classList.toggle('fav-active', data.isFavorite);
                 if (currentProfile) currentProfile.homeView.favoriteTrackIds = data.favoriteTrackIds;
@@ -1518,8 +1521,62 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Core Audio Player & Media Session Engine
     // =========================================================================
 
+    // ── Listening history (vault-raggae PLAN-20261201-DYNAMIC-PAGES step 1, Tue 01 Dec 2026) ──
+    // The web app's plays, skips, ends and favourites go to POST /api/v1/history like the desktop app's. Queued in
+    // localStorage while the server is down (at most 2,000 events; dropped when refused: a visitor outside the
+    // tailnet). Anonymized: an "artist|title" key (no path, no names beyond it), times, the list kind, shuffle.
+    const HIST_KEY = 'vault_music_history_queue';
+    const HIST_SESSION = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const HIST_DEVICE = window.matchMedia && matchMedia('(pointer: coarse)').matches ? 'phone' : 'web';
+    const listContext = new WeakMap();        // a list (array) -> its context ('for_you', 'discover', ...)
+    let histCounted = null;                   // the track whose play was already counted
+    let histStartedAt = 0;
+    const histNorm = (v) => String(v || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    function histQueue() { try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch (_) { return []; } }
+    function histSave(q) { try { localStorage.setItem(HIST_KEY, JSON.stringify(q.slice(-2000))); } catch (_) { /* full: dropped */ } }
+    let histFlushing = false;
+    async function histFlush() {
+        if (histFlushing) return;
+        const q = histQueue();
+        if (!q.length) return;
+        histFlushing = true;
+        try {
+            const events = q.map(({ _id, ...e }) => e);                  // the queue's own id stays here
+            const r = await fetch('/api/v1/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) });
+            if (r.ok || r.status === 400 || r.status === 403) {          // sent, or never will be
+                // only the events this request carried leave the queue: one appended meanwhile stays
+                const sent = new Set(q.map(e => e._id));
+                histSave(histQueue().filter(e => !sent.has(e._id)));
+            }
+        } catch (_) { /* offline: kept */ } finally { histFlushing = false; }
+    }
+    function histEvent(kind, t, extra = {}) {
+        if (!t || (!t.artist && !t.title)) return;
+        const ctx = extra.context || listContext.get(tracks) || 'library';
+        const q = histQueue();
+        q.push({
+            _id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+            at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), kind,
+            title_key: `${histNorm(t.artist)}|${histNorm(t.title)}`,
+            listened_s: Number.isFinite(audio.currentTime) ? Math.round(audio.currentTime * 10) / 10 : null,
+            length_s: Number.isFinite(audio.duration) ? Math.round(audio.duration * 10) / 10 : (t.duration || null),
+            context: ctx, shuffle: !!isShuffleMode, device: HIST_DEVICE, session: HIST_SESSION, source: 'vault-music-web',
+        });
+        histSave(q);
+        histFlush();
+    }
+    /** Leaving the current song: a skip when it was left in its first 20 s and never counted as a play. */
+    function histLeave() {
+        const t = currentTrackObj;
+        if (t && histCounted !== t && audio.currentTime > 0 && audio.currentTime < 20 && !audio.ended) histEvent('skip', t);
+    }
+    setInterval(histFlush, 5 * 60 * 1000);
+
     function playTrack(index) {
         if (index < 0 || index >= tracks.length) return;
+        histLeave();
+        histCounted = null;                   // a new listen (the same song again counts again)
+        histStartedAt = Date.now();
         currentTrackIndex = index;
         const t = tracks[index];
         currentTrackObj = t;
@@ -1588,6 +1645,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 body: JSON.stringify({ trackId: t.id })
             });
             const data = await res.json();
+            histEvent(data.isFavorite ? 'favorite' : 'unfavorite', t);
             btnMiniFav.innerHTML = data.isFavorite ? icon('heart-filled', '', 18) : icon('heart', '', 18);
             btnSheetFav.innerHTML = data.isFavorite ? icon('heart-filled', '', 22) : icon('heart', '', 22);
             if (currentProfile) currentProfile.homeView.favoriteTrackIds = data.favoriteTrackIds;
@@ -1674,6 +1732,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     audio.addEventListener('timeupdate', () => {
+        // a play once half the song (or 4 min) was heard, as in the desktop app
+        if (currentTrackObj && histCounted !== currentTrackObj && audio.duration > 0 && audio.currentTime >= Math.min(audio.duration / 2, 240)) {
+            histCounted = currentTrackObj;
+            histEvent('play', currentTrackObj);
+        }
         if (!isNaN(audio.duration) && audio.duration > 0) {
             const pct = (audio.currentTime / audio.duration) * 100;
             if (miniProgressBar) miniProgressBar.style.width = `${pct}%`;
@@ -1687,7 +1750,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    audio.addEventListener('ended', playNextTrack);
+    audio.addEventListener('ended', () => {
+        if (currentTrackObj) histEvent('end', currentTrackObj);
+        playNextTrack();
+    });
 
     sheetSeekBar.addEventListener('input', () => {
         if (audio.duration) audio.currentTime = (sheetSeekBar.value / 100) * audio.duration;

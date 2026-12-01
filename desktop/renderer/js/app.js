@@ -239,7 +239,15 @@
             const label = b.querySelector('.nl');
             if (!b.title && label) b.title = label.textContent.trim();      // shown when the nav is collapsed
         });
-        el('btn-settings').addEventListener('click', openSettings);
+        // settings: the server address, and whether a skip may offer "Not for me?" (operator, Tue 01 Dec 2026)
+        el('btn-settings').addEventListener('click', (e) => showMenu(e, [
+            { label: 'Server address…', icon: 'settings', onClick: openSettings },
+            { label: 'Offer "Not for me?" after a skip', check: SETTINGS.notForMePrompt !== false, onClick: async () => {
+                SETTINGS.notForMePrompt = SETTINGS.notForMePrompt === false;
+                await saveSettings();
+                showToast(SETTINGS.notForMePrompt ? 'A skip in your generated pages may offer "Not for me?" again' : '"Not for me?" will not be offered after skips');
+            } },
+        ]));
         el('btn-nav-toggle').addEventListener('click', () => App.toggleNav());
         window.SETTINGS = await window.vm.getSettings();
         window.SERVER = SETTINGS.serverUrl;

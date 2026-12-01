@@ -75,6 +75,13 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   `GET /api/v1/taste/pages/:page` relays `/v1/taste/default/page/:page` (tailnet only). The desktop app opens For You /
   Discover as track lists (songs matched by `vw_id`; others greyed out with Request) and New Releases as a grid; the web
   UI shows them on Listen Now (songs matched by file path).
+- Negative signals (vault-raggae `docs/PLAN-20261201-DYNAMIC-PAGES.md` step 1): skips count only inside generated
+  content (For You / Discover / New Releases); `playlist_remove` / `removed` count against a song. **Not for me**
+  (song / album / artist, right-click menus; a discreet "Not for me?" after a skip in generated content, at most every
+  30 min, settings menu to turn it off) is a history event with a `target`; `GET /api/v1/taste/not-for-me` relays
+  the active marks. Marked items leave generated pages only; a later play lifts the mark.
+- The web UI sends its history too (`src/public/app.js`: play / skip / end / favourites, queued in localStorage,
+  `artist|title` keys since its tracks carry no `vw_id`).
 
 ## Apple Music library
 

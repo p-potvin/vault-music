@@ -110,7 +110,8 @@ function contextOf(key) {
     if (k.startsWith('artist:')) return 'artist';
     if (k === 'all' || k === 'songs') return 'library';
     if (k === 'favorites') return 'playlist';
-    if (['search', 'for_you', 'discover', 'new_releases'].includes(k)) return k;
+    if (['search', 'for_you', 'discover', 'new_releases', 'generated'].includes(k)) return k;
+    if (k.startsWith('gen:')) return 'generated';             // a playlist we made (vault-raggae counts its skips)
     return k ? 'other' : null;
 }
 
@@ -134,7 +135,11 @@ function toEvent(e) {
         session: e.session || SESSION,
         source: 'vault-music-desktop',
     };
-    if (!out.vw_id && (item.artist || item.title)) out.title_key = `${norm(item.artist)}|${norm(item.title)}`;
+    // Not for me (song / album / artist): the album or artist is the one of the song sent, or the release / artist
+    // MBID alone (a New Releases card). No names leave the app.
+    if (['song', 'album', 'artist'].includes(e.target)) out.target = e.target;
+    const byMbid = (out.target === 'album' && out.release_mbid) || (out.target === 'artist' && out.artist_mbid);
+    if (!out.vw_id && !byMbid && (item.artist || item.title)) out.title_key = `${norm(item.artist)}|${norm(item.title)}`;
     return out;
 }
 
