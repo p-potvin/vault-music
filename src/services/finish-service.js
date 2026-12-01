@@ -29,12 +29,14 @@ function limitsReached(t) {
 }
 
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false } = {}) {
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null } = {}) {
         this.qbit = qbit;
         this.compression = compression;
         this.postDownloadProcessor = postDownloadProcessor;
         this.libraryService = libraryService;
         this.libraryRoot = libraryRoot;
+        // song vectors (CLaMP 3, through vault-raggae): a fetch to use, or false; the live server passes globalThis.fetch
+        this.songVectors = songVectors;
         this.inFlight = new Set();
         this.recent = [];
         if (autoCleanup) {
@@ -75,6 +77,7 @@ class FinishService {
                 outcome.tagged = tagged.processedCount;
             }
             if (this.libraryService) this.libraryService.scanLibrary();
+            if (this.songVectors && summary.outputs.length) outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors);
 
             outcome.finishedAt = new Date().toISOString();
             this.recent.unshift(outcome);
@@ -82,6 +85,27 @@ class FinishService {
             return outcome;
         } finally {
             this.inFlight.delete(key);
+        }
+    }
+
+    /**
+     * Asks vault-raggae to embed the new library files with CLaMP 3 (POST /v1/songs/ingest; plan
+     * PLAN-20261201-MUSIC-TASTE). Never blocks or fails the import: a file the media index has not seen yet, or a
+     * gateway that does not answer, is picked up by the daily song backfill. Returns the number accepted.
+     */
+    async queueSongVectors(paths, fetchImpl = globalThis.fetch) {
+        try {
+            const r = await fetchImpl(`${config.RAGGAE_URL}/v1/songs/ingest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
+                body: JSON.stringify({ paths }),
+                signal: AbortSignal.timeout(15000),
+            });
+            if (!r.ok) return 0;
+            const out = await r.json();
+            return out.accepted || 0;
+        } catch (_) {
+            return 0;
         }
     }
 

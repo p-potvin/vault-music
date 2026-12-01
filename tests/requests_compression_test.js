@@ -173,6 +173,19 @@ main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch
     assert.deepStrictEqual(calls.find(c => c[0] === 'remove').slice(1), [[h], { deleteFiles: true }]);
     console.log('✓ finish hook: imported into the library while seeding; deleted with its files after its share limits');
 
+    // song vectors: the new library files go to vault-raggae (CLaMP 3); a gateway that is down never fails the import
+    const posted = [];
+    const okFetch = async (url, opts) => { posted.push([url, JSON.parse(opts.body)]); return { ok: true, json: async () => ({ accepted: 1 }) }; };
+    torrents[0].tags = '';
+    const svc2 = new FinishService({ qbit, compression, songVectors: okFetch, libraryRoot: 'G:\Music' });
+    const out2 = await svc2.finish(h);
+    assert.strictEqual(out2.songsQueued, 1);
+    assert.ok(posted[0][0].endsWith('/v1/songs/ingest'));
+    assert.deepStrictEqual(posted[0][1], { paths: ['G:\Music\X\Y\1.m4a'] });
+    const downFetch = async () => { throw new Error('connection refused'); };
+    assert.strictEqual(await svc2.queueSongVectors(['a.m4a'], downFetch), 0, 'gateway down: 0, no throw');
+    console.log('✓ finish hook: new files queued for song vectors; a gateway that is down does not fail the import');
+
     // the library walk leaves dot folders (.downloads: still seeding) and AppleMusic_Backup alone
     const { CompressionService } = require('../src/services/compression-service');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-walk-'));
