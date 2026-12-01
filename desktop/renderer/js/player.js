@@ -394,7 +394,13 @@
             if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) return;
             if (el('dialog-root').childElementCount) return;
             const ctrl = e.ctrlKey || e.metaKey;
-            if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+            if (e.code === 'Space') {
+                // a clicked button keeps the focus, and Space would also press it when the key comes up (operator,
+                // Tue 01 Dec 2026: Space must only play / pause): the button gives the focus up first
+                e.preventDefault();
+                if (active && active.tagName === 'BUTTON') active.blur();
+                if (!e.repeat) togglePlay();
+            }
             else if (e.code === 'ArrowRight' && e.altKey) { e.preventDefault(); a.currentTime = Math.min(a.duration || 0, a.currentTime + 5); }
             else if (e.code === 'ArrowLeft' && e.altKey) { e.preventDefault(); a.currentTime = Math.max(0, a.currentTime - 5); }
             else if (e.code === 'ArrowRight' && ctrl) { e.preventDefault(); nextTrack(); }
@@ -408,6 +414,9 @@
             else if (e.code === 'MediaTrackPrevious') prevTrack();
             else if (e.code === 'MediaPlayPause') togglePlay();
         });
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space' && e.target && e.target.tagName === 'BUTTON') e.preventDefault();
+        }, true);
         if (window.vm.onPlayerCommand) {
             window.vm.onPlayerCommand((cmd) => {
                 if (cmd === 'prev') prevTrack();
