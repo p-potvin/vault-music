@@ -114,9 +114,11 @@ class FinishService {
 
     /**
      * Asks vault-raggae to embed the new library files with CLaMP 3 (POST /v1/songs/ingest; plan
-     * PLAN-20261201-MUSIC-TASTE). Never blocks or fails the import: a file the media index has not seen yet, or a
-     * gateway that does not answer, is picked up by the daily song backfill. `extras`: songs of the torrent that are
-     * not imported (songs_extra there), embedded before the torrent and its files are deleted. Returns the number accepted.
+     * PLAN-20261201-MUSIC-TASTE). Never blocks or fails the import: a library file the media index has not seen yet,
+     * or a gateway that does not answer, is picked up by the daily song backfill (library files only). `extras`:
+     * songs of the torrent that are not imported (songs_extra there), sent once, while the torrent still has them;
+     * if this post fails they are not retried and no backfill covers them (cleanup deletes them unembedded).
+     * Returns the number accepted.
      */
     /** The torrent's audio files that are on disk: complete, wanted files from qBittorrent, else a walk of its folder. */
     async audioFiles(torrent) {
