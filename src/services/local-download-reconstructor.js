@@ -498,7 +498,8 @@ class LocalDownloadReconstructor {
      * Selection when finished downloads are compressed (config.COMPRESS_ENABLED): the exact matches ranked by seeders
      * (then quality score, then smaller size). No size ceiling (operator, Tue 01 Dec 2026: the old 120 MB a track
      * could leave out a hi-res album wanted for one of its songs): a torrent bigger than the request only brings in
-     * the requested songs, the others are embedded (CLaMP 3) and deleted with the torrent (finish-service.js).
+     * the requested songs when they can be told apart; the other completed songs are posted to CLaMP 3 (live server
+     * only, no retry) and deleted with the torrent at cleanup (finish-service.js).
      */
     _selectBySeeders(releases, { artist, targetTitle }) {
         const viable = (releases || []).filter(r => (r.magnetUrl || r.downloadUrl) && (r.seeders || 0) >= 1);
