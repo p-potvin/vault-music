@@ -80,6 +80,7 @@
             if (!replace) history.pushState({ view, params }, '');
             if (view === 'songs') return App.open('all', { fromNav: true, replace: true });
             Tracks.clearCurrent();
+            openKey = null;
             el('audio-main').scrollTop = 0;
             (Views[view] || Views.listen)(params);
             Tracks.renderSidebar();
@@ -100,7 +101,8 @@
             if (!spec && key.startsWith('artist:')) {
                 const name = key.slice(7);
                 const items = LIB.items.filter(i => normKey(i.album_artist || i.artist) === normKey(name) || normKey(i.artist) === normKey(name));
-                spec = { key, name, kind: 'Artist', items };
+                // by record (album, then disc / track), not by title (operator, Mon 30 Nov 2026)
+                spec = { key, name, kind: 'Artist', items, defaultSort: { by: 'album', dir: 1 } };
             }
             if (!spec) spec = lists.get('all');
             spec = { ...spec, ordered: Boolean(spec.user || spec.apple || spec.sortTrack), sorted: false };
@@ -109,10 +111,34 @@
             currentView = spec.key === 'all' ? 'songs' : null;
             document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === currentView));
             if (!keepFilter) el('audio-main').scrollTop = 0;
-            Tracks.renderTrackList(spec);
+            openKey = spec.key;
+            Tracks.renderTrackList(spec, { keepSort: keepFilter });
+        },
+
+        /** The open track list's key (the listening history's context), else the view's name. */
+        currentKey: () => openKey || currentView,
+
+        /** The nav collapsed to icons and covers (Ctrl+B); remembered in settings. */
+        toggleNav(force) {
+            const on = typeof force === 'boolean' ? force : !document.body.classList.contains('nav-collapsed');
+            document.body.classList.toggle('nav-collapsed', on);
+            SETTINGS.navCollapsed = on;
+            saveSettings();
         },
     };
+    let openKey = null;
     window.App = App;
+
+    window.addEventListener('keydown', (e) => {
+        const ctrl = e.ctrlKey || e.metaKey;
+        if (ctrl && !e.shiftKey && !e.altKey && e.code === 'KeyB') { e.preventDefault(); App.toggleNav(); }
+        else if (ctrl && !e.shiftKey && !e.altKey && e.code === 'KeyF') {
+            const box = el('audio-track-search') || el('grid-filter');
+            if (box) { e.preventDefault(); box.focus(); box.select(); }
+        } else if (e.code === 'Escape' && document.activeElement && ['audio-track-search', 'grid-filter'].includes(document.activeElement.id)) {
+            document.activeElement.blur();
+        }
+    });
 
     window.addEventListener('popstate', (e) => {
         const s = e.state || {};
@@ -135,10 +161,17 @@
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
-        document.querySelectorAll('.nav-item').forEach(b => b.addEventListener('click', () => App.go(b.dataset.view)));
+        document.querySelectorAll('.nav-item').forEach(b => {
+            b.addEventListener('click', () => App.go(b.dataset.view));
+            const label = b.querySelector('.nl');
+            if (!b.title && label) b.title = label.textContent.trim();      // shown when the nav is collapsed
+        });
         el('btn-settings').addEventListener('click', openSettings);
+        el('btn-nav-toggle').addEventListener('click', () => App.toggleNav());
         window.SETTINGS = await window.vm.getSettings();
         window.SERVER = SETTINGS.serverUrl;
+        document.body.classList.toggle('nav-collapsed', Boolean(SETTINGS.navCollapsed));
+        window.applyPlayerSettings();
         el('view').innerHTML = '<div class="empty">Loading the library…</div>';
         const ok = await reloadLibrary();
         if (ok) {

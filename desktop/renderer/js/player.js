@@ -70,6 +70,11 @@
         }
     }
     function recordListening(item, kind) {
+        // the listening history (userData\history.jsonl) keeps every song, streamed ones too
+        if (window.vm.addHistory) {
+            Promise.resolve(window.vm.addHistory({ kind, item, listened: audioEl ? audioEl.currentTime : null,
+                context: currentContext })).catch(() => {});
+        }
         if (!item.local) return;           // a streamed song's sidecar is on the server's disk, not ours
         const call = kind === 'skip' ? window.vm.recordSkip : window.vm.recordPlay;
         Promise.resolve(call(item.path)).then((listening) => {
@@ -86,18 +91,41 @@
     function loadSavedState() {
         try { return JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); } catch (_) { return null; }
     }
+    // Also kept in settings.json (written at once by the main process): localStorage reaches the disk lazily, so a
+    // window ended rather than closed lost the last shuffle / repeat / volume (operator, Mon 30 Nov 2026).
+    let settingsTimer = null;
     function saveCurrentState() {
         const a = getAudio();
         const item = currentPlaylist[currentIndex];
-        try {
-            localStorage.setItem(STATE_KEY, JSON.stringify({
-                trackPath: item ? item.path : null,
-                currentTime: a ? a.currentTime : 0,
-                volume: a ? a.volume : 0.8,
-                isShuffle,
-                repeatMode,
-            }));
-        } catch (_) {}
+        const state = {
+            trackPath: item ? item.path : null,
+            currentTime: a ? a.currentTime : 0,
+            volume: a ? (isMuted ? prevVolume : a.volume) : 0.8,
+            isShuffle,
+            repeatMode,
+        };
+        try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (_) {}
+        if (window.SETTINGS && window.saveSettings) {
+            window.SETTINGS.player = state;
+            clearTimeout(settingsTimer);
+            settingsTimer = setTimeout(() => { Promise.resolve(window.saveSettings()).catch(() => {}); }, 400);
+        }
+    }
+    function savedState() {
+        const fromSettings = window.SETTINGS && window.SETTINGS.player;
+        return (fromSettings && typeof fromSettings === 'object') ? fromSettings : loadSavedState();
+    }
+    function applyState(saved) {
+        if (!saved) return;
+        isShuffle = Boolean(saved.isShuffle);
+        updateShuffleUI();
+        if (['off', 'all', 'one'].includes(saved.repeatMode)) { repeatMode = saved.repeatMode; updateRepeatUI(); }
+        if (typeof saved.volume === 'number') {
+            const a = getAudio();
+            el('audio-bar-volume').value = saved.volume;
+            a.volume = saved.volume;
+            updateVolumeIcon(a.volume);
+        }
     }
 
     function buildShuffleQueue(startIdx) {
@@ -119,6 +147,7 @@
     // ── UI ──
     function updatePlayButton() {
         const btn = el('audio-bar-play');
+        if (window.vm.playerState) window.vm.playerState({ isPlaying });     // the taskbar thumbnail's button
         if (!btn) return;
         btn.innerHTML = isPlaying
             ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
@@ -345,16 +374,47 @@
             window.addEventListener('mouseup', onUp);
         });
 
+        // Keys (operator, Mon 30 Nov 2026). Alt+A / Alt+S / Alt+D are also global shortcuts (main.js); in the window
+        // they are handled here too, since a focused window may get them before the global hook.
+        const setVolume = (v) => {
+            v = Math.max(0, Math.min(1, Math.round(v * 100) / 100));
+            isMuted = v === 0;
+            a.volume = v;
+            volInput.value = v;
+            updateVolumeIcon(v);
+            saveCurrentState();
+        };
         window.addEventListener('keydown', (e) => {
+            if (e.altKey && !e.ctrlKey && !e.shiftKey && ['KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+                e.preventDefault();
+                ({ KeyA: prevTrack, KeyS: togglePlay, KeyD: () => nextTrack() })[e.code]();
+                return;
+            }
             const active = document.activeElement;
             if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) return;
             if (el('dialog-root').childElementCount) return;
+            const ctrl = e.ctrlKey || e.metaKey;
             if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
             else if (e.code === 'ArrowRight' && e.altKey) { e.preventDefault(); a.currentTime = Math.min(a.duration || 0, a.currentTime + 5); }
             else if (e.code === 'ArrowLeft' && e.altKey) { e.preventDefault(); a.currentTime = Math.max(0, a.currentTime - 5); }
+            else if (e.code === 'ArrowRight' && ctrl) { e.preventDefault(); nextTrack(); }
+            else if (e.code === 'ArrowLeft' && ctrl) { e.preventDefault(); prevTrack(); }
+            else if (e.code === 'ArrowUp' && ctrl) { e.preventDefault(); setVolume((isMuted ? 0 : a.volume) + 0.05); }
+            else if (e.code === 'ArrowDown' && ctrl) { e.preventDefault(); setVolume(a.volume - 0.05); }
+            else if (e.code === 'KeyM' && !ctrl && !e.altKey) { e.preventDefault(); toggleMute(); }
+            else if (e.code === 'KeyS' && ctrl && e.shiftKey) { e.preventDefault(); toggleShuffle(); }
+            else if (e.code === 'KeyR' && ctrl && e.shiftKey) { e.preventDefault(); toggleRepeat(); }
             else if (e.code === 'MediaTrackNext') nextTrack();
             else if (e.code === 'MediaTrackPrevious') prevTrack();
+            else if (e.code === 'MediaPlayPause') togglePlay();
         });
+        if (window.vm.onPlayerCommand) {
+            window.vm.onPlayerCommand((cmd) => {
+                if (cmd === 'prev') prevTrack();
+                else if (cmd === 'next') nextTrack();
+                else if (cmd === 'toggle') togglePlay();
+            });
+        }
 
         if ('mediaSession' in navigator) {
             try {
@@ -366,17 +426,18 @@
             } catch (_) {}
         }
 
-        const saved = loadSavedState();
-        if (saved) {
-            if (saved.isShuffle) { isShuffle = true; updateShuffleUI(); }
-            if (saved.repeatMode) { repeatMode = saved.repeatMode; updateRepeatUI(); }
-            if (typeof saved.volume === 'number') { volInput.value = saved.volume; a.volume = saved.volume; }
-        }
+        applyState(loadSavedState());       // settings.json's copy is applied once it has loaded (applyPlayerSettings)
         updateVolumeIcon(a.volume);
+        updatePlayButton();
     }
 
     // ── Global API ──
-    window.playAudio = function (item, playlist, index) {
+    /** Once settings.json is read (app.js): its shuffle / repeat / volume win over localStorage's. */
+    window.applyPlayerSettings = () => applyState(savedState());
+
+    let currentContext = null;           // what the song was played from (a playlist key), for the history
+    window.playAudio = function (item, playlist, index, context) {
+        currentContext = context || (window.App && window.App.currentKey ? window.App.currentKey() : null);
         currentPlaylist = playlist || [item];
         currentIndex = -1;
         playTrack(index || 0);
@@ -384,7 +445,7 @@
 
     /** After the library loads: the last song, cued (not playing) where it was left. */
     window.restoreAudio = function (items) {
-        const saved = loadSavedState();
+        const saved = savedState();
         if (!saved || !saved.trackPath) return;
         const idx = items.findIndex(t => t.path === saved.trackPath);
         if (idx < 0) return;
