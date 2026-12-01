@@ -34,6 +34,7 @@ const { CompressionService } = require('./services/compression-service');
 const { FinishService } = require('./services/finish-service');
 const { RequestService } = require('./services/request-service');
 const { createRequestsRouter } = require('./routes/requests');
+const { createHistoryRouter } = require('./routes/history');
 
 // Services Initialization
 const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS);
@@ -69,7 +70,7 @@ const postDownloadProcessor = new PostDownloadProcessor({
 });
 const qbit = new QbitClient();
 const compression = new CompressionService();
-const finishService = new FinishService({ qbit, compression, postDownloadProcessor, libraryService, autoCleanup: require.main === module });
+const finishService = new FinishService({ qbit, compression, postDownloadProcessor, libraryService, autoCleanup: require.main === module, songVectors: require.main === module ? globalThis.fetch : null });
 const requestService = new RequestService({
     reconstructor: localReconstructor,
     qbit,
@@ -84,6 +85,7 @@ setupSwagger(app);
 // Mount API Routes
 const apiRouter = express.Router();
 apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression }));
+apiRouter.use('/', createHistoryRouter());
 apiRouter.use('/', createLibraryRouter(libraryService));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));

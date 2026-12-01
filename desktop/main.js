@@ -57,21 +57,85 @@ function bump(mediaPath, kind) {
     return sidecarRecord.update(mediaPath, { listening: next }) ? next : null;
 }
 
-// ── Listening history (Mon 30 Nov 2026): one JSON line per play / skip, the raw material of a taste profile ──
+// ── Listening history (Tue 01 Dec 2026, vault-raggae PLAN-20261201-MUSIC-TASTE step 5) ──
+// Every event goes to vault-music (POST /api/v1/history), which hands it to vault-raggae's gateway on this PC.
+// history.jsonl is the local queue: an event is written there first and removed once the server has it, so nothing
+// is lost while the server is down (sent again every 5 min). Only anonymized fields leave the app: the song's ids,
+// times, the kind of list it was played from, shuffle / repeat, a random session id. No paths, names or titles,
+// except an "artist|title" key for a song with no id (older queue lines).
 const historyFile = () => path.join(app.getPath('userData'), 'history.jsonl');
-const HISTORY_FIELDS = ['id', 'path', 'title', 'artist', 'album', 'album_artist', 'genre', 'year', 'duration',
-    'recording_mbid', 'release_mbid', 'artist_mbid', 'mbid'];
+const SESSION = require('crypto').randomUUID();
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+function contextOf(key) {
+    const k = String(key || '');
+    if (k.startsWith('pl:') || k.startsWith('apple:')) return 'playlist';
+    if (k.startsWith('album:')) return 'album';
+    if (k.startsWith('artist:')) return 'artist';
+    if (k === 'all' || k === 'songs') return 'library';
+    if (['search', 'for_you', 'discover', 'new_releases'].includes(k)) return k;
+    return k ? 'other' : null;
+}
+
+/** The event as sent: from the player's {kind, item, listened, context, shuffle, repeat}, or an older queue line. */
+function toEvent(e) {
+    if (e.source) return e;                                   // already in the sent format
+    const item = e.item || e;                                 // older lines: the song's fields at the top level
+    const out = {
+        at: e.at || new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        kind: String(e.kind || 'play'),
+        vw_id: item.vw_id || null,
+        recording_mbid: item.recording_mbid || null,
+        release_mbid: item.release_mbid || null,
+        artist_mbid: item.artist_mbid || null,
+        listened_s: typeof e.listened === 'number' ? e.listened : null,
+        length_s: typeof item.duration === 'number' ? item.duration : null,
+        context: contextOf(e.context),
+        shuffle: typeof e.shuffle === 'boolean' ? e.shuffle : null,
+        repeat: e.repeat || null,
+        device: 'desktop',
+        session: e.session || SESSION,
+        source: 'vault-music-desktop',
+    };
+    if (!out.vw_id && (item.artist || item.title)) out.title_key = `${norm(item.artist)}|${norm(item.title)}`;
+    return out;
+}
+
+let flushing = false;
+async function flushHistory() {
+    if (flushing) return;
+    flushing = true;
+    try {
+        let lines;
+        try { lines = fs.readFileSync(historyFile(), 'utf8').split('\n').filter(Boolean); } catch (_) { return; }
+        if (!lines.length) return;
+        const events = [];
+        for (const l of lines) { try { events.push(toEvent(JSON.parse(l))); } catch (_) { /* a torn line: dropped */ } }
+        for (let i = 0; i < events.length; i += 1000) {
+            const r = await fetch(`${serverUrl()}/api/v1/history`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ events: events.slice(i, i + 1000) }), signal: AbortSignal.timeout(20000),
+            });
+            if (!r.ok) return;                                // kept; sent again later
+        }
+        // everything sent: keep only what arrived meanwhile
+        const now = fs.readFileSync(historyFile(), 'utf8').split('\n').filter(Boolean);
+        fs.writeFileSync(historyFile(), now.slice(lines.length).map(l => l + '\n').join(''));
+    } catch (_) {
+        // server down: the queue stays
+    } finally {
+        flushing = false;
+    }
+}
 
 function addHistory(event) {
     if (!event || typeof event !== 'object' || !event.item) return false;
-    const rec = { at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), kind: String(event.kind || 'play') };
-    for (const k of HISTORY_FIELDS) if (event.item[k] != null && event.item[k] !== '') rec[k] = event.item[k];
-    if (typeof event.listened === 'number') rec.listened = Math.round(event.listened);
-    if (event.context) rec.context = String(event.context).slice(0, 200);
     fs.mkdirSync(path.dirname(historyFile()), { recursive: true });
-    fs.appendFileSync(historyFile(), JSON.stringify(rec) + '\n');
+    fs.appendFileSync(historyFile(), JSON.stringify(toEvent(event)) + '\n');
+    flushHistory();
     return true;
 }
+setInterval(() => flushHistory(), 5 * 60 * 1000).unref();
 
 // ── Player commands from outside the window: global shortcuts and the taskbar thumbnail buttons ──
 let mainWindow = null;
@@ -193,6 +257,7 @@ app.whenReady().then(() => {
     registerIpc();
     createWindow();
     registerShortcuts();
+    flushHistory();                       // whatever was queued while the server was down
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 

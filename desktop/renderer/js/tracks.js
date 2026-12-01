@@ -196,11 +196,15 @@
         if (current && current.key === `pl:${plId}`) App.open('all'); else refresh();
     }
     async function addToPlaylist(plId, items) {
-        for (const it of items) await api(`/api/v1/profiles/playlists/${plId}/tracks`, { method: 'POST', body: { trackId: it.id } });
+        for (const it of items) {
+            await api(`/api/v1/profiles/playlists/${plId}/tracks`, { method: 'POST', body: { trackId: it.id } });
+            if (window.logListeningEvent) window.logListeningEvent('playlist_add', it);
+        }
         await reloadShared();
     }
     async function removeFromPlaylist(plId, item) {
         await api(`/api/v1/profiles/playlists/${plId}/tracks/${item.id}`, { method: 'DELETE' });
+        if (window.logListeningEvent) window.logListeningEvent('playlist_remove', item);
         await reloadShared();
         showToast(`Removed "${musicTitleOf(item)}" from the playlist`);
         refresh();
@@ -235,6 +239,7 @@
         if (favs.has(item.path)) favs.delete(item.path); else favs.add(item.path);
         SETTINGS.favorites = [...favs];
         saveSettings();
+        if (window.logListeningEvent) window.logListeningEvent(favs.has(item.path) ? 'favorite' : 'unfavorite', item);
         return favs.has(item.path);
     }
     const isFavorite = (item) => (SETTINGS.favorites || []).includes(item.path);

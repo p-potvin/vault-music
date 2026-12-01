@@ -69,12 +69,16 @@
             recordListening(item, 'play');
         }
     }
+    /** One listening-history event (main.js sends it to the server, queued while it is down); every song counts. */
+    function logEvent(kind, item = currentPlaylist[currentIndex]) {
+        if (!item || item.missing || !window.vm.addHistory) return;
+        Promise.resolve(window.vm.addHistory({ kind, item, listened: audioEl ? audioEl.currentTime : null,
+            context: currentContext, shuffle: isShuffle, repeat: repeatMode })).catch(() => {});
+    }
+    window.logListeningEvent = logEvent;      // favourites and playlist changes (tracks.js)
+
     function recordListening(item, kind) {
-        // the listening history (userData\history.jsonl) keeps every song, streamed ones too
-        if (window.vm.addHistory) {
-            Promise.resolve(window.vm.addHistory({ kind, item, listened: audioEl ? audioEl.currentTime : null,
-                context: currentContext })).catch(() => {});
-        }
+        logEvent(kind, item);
         if (!item.local) return;           // a streamed song's sidecar is on the server's disk, not ours
         const call = kind === 'skip' ? window.vm.recordSkip : window.vm.recordPlay;
         Promise.resolve(call(item.path)).then((listening) => {
@@ -240,6 +244,7 @@
             isPlaying = true;
             updatePlayButton();
             saveCurrentState();
+            logEvent('play_start', item);
         }).catch((e) => {
             console.error('[player] Playback error:', e);
             showToast(`Could not play "${item.title || item.name}"`, 'error');
@@ -257,9 +262,10 @@
             return;
         }
         if (a.paused) {
-            a.play().then(() => { isPlaying = true; updatePlayButton(); saveCurrentState(); }).catch(() => {});
+            a.play().then(() => { isPlaying = true; updatePlayButton(); saveCurrentState(); logEvent('resume'); }).catch(() => {});
         } else {
             a.pause();
+            logEvent('pause');
             isPlaying = false;
             updatePlayButton();
             saveCurrentState();
@@ -334,6 +340,7 @@
         const a = getAudio();
         a.addEventListener('timeupdate', updateProgress);
         a.addEventListener('ended', () => {
+            logEvent(repeatMode === 'one' ? 'repeat' : 'end');
             if (repeatMode === 'one') { a.currentTime = 0; a.play().catch(() => {}); return; }
             if (repeatMode === 'all') { nextTrack(true); return; }
             const more = isShuffle ? shufflePos + 1 < shuffledIndices.length : currentIndex + 1 < currentPlaylist.length;
@@ -367,6 +374,7 @@
             const onMove = (m) => { isDraggingSeek = false; seekToEvent(m); isDraggingSeek = true; };
             const onUp = () => {
                 isDraggingSeek = false;
+                logEvent('seek');
                 window.removeEventListener('mousemove', onMove);
                 window.removeEventListener('mouseup', onUp);
             };
