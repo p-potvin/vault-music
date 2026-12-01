@@ -364,7 +364,7 @@
             if (Object.keys(body).length) {
                 if (status) status.textContent = 'Writing the tags…';
                 const out = await api(`/api/v1/tracks/${encodeURIComponent(item.id)}/tags`, { method: 'PUT', body, timeout: 120000 });
-                applyToItem(item, out.tags || {});
+                applyToItem(item, out.tags || {}, Object.keys(body.tags || {}));
                 if (out.raggae && out.raggae !== 'refreshed') console.warn('[songinfo] vault-raggae:', out.raggae);
                 st.server = { ...st.server, ...out };
                 st.edits = {};
@@ -391,18 +391,22 @@
     }
 
     /** The new tags on the song the app shows (its list, the player) until the library reloads with them. */
-    function applyToItem(item, tags) {
+    /** `sent`: the tags this save wrote. A tag sent empty was removed from the file, so it is absent from `tags`:
+     *  the song shows it cleared too (not the old value) until the library reloads. */
+    function applyToItem(item, tags, sent = []) {
         const lib = LIB.byPath.get(norm(item.path));
         const n = (v) => (parseInt(String(v || '').split('/')[0], 10) || null);
+        const has = (k) => sent.includes(k);
+        const val = (...keys) => { for (const k of keys) if (tags[k] !== undefined) return tags[k]; return ''; };
         for (const it of new Set([item, lib].filter(Boolean))) {
-            if (tags.title !== undefined) it.title = tags.title || it.title;
-            it.artist = tags.artist || it.artist;
-            it.album = tags.album || it.album;
-            it.album_artist = tags.album_artist || tags.albumartist || it.album_artist;
-            it.genre = tags.genre || it.genre;
-            it.year = parseInt(String(tags.date || tags.year || ''), 10) || it.year;
-            it.track = n(tags.track) || it.track;
-            it.disc = n(tags.disc) || it.disc;
+            if (has('title')) it.title = val('title') || null;          // none: the file name shows (musicTitleOf)
+            if (has('artist')) it.artist = val('artist') || null;
+            if (has('album')) it.album = val('album') || null;
+            if (has('album_artist')) it.album_artist = val('album_artist', 'albumartist') || null;
+            if (has('genre')) it.genre = val('genre') || null;
+            if (has('date')) it.year = parseInt(String(val('date', 'year')), 10) || null;
+            if (has('track')) it.track = n(val('track'));
+            if (has('disc')) it.disc = n(val('disc'));
         }
         const cur = Tracks.current && Tracks.current();
         if (cur && cur.key) App.open(cur.key, { keepFilter: true, replace: true });

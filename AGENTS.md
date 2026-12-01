@@ -61,13 +61,13 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 ## Desktop app (desktop/)
 
 - Frameless window: the player is at the top and is the title bar (window buttons through IPC `window:*`); the
-  visualizer draws behind it. Fonts Manrope / SUSE Mono and the vaultsqware icons (`renderer/js/icons.js`, generated
+  visualizer draws behind it. Fonts Manrope / SUSE Mono and the vaultsqware icons (`desktop/renderer/js/icons.js`, generated
   from vaultwares-themes' `vaultsqware/icons/build.py` sprite) are packaged locally.
-- Song Info (`renderer/js/songinfo.js`): Details edits are written into the file's tags by `PUT /api/v1/tracks/:id/tags`
+- Song Info (`desktop/renderer/js/songinfo.js`): Details edits are written into the file's tags by `PUT /api/v1/tracks/:id/tags`
   (`src/services/tag-editor.js`, ffmpeg stream copy, mtime kept), then vault-raggae re-reads them
   (`/v1/music/tracks/refresh`). Options (start / stop at, skip when shuffling, volume adjust) live in the song's sidecar
   under `playback` (desktop `music:set-playback`), applied by the player.
-- The queue (Play Next / Play Later) is the player's (`Player`), shown by `renderer/js/queue.js`.
+- The queue (Play Next / Play Later) is the player's (`Player`), shown by `desktop/renderer/js/queue.js`.
 
 ## Taste pages
 

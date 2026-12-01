@@ -110,13 +110,15 @@ class TagEditor {
 
         const st = fs.statSync(file);
         const ext = path.extname(file);
-        const tmp = path.join(path.dirname(file), `.${path.basename(file, ext)}.vm-tags${ext}`);
+        // unique per write: two saves of the same song at once never share a temporary file
+        const nonce = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        const tmp = path.join(path.dirname(file), `.${path.basename(file, ext)}.vm-tags-${nonce}${ext}`);
         let pictureFile = null;
         try {
             if (picture) {
                 const buf = Buffer.from(String(picture.data), 'base64');
                 if (!buf.length || buf.length > MAX_PICTURE_BYTES) throw new Error('picture: empty or over 12 MB');
-                pictureFile = path.join(path.dirname(file), `.${path.basename(file, ext)}.vm-art${picture.mime === 'image/png' ? '.png' : '.jpg'}`);
+                pictureFile = path.join(path.dirname(file), `.${path.basename(file, ext)}.vm-art-${nonce}${picture.mime === 'image/png' ? '.png' : '.jpg'}`);
                 fs.writeFileSync(pictureFile, buf);
             }
             await run(this.ffmpeg, this.args(file, tmp, { tags, lyrics }, pictureFile));
