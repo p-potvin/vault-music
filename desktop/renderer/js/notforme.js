@@ -1,0 +1,137 @@
+/* "Not for me" (vault-raggae docs/PLAN-20261201-DYNAMIC-PAGES.md, operator Tue 01 Dec 2026).
+   A song, an album or an artist marked so is left out of the generated pages (For You, Discover, New Releases,
+   generated playlists) until one of its songs is played again; search, the library and your own playlists are not
+   affected. Marks are history events (not_for_me / not_for_me_clear, with a target); vault-raggae keeps them and
+   says which library songs they hide (GET /api/v1/taste/not-for-me).
+
+   The skip prompt: a discreet "Not for me?" link beside the Next button, only after a skip inside generated content,
+   at most once per 30 min, gone after ~4 s; three ignored in a row turn it off for a week; a setting turns it off. */
+(function () {
+    const PROMPT_EVERY_MS = 30 * 60 * 1000;
+    const PROMPT_SHOWN_MS = 4200;
+    const SNOOZE_MS = 7 * 24 * 3600 * 1000;
+    const STORE = 'vm-notforme-prompt';          // { lastAt, ignored, snoozeUntil } (a per-machine convenience)
+    const GENERATED = new Set(['for_you', 'discover', 'new_releases']);
+
+    let hidden = new Map();                       // vw_id -> Set of targets ('song' | 'album' | 'artist')
+    let loadedAt = 0;
+
+    async function load(force = false) {
+        if (!force && Date.now() - loadedAt < 5 * 60 * 1000) return;
+        try {
+            const d = await api('/api/v1/taste/not-for-me', { timeout: 30000 });
+            hidden = new Map(Object.entries(d.library_hidden || {}).map(([k, v]) => [k, new Set(v)]));
+            loadedAt = Date.now();
+        } catch (_) { /* vault-raggae down: the menus show nothing marked */ }
+    }
+
+    const sameAlbum = (a, b) => albumKeyOf(a) === albumKeyOf(b);
+    const artistOf = (i) => normKey(String(i.artist || '').split(/,|&| feat\.? | ft\.? | x /i)[0]);
+    const sameArtist = (a, b) => artistOf(a) === artistOf(b);
+
+    function has(item, target) {
+        const s = item && item.vw_id && hidden.get(item.vw_id);
+        return !!(s && s.has(target));
+    }
+
+    /** Marks (on = true) or lifts the mark on the item's song, album or artist. */
+    function set(item, target, on, { quiet = false } = {}) {
+        if (!item || !window.logListeningEvent) return;
+        window.logListeningEvent(on ? 'not_for_me' : 'not_for_me_clear', item, { target });
+        // shown at once; the server's answer replaces this guess a few seconds later
+        const match = target === 'song' ? (i) => i === item : target === 'album' ? (i) => sameAlbum(i, item) : (i) => sameArtist(i, item);
+        for (const i of (LIB.items || []).filter(i => i.vw_id && match(i))) {
+            const s = hidden.get(i.vw_id) || new Set();
+            if (on) s.add(target); else s.delete(target);
+            if (s.size) hidden.set(i.vw_id, s); else hidden.delete(i.vw_id);
+        }
+        if (!quiet) {
+            const what = target === 'song' ? `"${musicTitleOf(item)}"` : target === 'album' ? `the album "${item.album || '?'}"` : `${item.artist || 'this artist'}`;
+            showToast(on ? `Not for me: ${what} stays out of your generated pages until you play it again` : `${what} can show up in your generated pages again`);
+        }
+        setTimeout(() => load(true), 4000);
+    }
+
+    /** The song menu's "Not for me" submenu: this song, its album, its artist (ticked when marked). */
+    function submenu(item) {
+        const entry = (target, label) => {
+            const on = has(item, target);
+            return { label, check: on, onClick: () => set(item, target, !on) };
+        };
+        const out = [entry('song', 'This song')];
+        if (item.album) out.push(entry('album', `The album "${item.album}"`));
+        if (item.artist) out.push(entry('artist', `The artist ${item.artist}`));
+        out.push('sep', { none: 'Hidden from For You, Discover and New Releases only; a play lifts it' });
+        return out;
+    }
+
+    /** One menu entry for an album or artist card (its first song stands for it). */
+    function groupEntry(items, target) {
+        const first = (items || []).find(i => i && !i.missing);
+        if (!first) return null;
+        const on = (items || []).some(i => has(i, target));
+        return { label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on, onClick: () => set(first, target, !on) };
+    }
+
+    // ── the skip prompt ──
+    function promptState() {
+        try { return JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (_) { return {}; }
+    }
+    function savePrompt(s) {
+        try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (_) { /* not kept: fine */ }
+    }
+    let promptEl = null;
+    let promptTimer = null;
+
+    /** After a skip: maybe offer "Not for me?" by the Next button. */
+    function maybePrompt(item, contextKey) {
+        const key = String(contextKey || '');
+        if (!item || item.missing || !(GENERATED.has(key) || key.startsWith('gen:'))) return;
+        if (window.SETTINGS && SETTINGS.notForMePrompt === false) return;
+        const s = promptState();
+        const now = Date.now();
+        if ((s.snoozeUntil || 0) > now || now - (s.lastAt || 0) < PROMPT_EVERY_MS) return;
+        const next = document.getElementById('audio-bar-next');
+        if (!next) return;
+        hidePrompt(true);
+        s.lastAt = now;
+        savePrompt(s);
+        promptEl = document.createElement('button');
+        promptEl.className = 'nfm-prompt';
+        promptEl.type = 'button';
+        promptEl.textContent = 'Not for me?';
+        promptEl.title = `Keep "${musicTitleOf(item)}" out of your generated pages (a play lifts it)`;
+        const r = next.getBoundingClientRect();
+        promptEl.style.left = `${Math.round(r.left + r.width / 2)}px`;
+        promptEl.style.top = `${Math.round(r.bottom + 2)}px`;
+        promptEl.addEventListener('click', () => {
+            set(item, 'song', true);
+            const st = promptState();
+            st.ignored = 0;
+            savePrompt(st);
+            hidePrompt(false);
+        });
+        document.body.appendChild(promptEl);
+        requestAnimationFrame(() => promptEl && promptEl.classList.add('is-shown'));
+        promptTimer = setTimeout(() => hidePrompt(true), PROMPT_SHOWN_MS);
+    }
+    function hidePrompt(ignored) {
+        clearTimeout(promptTimer);
+        if (!promptEl) return;
+        const el = promptEl;
+        promptEl = null;
+        if (ignored) {
+            const s = promptState();
+            s.ignored = (s.ignored || 0) + 1;
+            if (s.ignored >= 3) { s.ignored = 0; s.snoozeUntil = Date.now() + SNOOZE_MS; }
+            savePrompt(s);
+        }
+        el.classList.remove('is-shown');
+        setTimeout(() => el.remove(), 400);
+    }
+
+    window.NotForMe = { load, has, set, submenu, groupEntry, maybePrompt };
+    // after app.js has read the settings (the server address); then every 5 min at most, when a menu opens
+    window.addEventListener('load', () => setTimeout(() => load(true), 3000));
+    document.addEventListener('contextmenu', () => { load(); }, true);
+})();

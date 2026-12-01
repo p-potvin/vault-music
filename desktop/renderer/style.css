@@ -373,3 +373,12 @@ body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to 
 .si-lyrics { height: calc(100% - 44px); min-height: 220px; }
 .si-body:has(.si-lyrics) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 .si-body:has(.si-lyrics) .si-lyrics { flex: 1; height: auto; }
+
+/* "Not for me?" after a skip in generated content: a discreet text link under the Next button, fading (Tue 01 Dec 2026) */
+.nfm-prompt { position: fixed; z-index: 60; transform: translate(-50%, -4px); opacity: 0; pointer-events: none;
+  background: none; border: 0; padding: 2px 4px; font: 500 11px/1.2 var(--font-sans, inherit); color: var(--muted, #9aa);
+  text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; transition: opacity .35s ease, transform .35s ease;
+  -webkit-app-region: no-drag; }
+.nfm-prompt.is-shown { opacity: .85; transform: translate(-50%, 0); pointer-events: auto; }
+.nfm-prompt:hover { opacity: 1; color: var(--text, #fff); }
+.card.is-dimmed { opacity: .45; }

@@ -25,6 +25,9 @@ async function serve(router) {
     assert.strictEqual(r.status, 404, 'unknown page');
     r = await fetch(base);
     assert.strictEqual(asked[1], 'http://gw/v1/taste/default');
+    r = await fetch(`${base}/not-for-me`);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(asked[2], 'http://gw/v1/history/not-for-me', 'Not for me marks from the history');
     s.close();
 
     s = await serve(createTasteRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }));

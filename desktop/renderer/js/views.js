@@ -16,6 +16,19 @@
             ? `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}</div>${text}`
             : `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}<div class="card__overlay">${text}</div></div>`;
         c.addEventListener('click', onClick || (() => App.open(key)));
+        // albums and artists: right-click for Play and Not for me (operator, Tue 01 Dec 2026)
+        const target = String(key || '').startsWith('album:') ? 'album' : String(key || '').startsWith('artist:') ? 'artist' : null;
+        if (target) c.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const songs = (items || []).filter(i => !i.missing);
+            const menu = [{ heading: name }];
+            if (songs.length) menu.push({ label: 'Play', icon: 'play', onClick: () => window.playAudio(songs[0], songs, 0) },
+                { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext(songs); showToast(`"${name}" plays next`); } },
+                { label: 'Open', icon: target === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
+            const nfm = window.NotForMe && NotForMe.groupEntry(songs, target);
+            if (nfm) menu.push('sep', nfm);
+            showMenu(e, menu);
+        });
         return c;
     }
 
@@ -610,6 +623,15 @@
                     img.parentElement.innerHTML = Tracks.coverHtml(null, [], r.title, true);
                 }
             };
+            // Not for me on a release: by its release-group MBID alone (no names leave the app)
+            c.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                showMenu(e, [{ heading: r.title }, { label: 'Not for me', icon: 'eye-off', onClick: () => {
+                    if (window.logListeningEvent) window.logListeningEvent('not_for_me', { release_mbid: r.rg_mbid }, { target: 'album', context: 'new_releases' });
+                    c.classList.add('is-dimmed');
+                    showToast(`Not for me: "${r.title}" stays out of New Releases`);
+                } }]);
+            });
             c.addEventListener('click', async (e) => {
                 const a = e.target.dataset && e.target.dataset.a;
                 if (a === 'mb') { window.open(`https://musicbrainz.org/release-group/${r.rg_mbid}`); return; }
