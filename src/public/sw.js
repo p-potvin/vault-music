@@ -9,7 +9,9 @@ const ASSETS = [
     '/apple-touch-icon.png',
     '/icon-192.png',
     '/icon-512.png',
-    '/favicon.png'
+    '/favicon.png',
+    '/favicon.ico',
+    '/logo-64.png'
 ];
 
 self.addEventListener('install', (event) => {

@@ -2472,3 +2472,4 @@ body {
     background: rgba(137, 180, 250, 0.15);
     color: var(--ctp-blue);
 }
+.brand-logo { border-radius: 50%; display: block; }

@@ -382,3 +382,4 @@ body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to 
 .nfm-prompt.is-shown { opacity: .85; transform: translate(-50%, 0); pointer-events: auto; }
 .nfm-prompt:hover { opacity: 1; color: var(--text, #fff); }
 .card.is-dimmed { opacity: .45; }
+.brand-logo { border-radius: 50%; flex: none; }
