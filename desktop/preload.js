@@ -9,4 +9,7 @@ contextBridge.exposeInMainWorld('vm', {
     recordSkip: (p) => ipcRenderer.invoke('music:record-skip', p),
     showInFolder: (p) => ipcRenderer.invoke('shell:show', p),
     pickImage: () => ipcRenderer.invoke('dialog:image'),
+    addHistory: (event) => ipcRenderer.invoke('history:add', event),
+    playerState: (state) => ipcRenderer.send('player:state', state),
+    onPlayerCommand: (fn) => ipcRenderer.on('player:command', (_e, cmd) => fn(cmd)),
 });

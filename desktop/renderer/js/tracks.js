@@ -276,10 +276,11 @@
     // ── Columns ──
     const COLUMN_DEFS = [
         { key: 'index', label: '#', width: '36px', fixed: true },
+        { key: 'art', label: '', width: '40px', fixed: true },
         { key: 'title', label: 'Title', width: 'minmax(180px, 2.2fr)', sortable: true, text: true },
-        { key: 'artist', label: 'Artist', width: 'minmax(110px, 1fr)', sortable: true, text: true },
-        { key: 'album', label: 'Album', width: 'minmax(110px, 1fr)', sortable: true, text: true },
-        { key: 'album_artist', label: 'Album Artist', width: 'minmax(100px, 0.9fr)', sortable: true, text: true },
+        { key: 'artist', label: 'Artist', width: 'minmax(110px, 1fr)', sortable: true, text: true, link: 'artist' },
+        { key: 'album', label: 'Album', width: 'minmax(110px, 1fr)', sortable: true, text: true, link: 'album' },
+        { key: 'album_artist', label: 'Album Artist', width: 'minmax(100px, 0.9fr)', sortable: true, text: true, link: 'album_artist' },
         { key: 'track', label: 'Track', width: '50px', sortable: true, num: true },
         { key: 'disc', label: 'Disc', width: '44px', sortable: true, num: true },
         { key: 'year', label: 'Year', width: '52px', sortable: true, num: true },
@@ -404,12 +405,20 @@
             for (const col of cols) {
                 if (col.key === 'actions') { row.appendChild(actionsCell(item)); continue; }
                 if (col.key === 'favorite') { row.appendChild(favoriteCell(item)); continue; }
+                if (col.key === 'art') { row.appendChild(artCell(item)); continue; }
                 const cell = document.createElement('span');
                 cell.className = `mt-cell mt-cell--${col.key}${col.num ? ' mt-cell--num' : ''}`;
                 cell.dataset.col = col.key;
-                const text = document.createElement('span');
-                text.className = 'mt-text';
+                const target = col.link && !item.missing ? linkTarget(col.link, item) : null;
+                const text = document.createElement(target ? 'a' : 'span');
+                text.className = 'mt-text' + (target ? ' mt-link' : '');
                 text.textContent = cellText(col.key, item, idx);
+                if (target) {
+                    text.href = '#';
+                    text.title = target.title;
+                    text.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); App.open(target.key); });
+                    text.addEventListener('dblclick', (e) => e.stopPropagation());
+                }
                 cell.appendChild(text);
                 if (col.text) bindSlide(cell);
                 row.appendChild(cell);
@@ -432,6 +441,34 @@
         }
         tracklist.appendChild(fragment);
         renderedCount = endIndex;
+    }
+
+    /** The artist's or the record's page for a cell (operator, Mon 30 Nov 2026: links in the track lists). */
+    function linkTarget(kind, item) {
+        if (kind === 'album') {
+            return item.album ? { key: `album:${albumKeyOf(item)}`, title: `Go to the record "${item.album}"` } : null;
+        }
+        const name = kind === 'album_artist' ? (item.album_artist || item.artist) : item.artist;
+        return name ? { key: `artist:${name}`, title: `Go to ${name}` } : null;
+    }
+
+    /** The song's cover, small, between # and Title. */
+    function artCell(item) {
+        const cell = document.createElement('span');
+        cell.className = 'mt-cell mt-cell--art';
+        const src = item.missing ? null : artOf(item);
+        if (src) {
+            const img = document.createElement('img');
+            img.src = src;
+            img.alt = '';
+            img.loading = 'lazy';
+            img.draggable = false;
+            img.onerror = () => { img.remove(); cell.classList.add('is-empty'); };
+            cell.appendChild(img);
+        } else {
+            cell.classList.add('is-empty');
+        }
+        return cell;
     }
 
     function favoriteCell(item) {
@@ -489,8 +526,20 @@
     /**
      * Renders a track list into #view: `spec` = { key, name, kind, items, missing?, user?, plId?, apple? }.
      */
-    function renderTrackList(spec) {
+    let sortFromDefault = false;
+    function renderTrackList(spec, { keepSort = false } = {}) {
         current = spec;
+        if (!keepSort) {
+            if (spec.defaultSort) {
+                sortBy = spec.defaultSort.by;
+                sortDir = spec.defaultSort.dir;
+                sortFromDefault = true;
+            } else if (sortFromDefault) {        // a list's own default does not carry over to the next list
+                sortBy = 'title';
+                sortDir = 1;
+                sortFromDefault = false;
+            }
+        }
         const view = el('view');
         const items = spec.items || [];
         const missing = spec.missing || [];
@@ -567,8 +616,8 @@
         header.title = 'Right-click to choose the columns';
         cols.forEach(col => {
             const span = document.createElement('span');
-            span.className = `mt-cell${col.num ? ' mt-cell--num' : ''}`;
-            const sorted = !(current.ordered && !current.sorted) && sortBy === col.key;
+            span.className = `mt-cell mt-head--${col.key}${col.num ? ' mt-cell--num' : ''}`;
+            const sorted =!(current.ordered && !current.sorted) && sortBy === col.key;
             span.textContent = col.label + (sorted ? (sortDir === 1 ? ' ▲' : ' ▼') : '');
             if (col.sortable) {
                 span.style.cursor = 'pointer';
@@ -576,6 +625,7 @@
                     if (sortBy === col.key && current.sorted !== false) sortDir *= -1;
                     else { sortBy = col.key; sortDir = col.num ? -1 : 1; }
                     current.sorted = true;
+                    sortFromDefault = false;
                     renderRows();
                 });
             }

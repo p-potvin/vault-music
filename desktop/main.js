@@ -8,7 +8,7 @@
  *   - settings (columns, playlist covers, server URL) in userData\settings.json.
  */
 
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, globalShortcut, nativeImage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const sidecarRecord = require('./src/sidecar-record');
@@ -57,7 +57,80 @@ function bump(mediaPath, kind) {
     return sidecarRecord.update(mediaPath, { listening: next }) ? next : null;
 }
 
+// ── Listening history (Mon 30 Nov 2026): one JSON line per play / skip, the raw material of a taste profile ──
+const historyFile = () => path.join(app.getPath('userData'), 'history.jsonl');
+const HISTORY_FIELDS = ['id', 'path', 'title', 'artist', 'album', 'album_artist', 'genre', 'year', 'duration',
+    'recording_mbid', 'release_mbid', 'artist_mbid', 'mbid'];
+
+function addHistory(event) {
+    if (!event || typeof event !== 'object' || !event.item) return false;
+    const rec = { at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), kind: String(event.kind || 'play') };
+    for (const k of HISTORY_FIELDS) if (event.item[k] != null && event.item[k] !== '') rec[k] = event.item[k];
+    if (typeof event.listened === 'number') rec.listened = Math.round(event.listened);
+    if (event.context) rec.context = String(event.context).slice(0, 200);
+    fs.mkdirSync(path.dirname(historyFile()), { recursive: true });
+    fs.appendFileSync(historyFile(), JSON.stringify(rec) + '\n');
+    return true;
+}
+
+// ── Player commands from outside the window: global shortcuts and the taskbar thumbnail buttons ──
+let mainWindow = null;
+let playerPlaying = false;
+
+function sendCommand(cmd) {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('player:command', cmd);
+}
+
+/** A 16x16 white icon drawn from a shape test (no image files to ship): (x, y) -> inside? */
+function icon(inside) {
+    const size = 16;
+    const buf = Buffer.alloc(size * size * 4);
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            if (!inside(x + 0.5, y + 0.5)) continue;
+            const o = (y * size + x) * 4;
+            buf[o] = 255; buf[o + 1] = 255; buf[o + 2] = 255; buf[o + 3] = 255;      // BGRA
+        }
+    }
+    return nativeImage.createFromBitmap(buf, { width: size, height: size });
+}
+const triangleRight = (x0, x1) => (x, y) => x >= x0 && x <= x1 && Math.abs(y - 8) <= (x - x0) * (6 / (x1 - x0));
+const triangleLeft = (x0, x1) => (x, y) => x >= x0 && x <= x1 && Math.abs(y - 8) <= (x1 - x) * (6 / (x1 - x0));
+const bar = (x0, x1) => (x, y) => x >= x0 && x <= x1 && y >= 2 && y <= 14;
+const ICONS = {};
+function icons() {
+    if (!ICONS.play) {
+        ICONS.prev = icon((x, y) => bar(2, 4)(x, y) || triangleLeft(5, 14)(x, y));
+        ICONS.next = icon((x, y) => bar(12, 14)(x, y) || triangleRight(2, 11)(x, y));
+        ICONS.play = icon(triangleRight(3, 14));
+        ICONS.pause = icon((x, y) => bar(3, 6)(x, y) || bar(10, 13)(x, y));
+    }
+    return ICONS;
+}
+
+function updateThumbar() {
+    if (!mainWindow || mainWindow.isDestroyed() || process.platform !== 'win32') return;
+    const i = icons();
+    mainWindow.setThumbarButtons([
+        { tooltip: 'Previous (Alt+A)', icon: i.prev, click: () => sendCommand('prev') },
+        { tooltip: playerPlaying ? 'Pause (Alt+S)' : 'Play (Alt+S)', icon: playerPlaying ? i.pause : i.play, click: () => sendCommand('toggle') },
+        { tooltip: 'Next (Alt+D)', icon: i.next, click: () => sendCommand('next') },
+    ]);
+}
+
+const GLOBAL_KEYS = { 'Alt+A': 'prev', 'Alt+S': 'toggle', 'Alt+D': 'next' };
+function registerShortcuts() {
+    for (const [accel, cmd] of Object.entries(GLOBAL_KEYS)) {
+        if (!globalShortcut.register(accel, () => sendCommand(cmd))) console.warn(`[shortcuts] ${accel} is taken by another app`);
+    }
+}
+
 function registerIpc() {
+    ipcMain.handle('history:add', (_e, event) => addHistory(event));
+    ipcMain.on('player:state', (_e, state) => {
+        const playing = Boolean(state && state.isPlaying);
+        if (playing !== playerPlaying) { playerPlaying = playing; updateThumbar(); }
+    });
     ipcMain.handle('settings:get', () => ({ ...readSettings(), serverUrl: serverUrl() }));
     ipcMain.handle('settings:save', (_e, settings) => writeSettings(settings));
     ipcMain.handle('library:load', async () => {
@@ -109,12 +182,19 @@ function createWindow() {
         if (/^https?:/.test(url)) shell.openExternal(url);
         return { action: 'deny' };
     });
+    mainWindow = win;
+    // the thumbnail toolbar can only be set once the window is shown (and Windows drops it when Explorer restarts)
+    win.once('ready-to-show', updateThumbar);
+    win.on('show', updateThumbar);
+    win.on('closed', () => { mainWindow = null; });
 }
 
 app.whenReady().then(() => {
     registerIpc();
     createWindow();
+    registerShortcuts();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
+app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

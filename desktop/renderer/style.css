@@ -198,3 +198,29 @@ select.input option { background: var(--vault-console-surface); }
 .dialog h3 { margin: 0; font-size: 15px; }
 .dialog p { margin: 0; color: var(--vault-slate); line-height: 1.45; white-space: pre-wrap; }
 .dialog .row { justify-content: flex-end; }
+
+/* ── Mon 30 Nov 2026: row artwork, centred favourite, links, collapsible sidebar (Ctrl+B) ── */
+.mt-cell--favorite { justify-content: center; }
+.mt-head--favorite { text-align: center; }
+.mt-cell--art { width: 32px; height: 32px; border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); }
+.mt-cell--art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mt-cell--art.is-empty::before { content: '♪'; color: var(--vault-slate); opacity: 0.5; font-size: 13px; }
+.audio-track-row { padding-top: 4px; padding-bottom: 4px; }
+a.mt-link { color: inherit; text-decoration: none; cursor: pointer; }
+a.mt-link:hover { color: var(--vault-accent); text-decoration: underline; }
+
+body.nav-collapsed #app { grid-template-columns: 64px 1fr; }
+body.nav-collapsed .brand { flex-direction: column; padding: 12px 6px 6px; gap: 6px; }
+body.nav-collapsed .brand span, body.nav-collapsed #btn-settings { display: none; }
+body.nav-collapsed #btn-nav-toggle { transform: scaleX(-1); }
+body.nav-collapsed #nav-items { padding: 4px 6px; }
+body.nav-collapsed .nav-item { justify-content: center; padding-left: 0; padding-right: 0; }
+body.nav-collapsed .nav-item .nl, body.nav-collapsed .nav-sep { display: none; }
+body.nav-collapsed .nav-item .ni { width: auto; font-size: 16px; }
+body.nav-collapsed #audio-sidebar { padding: 8px 6px; }
+body.nav-collapsed #audio-sidebar h4, body.nav-collapsed .mt-side__heading, body.nav-collapsed .mt-new-playlist,
+body.nav-collapsed .mt-side__name, body.nav-collapsed .mt-side__count { display: none; }
+body.nav-collapsed .mt-side { justify-content: center; padding: 4px; }
+body.nav-collapsed .mt-side__thumb { width: 40px; height: 40px; border-radius: 4px; }
+body.nav-collapsed #server-status { font-size: 0; padding: 8px 0; text-align: center; }
+body.nav-collapsed #server-status::before { content: '●'; font-size: 11px; }

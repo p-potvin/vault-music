@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <!-- v0.1.0 -->
+  <!-- v0.2.0 -->
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self' file: data: blob: http:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Vault Music</title>
@@ -15,18 +15,19 @@
         <img src="../../src/public/icon.svg" alt="" width="22" height="22">
         <span>Vault Music</span>
         <button id="btn-settings" class="icon-btn" title="Settings">⚙</button>
+        <button id="btn-nav-toggle" class="icon-btn" title="Collapse the sidebar (Ctrl+B)">⇤</button>
       </div>
       <nav id="nav-items">
-        <button class="nav-item" data-view="listen"><span class="ni">⌂</span>Listen Now</button>
-        <button class="nav-item" data-view="songs"><span class="ni">♫</span>Songs</button>
-        <button class="nav-item" data-view="artists"><span class="ni">☺</span>Artists</button>
-        <button class="nav-item" data-view="albums"><span class="ni">◎</span>Albums</button>
-        <button class="nav-item" data-view="playlists"><span class="ni">▤</span>Playlists</button>
+        <button class="nav-item" data-view="listen"><span class="ni">⌂</span><span class="nl">Listen Now</span></button>
+        <button class="nav-item" data-view="songs"><span class="ni">♫</span><span class="nl">Songs</span></button>
+        <button class="nav-item" data-view="artists"><span class="ni">☺</span><span class="nl">Artists</span></button>
+        <button class="nav-item" data-view="albums"><span class="ni">◎</span><span class="nl">Albums</span></button>
+        <button class="nav-item" data-view="playlists"><span class="ni">▤</span><span class="nl">Playlists</span></button>
         <div class="nav-sep"></div>
-        <button class="nav-item" data-view="search"><span class="ni">⇣</span>Search &amp; Download</button>
-        <button class="nav-item" data-view="requests"><span class="ni">✉</span>Requests</button>
-        <button class="nav-item" data-view="downloads"><span class="ni">▦</span>Downloads</button>
-        <button class="nav-item" data-view="musicbrainz"><span class="ni">✧</span>MusicBrainz</button>
+        <button class="nav-item" data-view="search"><span class="ni">⇣</span><span class="nl">Search &amp; Download</span></button>
+        <button class="nav-item" data-view="requests"><span class="ni">✉</span><span class="nl">Requests</span></button>
+        <button class="nav-item" data-view="downloads"><span class="ni">▦</span><span class="nl">Downloads</span></button>
+        <button class="nav-item" data-view="musicbrainz"><span class="ni">✧</span><span class="nl">MusicBrainz</span></button>
       </nav>
       <div id="audio-sidebar">
         <h4>Playlists</h4>
