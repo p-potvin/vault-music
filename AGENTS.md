@@ -51,6 +51,13 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - Library-wide: `node scripts/compress-library.js` (dry run) / `--apply`.
 - The service runs from this checkout, so switching branches changes what the live service runs on restart.
 
+## Taste pages
+
+- For You, Discover and New Releases come from vault-raggae's taste profile (`app/music/taste.py` there):
+  `GET /api/v1/taste/pages/:page` relays `/v1/taste/default/page/:page` (tailnet only). The desktop app opens For You /
+  Discover as track lists (songs matched by `vw_id`; others greyed out with Request) and New Releases as a grid; the web
+  UI shows them on Listen Now (songs matched by file path).
+
 ## Apple Music library
 
 - `Library.musicdb` is an `hfma` container: AES-128-ECB (key in

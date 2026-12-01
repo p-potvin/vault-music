@@ -155,6 +155,17 @@
             const items = (p.trackIds || []).map(id => LIB.byId.get(id)).filter(Boolean);
             lists.set(`pl:${p.id}`, { key: `pl:${p.id}`, name: p.name, kind: 'Playlist', items, user: true, plId: p.id });
         }
+        // For You / Discover (views.js loads them from the taste profile): library songs by vw_id, the others as missing
+        for (const [key, d] of LIB.dynamic) {
+            const items = [];
+            const missing = [];
+            for (const r of d.raw || []) {
+                const it = r.vw_id && LIB.byVw.get(r.vw_id);
+                if (it) items.push(it);
+                else if (r.title) missing.push({ title: r.title, artist: r.artist, album: r.album, missing: true, path: `missing:${r.key || r.vw_id || r.title}` });
+            }
+            lists.set(key, { key, name: d.name, kind: d.kind, items, missing, ordered: true, nav: key, dynamic: true });
+        }
         for (const p of LIB.apple) {
             const key = `apple:${p.id}`;
             if (!p._match) p._match = matchApple(p);

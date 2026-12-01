@@ -254,3 +254,9 @@ body.nav-collapsed #server-status::before { content: '●'; font-size: 11px; }
 #audio-sidebar > .nav-section { padding-left: 0; padding-right: 0; }
 body.nav-collapsed .nav-section { display: none; }
 body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to icons: every icon stays reachable */
+
+/* ── New Releases ── */
+.card--release .card__art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card__meta { font-size: 10.5px; color: var(--vault-slate); font-family: var(--font-mono); margin-top: 2px; }
+.card__actions { display: flex; gap: 6px; margin-top: 6px; }
+.badge { color: var(--vault-accent); }

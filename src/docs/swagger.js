@@ -299,6 +299,24 @@ const openApiSpec = {
                 }
             }
         },
+        '/api/v1/taste': {
+            get: {
+                tags: ['Taste'],
+                summary: 'The taste profile (vault-raggae): clusters, anti-taste per genre / decade / language (tailnet only)',
+                responses: { 200: { description: 'The profile' }, 404: { description: 'No listening history yet' }, 503: { description: 'vault-raggae did not answer' } }
+            }
+        },
+        '/api/v1/taste/pages/{page}': {
+            get: {
+                tags: ['Taste'],
+                summary: 'For You, Discover or New Releases, ranked by the taste profile (tailnet only)',
+                parameters: [
+                    { name: 'page', in: 'path', required: true, schema: { type: 'string', enum: ['for_you', 'discover', 'new_releases'] } },
+                    { name: 'limit', in: 'query', schema: { type: 'integer', default: 40, maximum: 200 } }
+                ],
+                responses: { 200: { description: '{ page, items: [...] }' }, 404: { description: 'Unknown page' }, 503: { description: 'vault-raggae did not answer' } }
+            }
+        },
         '/api/v1/metadata/lookup/{trackId}': {
             get: {
                 tags: ['Metadata'],
