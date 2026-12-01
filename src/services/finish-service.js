@@ -9,8 +9,10 @@
  *   3. the torrent is tagged `vm-imported`.
  *
  * A request's torrent can hold more than was asked (an album for one track, a discography for one album): only the
- * requested songs are imported (request-service splitFiles); the others are sent to CLaMP 3 (vault-raggae's
- * songs_extra) and leave with the torrent (operator, Tue 01 Dec 2026).
+ * requested songs are imported (request-service splitFiles; the whole torrent when nothing matches). The other
+ * completed songs are posted to CLaMP 3 (vault-raggae's songs_extra) when song vectors are on (the live server),
+ * once, with no retry and no backfill, and leave with the torrent at cleanup (operator, Tue 01 Dec 2026). Files a
+ * track request set to "do not download" never reach the disk, so they are not extras.
  *
  * Once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
  * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept.

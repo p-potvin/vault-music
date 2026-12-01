@@ -253,3 +253,24 @@ main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch
     assert.deepStrictEqual(found, [path.join('A', 'B', '1.mp3')]);
     console.log('✓ library walk: dot folders and AppleMusic_Backup skipped');
 })().catch((err) => { console.error(err); process.exit(1); });
+
+// ── file lengths: probed once, then read from data/durations.json by the next service (no second probe) ──
+(async () => {
+    const { LibraryService } = require('../src/services/library-service');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-dur-'));
+    fs.mkdirSync(path.join(dir, 'Artist', 'Album'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'Artist', 'Album', '01 Song.mp3'), '');
+    const store = path.join(dir, 'durations.json');
+    let probes = 0;
+    const probe = async () => { probes++; return 201.5; };
+    const a = new LibraryService(dir, [dir], { probeDurations: true, durationsPath: store, probe });
+    a.scanLibrary();
+    assert.strictEqual(await a.probing, 1, 'one file probed');
+    assert.strictEqual(a.tracks[0].duration, 201.5);
+    const b = new LibraryService(dir, [dir], { probeDurations: true, durationsPath: store, probe });
+    b.scanLibrary();
+    assert.strictEqual(b.probing, null, 'nothing left to probe');
+    assert.strictEqual(b.tracks[0].duration, 201.5, 'the length comes from the cache');
+    assert.strictEqual(probes, 1);
+    console.log('✓ file lengths: probed once, then read from the cache by the next scan / service');
+})().catch((err) => { console.error(err); process.exit(1); });
