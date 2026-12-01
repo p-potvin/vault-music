@@ -511,7 +511,9 @@
         const grid = el('nr-grid');
         if (!items.length) grid.outerHTML = '<div class="empty">No release of the last 90 days fits yet.</div>';
         for (const r of items) {
-            const inLib = LIB.items.filter(i => normKey(i.album) === normKey(r.title) && normKey(i.album_artist || i.artist).includes(normKey(r.artist).split(' ')[0]));
+            // the same album by the same (album) artist, compared whole: "The Beatles" must not match "The Who"
+            const inLib = LIB.items.filter(i => normKey(i.album) === normKey(r.title)
+                && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
             const c = document.createElement('div');
             c.className = 'card card--release';
             // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
@@ -524,7 +526,16 @@
                     <button class="btn btn-sm" data-a="mb" title="Open on musicbrainz.org">MB</button></div>`;
             c.title = (r.genres || []).join(', ');
             const img = c.querySelector('.card__art img');
-            if (img) img.onerror = () => { img.parentElement.innerHTML = Tracks.coverHtml(null, [], r.title, true); };
+            // our copy unreadable: the Cover Art Archive's, then a generated cover
+            if (img) img.onerror = () => {
+                if (r.cover && img.dataset.tried !== 'caa' && img.getAttribute('src') !== r.cover) {
+                    img.dataset.tried = 'caa';
+                    img.src = r.cover;
+                } else {
+                    img.onerror = null;
+                    img.parentElement.innerHTML = Tracks.coverHtml(null, [], r.title, true);
+                }
+            };
             c.addEventListener('click', async (e) => {
                 const a = e.target.dataset && e.target.dataset.a;
                 if (a === 'mb') { window.open(`https://musicbrainz.org/release-group/${r.rg_mbid}`); return; }

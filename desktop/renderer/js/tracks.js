@@ -159,12 +159,15 @@
         for (const [key, d] of LIB.dynamic) {
             const items = [];
             const missing = [];
+            const all = [];                  // the ranked order, songs not in the library in their place
             for (const r of d.raw || []) {
                 const it = r.vw_id && LIB.byVw.get(r.vw_id);
-                if (it) items.push(it);
-                else if (r.title) missing.push({ title: r.title, artist: r.artist, album: r.album, missing: true, path: `missing:${r.key || r.vw_id || r.title}` });
+                const row = it || (r.title ? { title: r.title, artist: r.artist, album: r.album, missing: true, path: `missing:${r.key || r.vw_id || r.title}` } : null);
+                if (!row) continue;
+                (it ? items : missing).push(row);
+                all.push(row);
             }
-            lists.set(key, { key, name: d.name, kind: d.kind, items, missing, ordered: true, nav: key, dynamic: true });
+            lists.set(key, { key, name: d.name, kind: d.kind, items, missing, all, ordered: true, nav: key, dynamic: true });
         }
         for (const p of LIB.apple) {
             const key = `apple:${p.id}`;
@@ -749,7 +752,7 @@
         const tracklist = el('audio-tracklist');
         if (!tracklist || !current) return;
         tracklist.innerHTML = '';
-        let all = [...(current.items || []), ...(current.missing || [])];
+        let all = current.all ? [...current.all] : [...(current.items || []), ...(current.missing || [])];
         if (trackFilterTerm) {
             const term = trackFilterTerm.toLowerCase().trim();
             all = all.filter(it => [musicTitleOf(it), it.artist, it.album, it.genre].some(v => (v || '').toString().toLowerCase().includes(term)));

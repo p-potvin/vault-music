@@ -620,7 +620,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 tracks = fy;                  // the list is the queue, as a row click does
                 playTrack(0);
             };
-            box.style.display = '';
             const nr = await get('new_releases', 12);
             const nrBox = document.getElementById('home-newreleases-container');
             nrBox.innerHTML = '';
@@ -640,7 +639,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 nrBox.appendChild(row);
             }
             if (!(nr.items || []).length) nrBox.innerHTML = '<div class="empty-state">No new release fits yet.</div>';
+            box.style.display = '';           // shown once all three lists are in
         } catch (err) {
+            box.style.display = 'none';       // hidden unless all three lists could be read
             console.warn('[taste] lists unavailable:', err.message);
         }
     }
