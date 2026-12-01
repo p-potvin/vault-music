@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <!-- v0.5.0 -->
+  <!-- v0.6.0 -->
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self' file: data: blob: http:; img-src 'self' file: data: blob: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Vault Music</title>
+  <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="style.css">
+  <script src="js/icons.js"></script>
 </head>
 <body>
   <div id="app">
@@ -14,77 +16,85 @@
       <div class="brand">
         <img src="../../src/public/icon.svg" alt="" width="22" height="22">
         <span>Vault Music</span>
-        <button id="btn-settings" class="icon-btn" title="Settings">⚙</button>
-        <button id="btn-nav-toggle" class="icon-btn" title="Collapse the sidebar (Ctrl+B)">⇤</button>
+        <button id="btn-settings" class="icon-btn" title="Settings" data-icon="settings"></button>
+        <button id="btn-nav-toggle" class="icon-btn" title="Collapse the sidebar (Ctrl+B)" data-icon="sidebar"></button>
       </div>
       <nav id="nav-items">
-        <button class="nav-section" data-section="library"><span>Library</span><span class="caret">▾</span></button>
+        <button class="nav-section" data-section="library"><span>Library</span><span class="caret" data-icon="chevron-down" data-size="12"></span></button>
         <div class="nav-group" data-group="library">
-        <button class="nav-item" data-view="listen"><span class="ni">⌂</span><span class="nl">Listen Now</span></button>
-        <button class="nav-item" data-view="for_you"><span class="ni">✦</span><span class="nl">For You</span></button>
-        <button class="nav-item" data-view="discover"><span class="ni">◇</span><span class="nl">Discover</span></button>
-        <button class="nav-item" data-view="new_releases"><span class="ni">✺</span><span class="nl">New Releases</span></button>
-        <button class="nav-item" data-view="songs"><span class="ni">♫</span><span class="nl">Songs</span></button>
-        <button class="nav-item" data-view="artists"><span class="ni">☺</span><span class="nl">Artists</span></button>
-        <button class="nav-item" data-view="albums"><span class="ni">◎</span><span class="nl">Albums</span></button>
-        <button class="nav-item" data-view="playlists"><span class="ni">▤</span><span class="nl">Playlists</span></button>
+        <button class="nav-item" data-view="listen"><span class="ni" data-icon="home"></span><span class="nl">Listen Now</span></button>
+        <button class="nav-item" data-view="for_you"><span class="ni" data-icon="sparkle"></span><span class="nl">For You</span></button>
+        <button class="nav-item" data-view="discover"><span class="ni" data-icon="radar"></span><span class="nl">Discover</span></button>
+        <button class="nav-item" data-view="new_releases"><span class="ni" data-icon="calendar"></span><span class="nl">New Releases</span></button>
+        <button class="nav-item" data-view="songs"><span class="ni" data-icon="music"></span><span class="nl">Songs</span></button>
+        <button class="nav-item" data-view="artists"><span class="ni" data-icon="users"></span><span class="nl">Artists</span></button>
+        <button class="nav-item" data-view="albums"><span class="ni" data-icon="layers"></span><span class="nl">Albums</span></button>
+        <button class="nav-item" data-view="playlists"><span class="ni" data-icon="list"></span><span class="nl">Playlists</span></button>
+        <button class="nav-item" data-view="recent_playlists"><span class="ni" data-icon="history"></span><span class="nl">Recent Playlists</span></button>
         </div>
-        <button class="nav-section" data-section="tools"><span>Tools</span><span class="caret">▾</span></button>
+        <button class="nav-section" data-section="tools"><span>Tools</span><span class="caret" data-icon="chevron-down" data-size="12"></span></button>
         <div class="nav-group" data-group="tools">
-        <button class="nav-item" data-view="search"><span class="ni">⇣</span><span class="nl">Search &amp; Download</span></button>
-        <button class="nav-item" data-view="requests"><span class="ni">✉</span><span class="nl">Requests</span></button>
-        <button class="nav-item" data-view="downloads"><span class="ni">▦</span><span class="nl">Downloads</span></button>
-        <button class="nav-item" data-view="musicbrainz"><span class="ni">✧</span><span class="nl">MusicBrainz</span></button>
+        <button class="nav-item" data-view="search"><span class="ni" data-icon="download"></span><span class="nl">Search &amp; Download</span></button>
+        <button class="nav-item" data-view="requests"><span class="ni" data-icon="inbox"></span><span class="nl">Requests</span></button>
+        <button class="nav-item" data-view="downloads"><span class="ni" data-icon="hard-drive"></span><span class="nl">Downloads</span></button>
+        <button class="nav-item" data-view="musicbrainz"><span class="ni" data-icon="database"></span><span class="nl">MusicBrainz</span></button>
         </div>
       </nav>
       <div id="audio-sidebar">
-        <button class="nav-section" data-section="playlists"><span>Playlists</span><span class="caret">▾</span></button>
+        <button class="nav-section" data-section="playlists"><span>Playlists</span><span class="caret" data-icon="chevron-down" data-size="12"></span></button>
         <div class="nav-group" data-group="playlists">
         <div id="audio-playlist-list"></div></div>
       </div>
       <div id="server-status" class="server-status">connecting…</div>
     </aside>
 
+    <!-- The player, at the top (operator, Tue 01 Dec 2026): it is also the window's title bar (the window has no frame) -->
+    <header id="audio-bottom-bar" class="topbar">
+      <canvas id="audio-visualizer-canvas" aria-hidden="true"></canvas>
+      <div class="topbar__content">
+        <div class="bar-controls">
+          <button id="audio-bar-shuffle" class="bar-btn" title="Shuffle: Off" data-icon="shuffle" data-size="17"></button>
+          <button id="audio-bar-prev" class="bar-btn" title="Previous (Alt+A)" data-icon="rewind" data-size="20"></button>
+          <button id="audio-bar-play" class="bar-btn bar-btn--play" title="Play / Pause (Space)" data-icon="play" data-size="22"></button>
+          <button id="audio-bar-next" class="bar-btn" title="Next (Alt+D)" data-icon="fast-forward" data-size="20"></button>
+          <button id="audio-bar-repeat" class="bar-btn" title="Repeat: Off" data-icon="repeat" data-size="17"><span id="audio-bar-repeat-one-badge">1</span></button>
+        </div>
+        <div class="lcd" id="audio-bar-lcd" title="Right-click for the song's menu">
+          <div id="audio-bar-cover" class="bar-cover"></div>
+          <div class="lcd__body">
+            <div class="lcd__lines">
+              <a id="audio-bar-title" class="lcd__title" href="#" title="Show the song in its list">--</a>
+              <div class="lcd__sub"><a id="audio-bar-artist" href="#" title="Go to the artist">--</a><span class="lcd__dash" id="audio-bar-dash"></span><a id="audio-bar-album" href="#" title="Go to the album"></a></div>
+            </div>
+            <div class="bar-progress">
+              <span id="audio-bar-current-time">0:00</span>
+              <div id="audio-bar-progress-track"><div id="audio-bar-progress-fill"></div></div>
+              <span id="audio-bar-duration">0:00</span>
+            </div>
+          </div>
+          <button id="audio-bar-fav" class="bar-btn bar-btn--fav" title="Favorite" data-icon="star" data-size="16"></button>
+        </div>
+        <div class="bar-right">
+          <div class="bar-volume">
+            <button id="audio-bar-mute-btn" class="bar-btn" title="Mute / Unmute (M)" data-icon="volume" data-size="17"></button>
+            <input id="audio-bar-volume" type="range" min="0" max="1" step="0.01" value="0.8">
+          </div>
+          <button id="audio-bar-visualizer" class="bar-btn" title="Visualizer behind the player" data-icon="bar-chart" data-size="17"></button>
+          <button id="audio-bar-lyrics" class="bar-btn" title="Lyrics" data-icon="message" data-size="17"></button>
+          <button id="audio-bar-queue" class="bar-btn" title="Up next (the queue)" data-icon="list" data-size="18"></button>
+        </div>
+      </div>
+      <div class="winctl">
+        <button id="win-min" title="Minimize" data-icon="minimize" data-size="14"></button>
+        <button id="win-max" title="Maximize" data-icon="maximize" data-size="14"></button>
+        <button id="win-close" class="winctl__close" title="Close" data-icon="close" data-size="15"></button>
+      </div>
+    </header>
+
     <main id="audio-main">
       <div id="view"></div>
     </main>
-
-    <footer id="audio-bottom-bar">
-      <div id="audio-bar-cover" class="bar-cover"></div>
-      <div id="audio-bar-track-info">
-        <span id="audio-bar-title">--</span>
-        <span id="audio-bar-artist">--</span>
-      </div>
-      <div class="bar-controls">
-        <button id="audio-bar-shuffle" class="bar-btn" title="Shuffle: Off">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-        </button>
-        <button id="audio-bar-prev" class="bar-btn" title="Previous Track">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 9.75 L20 4.5 L9 12 L20 19.5 L20 14.25"/><path d="M5 4.5 L5 19.5"/></svg>
-        </button>
-        <button id="audio-bar-play" title="Play / Pause (Space)">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-        </button>
-        <button id="audio-bar-next" class="bar-btn" title="Next Track">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.75 L4 4.5 L15 12 L4 19.5 L4 14.25"/><path d="M19 4.5 L19 19.5"/></svg>
-        </button>
-        <button id="audio-bar-repeat" class="bar-btn" title="Repeat: Off">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-          <span id="audio-bar-repeat-one-badge">1</span>
-        </button>
-      </div>
-      <div class="bar-progress">
-        <span id="audio-bar-current-time">0:00</span>
-        <div id="audio-bar-progress-track"><div id="audio-bar-progress-fill"></div></div>
-        <span id="audio-bar-duration">0:00</span>
-      </div>
-      <div class="bar-volume">
-        <button id="audio-bar-mute-btn" class="bar-btn" title="Mute / Unmute">
-          <svg id="audio-bar-volume-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-        </button>
-        <input id="audio-bar-volume" type="range" min="0" max="1" step="0.01" value="0.8">
-      </div>
-    </footer>
+    <aside id="queue-panel" class="queue-panel" hidden></aside>
   </div>
 
   <div id="toast-root"></div>
@@ -92,7 +102,9 @@
 
   <script src="js/util.js"></script>
   <script src="js/player.js"></script>
+  <script src="js/queue.js"></script>
   <script src="js/tracks.js"></script>
+  <script src="js/songinfo.js"></script>
   <script src="js/views.js"></script>
   <script src="js/app.js"></script>
 </body>

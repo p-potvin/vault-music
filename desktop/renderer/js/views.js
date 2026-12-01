@@ -11,9 +11,10 @@
     function card({ key, name, sub, items, round = false, onClick }) {
         const c = document.createElement('div');
         c.className = 'card' + (round ? ' card--round' : '');
-        c.innerHTML = `<div class="card__art">${Tracks.coverHtml(key, items, name, !round)}</div>
-            <div class="card__title" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
-            <div class="card__sub">${escapeHtml(sub || '')}</div>`;
+        const text = `<div class="card__title" title="${escapeHtml(name)}">${escapeHtml(name)}</div><div class="card__sub">${escapeHtml(sub || '')}</div>`;
+        c.innerHTML = round
+            ? `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}</div>${text}`
+            : `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}<div class="card__overlay">${text}</div></div>`;
         c.addEventListener('click', onClick || (() => App.open(key)));
         return c;
     }
@@ -84,7 +85,7 @@
         if (top.length) {
             const h = document.createElement('h2');
             h.className = 'section-title';
-            h.innerHTML = `Most played <small>${top.length} songs</small> <button class="btn btn-sm" id="ln-play-top">▶ Play</button>`;
+            h.innerHTML = `Most played <small>${top.length} songs</small> <button class="btn btn-sm" id="ln-play-top">${icon('play', 12)} Play</button>`;
             view.appendChild(h);
             el('ln-play-top').onclick = () => window.playAudio(top[0], top, 0);
             const list = document.createElement('div');
@@ -165,7 +166,7 @@
                 <button class="chip" data-f="apple">Apple Music</button>
             </div>
             <input class="input" id="pl-filter" placeholder="Filter playlists…" style="width:200px">
-            <button class="btn btn-primary" id="pl-new">+ New Playlist</button></div>
+            <button class="btn btn-primary" id="pl-new">${icon('plus', 14)} New Playlist</button></div>
             <div class="grid" id="grid"></div>`;
         let f = 'all';
         const draw = () => {
@@ -189,6 +190,78 @@
         el('pl-filter').addEventListener('input', draw);
         el('pl-new').onclick = () => Tracks.createPlaylist();
         draw();
+    };
+
+    /** A whole artist: their studio albums (the MusicBrainz reference), each with a checkbox; the ticked ones are
+     *  requested one by one (operator, Tue 01 Dec 2026: pick and choose). With none known, the plain artist request. */
+    async function requestArtistAlbums(artist) {
+        let albums = [];
+        try {
+            albums = (await api(`/api/v1/requests/artist-albums?artist=${encodeURIComponent(artist)}`, { timeout: 60000 })).albums || [];
+        } catch (e) {
+            showToast(`The albums of ${artist} could not be listed: ${e.message}`, 'error');
+        }
+        if (!albums.length) {
+            const go = await showConfirmDialog(`No album of "${artist}" in the MusicBrainz reference. Request the artist anyway (a discography torrent is looked for first)?`, 'Whole artist', 'Request');
+            if (!go) return;
+            try {
+                const r = await api('/api/v1/requests', { method: 'POST', body: { kind: 'artist', artist, source: 'vault-music-desktop' } });
+                showToast(r.duplicate ? 'Already requested' : 'Request queued: see Requests', 'success');
+            } catch (e) { showToast(`Request failed: ${e.message}`, 'error'); }
+            return;
+        }
+        const rows = albums.map(a => ({ artist, album: a.name, year: a.year, gid: a.gid }));
+        const picked = await Tracks.pickAlbums(rows, { title: `${artist}: albums`, text: `${rows.length} studio album(s) in the MusicBrainz reference. Each one ticked is searched and grabbed, one at a time.` });
+        if (!picked || !picked.length) return;
+        let n = 0;
+        for (const a of picked) {
+            try { await api('/api/v1/requests', { method: 'POST', body: { kind: 'album', artist, album: a.album, mbid: a.gid, source: 'vault-music-desktop' } }); n++; } catch (_) {}
+        }
+        showToast(`${n} album request(s) queued`, 'success');
+    }
+
+    // ── Recent Playlists (operator, Tue 01 Dec 2026): by the day they were created, newest first ──
+    V.recent_playlists = function () {
+        const pls = [...Tracks.getPlaylists().values()].filter(p => p.user);
+        const created = new Map(LIB.shared.map(p => [`pl:${p.id}`, Number(p.createdAt) || Date.parse(p.createdAt) || 0]));
+        const now = new Date();
+        const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const DAY = 86400000;
+        const bucketOf = (t) => {
+            if (!t) return 'Undated';
+            if (t >= day0) return 'Today';
+            if (t >= day0 - DAY) return 'Yesterday';
+            if (t >= day0 - 7 * DAY) return 'Last Week';
+            if (t >= day0 - 31 * DAY) return 'Last Month';
+            if (t >= day0 - 92 * DAY) return 'Last 3 Months';
+            if (t >= day0 - 183 * DAY) return 'Last 6 Months';
+            if (t >= day0 - 366 * DAY) return 'Last Year';
+            return String(new Date(t).getFullYear());
+        };
+        const sorted = pls.map(p => ({ p, t: created.get(p.key) || 0 })).sort((a, b) => b.t - a.t);
+        const groups = new Map();
+        for (const x of sorted) {
+            const b = bucketOf(x.t);
+            if (!groups.has(b)) groups.set(b, []);
+            groups.get(b).push(x);
+        }
+        const view = el('view');
+        view.innerHTML = `<div class="row"><h1 class="view-title grow">Recent Playlists</h1>
+            <button class="btn btn-primary" id="rp-new">${icon('plus', 14)} New Playlist</button></div>`;
+        el('rp-new').onclick = () => Tracks.createPlaylist();
+        if (!sorted.length) view.insertAdjacentHTML('beforeend', '<div class="empty">No playlist yet.</div>');
+        for (const [label, list] of groups) {
+            const sec = document.createElement('div');
+            sec.className = 'recent-group';
+            sec.innerHTML = `<h2 class="section-title">${escapeHtml(label)} <small>${list.length}</small></h2><div class="grid"></div>`;
+            const grid = sec.querySelector('.grid');
+            for (const { p, t } of list) {
+                const c = card({ key: p.key, name: p.name, sub: `${p.items.length} songs${t ? ` · ${new Date(t).toLocaleDateString()}` : ''}`, items: p.items });
+                c.addEventListener('contextmenu', (e) => Tracks.showPlaylistContextMenu(p, e));
+                grid.appendChild(c);
+            }
+            view.appendChild(sec);
+        }
     };
 
     // ── Search & Download ──
@@ -229,6 +302,7 @@
             const artist = el('rq-artist').value.trim();
             const w = what.value.trim();
             if (!artist || (kind.value !== 'artist' && !w)) { showToast('Artist and title are needed', 'error'); return; }
+            if (kind.value === 'artist') { requestArtistAlbums(artist); return; }
             const body = { kind: kind.value, artist, source: 'vault-music-desktop' };
             if (kind.value === 'album') body.album = w;
             if (kind.value === 'track') body.title = w;

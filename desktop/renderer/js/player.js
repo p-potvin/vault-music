@@ -1,14 +1,17 @@
 /* ==========================================================================
-   Player bar — vault-explorer's js/audio-bar.js, on vault-music's library.
+   The player — vault-explorer's js/audio-bar.js, on vault-music's library; at the top of the window since
+   Tue 01 Dec 2026 (it is also the title bar: the window has no frame).
 
    Play / pause, next / previous, seek, volume / mute, shuffle, repeat (off / all / one), MediaSession, Space and
-   Alt+arrows, saved state, the spectrum analyser for the visualizer, and plays / skips in each song's sidecar
-   (a play once the song has played half its length or 4 minutes, counted when the song is left; leaving it within
-   20 seconds is a skip).
+   Alt+arrows, saved state, the spectrum visualizer (behind the player), the queue (Up Next: Play Next / Play Later),
+   per-song options from the song's sidecar (`playback`: start / stop at, skip when shuffling, volume adjust), and
+   plays / skips in each song's sidecar (a play once the song has played half its length or 4 minutes, counted when
+   the song is left; leaving it within 20 seconds is a skip).
    A song on this PC plays from disk; one that is not (the app pointed at another server) streams from vault-music.
    ========================================================================== */
 (function () {
     const STATE_KEY = 'vault-music-playback-state';
+    const normPath = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
 
     let audioEl = null;
     let currentPlaylist = [];
@@ -24,6 +27,9 @@
     let countedFor = null;
     let audioCtx = null;
     let analyser = null;
+    let gainNode = null;
+    let upNext = [];                 // the queue: songs played before the rest of the list (Play Next / Play Later)
+    let currentContext = null;       // what the song was played from (a list key), for the history and the title link
 
     function getAudio() {
         if (!audioEl) {
@@ -32,43 +38,67 @@
             audioEl.preload = 'metadata';
             document.body.appendChild(audioEl);
             audioEl.addEventListener('timeupdate', checkPlayCounted);
-            // a song vault-raggae has no length for yet: the player's (operator, Tue 01 Dec 2026: empty Time cells)
+            audioEl.addEventListener('timeupdate', checkStopAt);
+            // a song with no length yet: the player's (operator, Tue 01 Dec 2026: empty Time cells)
             audioEl.addEventListener('loadedmetadata', () => {
                 const item = currentPlaylist[currentIndex];
                 if (!item || item.duration || !isFinite(audioEl.duration) || !audioEl.duration) return;
-                for (const it of [item, window.LIB && LIB.byPath.get(String(item.path).replace(/\//g, '\\').toLowerCase())]) {
+                for (const it of [item, window.LIB && LIB.byPath.get(normPath(item.path))]) {
                     if (it) it.duration = audioEl.duration;
                 }
-                const row = document.querySelector(`.audio-track-row[data-path="${CSS.escape(String(item.path).replace(/\//g, '\\').toLowerCase())}"] [data-col="duration"] .mt-text`);
+                const row = document.querySelector(`.audio-track-row[data-path="${CSS.escape(normPath(item.path))}"] [data-col="duration"] .mt-text`);
                 if (row) row.textContent = formatDuration(audioEl.duration);
             });
             audioEl.addEventListener('play', () => {
-                if (audioEl.currentTime === 0) countedFor = null;      // Repeat One: a new pass is a new play
+                if (audioEl.currentTime <= startOf(currentPlaylist[currentIndex])) countedFor = null;   // Repeat One: a new pass
                 if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
             });
         }
         return audioEl;
     }
 
-    function getAnalyser() {
-        if (analyser) return analyser;
-        if (!window.AudioContext) return null;
+    /** The audio graph (element -> gain -> analyser -> speakers): the visualizer and the per-song volume adjust. */
+    function ensureGraph() {
+        if (audioCtx || !window.AudioContext) return;
         try {
             const a = getAudio();
             audioCtx = new AudioContext();
             const src = audioCtx.createMediaElementSource(a);
+            gainNode = audioCtx.createGain();
             analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 256;
+            analyser.fftSize = 512;
             analyser.smoothingTimeConstant = 0.78;
-            src.connect(analyser);
+            src.connect(gainNode);
+            gainNode.connect(analyser);
             analyser.connect(audioCtx.destination);
             if (!a.paused) audioCtx.resume();
         } catch (e) {
-            console.warn('[player] spectrum unavailable:', e.message);
+            console.warn('[player] audio graph unavailable:', e.message);
             analyser = null;
+            gainNode = null;
         }
-        return analyser;
     }
+    function getAnalyser() { ensureGraph(); return analyser; }
+
+    // ── Per-song options (Song Info > Options; the sidecar's `playback`) ──
+    const optionsOf = (item) => (item && item.playback && typeof item.playback === 'object') ? item.playback : {};
+    const startOf = (item) => Math.max(0, Number(optionsOf(item).startAt) || 0);
+    function applyVolumeAdjust(item) {
+        const adj = Math.max(-1, Math.min(1, Number(optionsOf(item).volumeAdjust) || 0));
+        if (adj) ensureGraph();
+        if (gainNode) gainNode.gain.value = 1 + adj;            // -100 % .. +100 %
+    }
+    function checkStopAt() {
+        const a = audioEl;
+        const stop = Number(optionsOf(currentPlaylist[currentIndex]).stopAt) || 0;
+        if (a && stop > 0 && !a.paused && a.currentTime >= stop) {
+            a.pause();
+            handleEnded();
+        }
+    }
+    window.refreshSongOptions = (item) => {                     // Song Info saved new options for this song
+        if (item && currentPlaylist[currentIndex] && normPath(currentPlaylist[currentIndex].path) === normPath(item.path)) applyVolumeAdjust(item);
+    };
 
     // ── Plays and skips ──
     // A song that played half its length (or 4 min) is a play at once in the listening history, but the play count
@@ -97,7 +127,7 @@
         Promise.resolve(window.vm.addHistory({ kind, item, listened: audioEl ? audioEl.currentTime : null,
             context: currentContext, shuffle: isShuffle, repeat: repeatMode })).catch(() => {});
     }
-    window.logListeningEvent = logEvent;      // favourites and playlist changes (tracks.js)
+    window.logListeningEvent = logEvent;      // favourites, playlist changes, the queue (tracks.js, queue.js)
 
     function recordListening(item, kind) {
         logEvent(kind, item);
@@ -113,7 +143,7 @@
     function noteSkip() {
         const a = audioEl;
         const item = currentPlaylist[currentIndex];
-        if (a && item && countedFor !== item.path && a.currentTime > 0 && a.currentTime < 20) recordListening(item, 'skip');
+        if (a && item && countedFor !== item.path && a.currentTime > startOf(item) && a.currentTime < startOf(item) + 20) recordListening(item, 'skip');
     }
 
     // ── Saved state ──
@@ -175,24 +205,37 @@
 
     // ── UI ──
     function updatePlayButton() {
-        const btn = el('audio-bar-play');
         if (window.vm.playerState) window.vm.playerState({ isPlaying });     // the taskbar thumbnail's button
-        if (!btn) return;
-        btn.innerHTML = isPlaying
-            ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
-            : '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>';
+        setIcon(el('audio-bar-play'), isPlaying ? 'pause' : 'play');
     }
 
     function artOf(item) {
         return item.artFile ? fileUrl(item.artFile) : (item.coverUrl || null);
     }
 
+    function updateFavoriteButton() {
+        const item = currentPlaylist[currentIndex];
+        const btn = el('audio-bar-fav');
+        if (!btn) return;
+        const on = Boolean(item && window.isFavorite && window.isFavorite(item));
+        btn.classList.toggle('is-on', on);
+        btn.title = on ? 'Remove from Favorites' : 'Add to Favorites';
+        btn.disabled = !item;
+    }
+    window.addEventListener('vault-music-favorites', updateFavoriteButton);
+    window.addEventListener('vault-music-retag', () => {            // Song Info rewrote the playing song's tags
+        const item = currentPlaylist[currentIndex];
+        if (item) updateTrackInfo(item);
+    });
+
     function updateTrackInfo(item) {
         const shown = window.musicTitleOf ? window.musicTitleOf(item) : item.title;
-        el('audio-bar-title').innerText = shown || '--';
-        el('audio-bar-artist').innerText = [item.artist || 'Unknown Artist', item.album].filter(Boolean).join(' — ');
+        el('audio-bar-title').textContent = shown || '--';
+        el('audio-bar-artist').textContent = item.artist || 'Unknown Artist';
+        el('audio-bar-dash').textContent = item.album ? '—' : '';
+        el('audio-bar-album').textContent = item.album || '';
         const art = artOf(item);
-        el('audio-bar-cover').innerHTML = art ? `<img src="${escapeHtml(art)}" alt="" style="width:100%;height:100%;object-fit:cover">` : '';
+        el('audio-bar-cover').innerHTML = art ? `<img src="${escapeHtml(art)}" alt="">` : icon('music', 20);
         document.title = `${shown} — ${item.artist || ''} · Vault Music`;
         if ('mediaSession' in navigator) {
             try {
@@ -204,6 +247,7 @@
                 });
             } catch (_) {}
         }
+        updateFavoriteButton();
         window.dispatchEvent(new CustomEvent('vault-music-track', { detail: { item } }));
     }
 
@@ -219,30 +263,19 @@
 
     function updateShuffleUI() {
         const btn = el('audio-bar-shuffle');
-        btn.style.color = isShuffle ? 'var(--vault-accent)' : 'var(--vault-slate)';
-        btn.style.background = isShuffle ? 'rgba(176, 124, 255, 0.15)' : 'transparent';
+        btn.classList.toggle('is-on', isShuffle);
         btn.title = isShuffle ? 'Shuffle: On' : 'Shuffle: Off';
     }
 
     function updateRepeatUI() {
         const btn = el('audio-bar-repeat');
-        const badge = el('audio-bar-repeat-one-badge');
-        const on = repeatMode !== 'off';
-        btn.style.color = on ? 'var(--vault-accent)' : 'var(--vault-slate)';
-        btn.style.background = on ? 'rgba(176, 124, 255, 0.15)' : 'transparent';
+        btn.classList.toggle('is-on', repeatMode !== 'off');
         btn.title = { off: 'Repeat: Off', all: 'Repeat: All', one: 'Repeat: Current Track' }[repeatMode];
-        badge.style.display = repeatMode === 'one' ? 'inline' : 'none';
+        el('audio-bar-repeat-one-badge').style.display = repeatMode === 'one' ? 'inline' : 'none';
     }
 
     function updateVolumeIcon(vol) {
-        const icon = el('audio-bar-volume-icon');
-        if (vol === 0 || isMuted) {
-            icon.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
-        } else if (vol < 0.5) {
-            icon.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>';
-        } else {
-            icon.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>';
-        }
+        setIcon(el('audio-bar-mute-btn'), (vol === 0 || isMuted) ? 'volume-mute' : (vol < 0.5 ? 'volume-low' : 'volume'));
     }
 
     // ── Playback ──
@@ -264,7 +297,9 @@
         if (/^https?:/.test(src)) a.crossOrigin = 'anonymous'; else a.removeAttribute('crossorigin');
         a.src = src;
         a.load();
-        if (startTime > 0) a.currentTime = startTime;
+        const at = startTime > 0 ? startTime : startOf(item);
+        if (at > 0) a.currentTime = at;
+        applyVolumeAdjust(item);
         updateTrackInfo(item);
         a.play().then(() => {
             isPlaying = true;
@@ -277,7 +312,7 @@
             isPlaying = false;
             updatePlayButton();
         });
-        el('audio-bottom-bar').style.display = 'flex';
+        queueChanged();
     }
 
     function togglePlay() {
@@ -298,27 +333,57 @@
         }
     }
 
-    function nextTrack(fromEnd) {
-        if (!currentPlaylist.length) return;
-        if (fromEnd !== true) noteSkip();
-        if (isShuffle) {
-            shufflePos = (shufflePos + 1) % shuffledIndices.length;
-            playTrack(shuffledIndices[shufflePos]);
-        } else {
-            playTrack(currentIndex + 1);
+    /** A queued song goes right after the one playing, so Previous still comes back to the list. */
+    function insertAfterCurrent(item) {
+        currentPlaylist = [...currentPlaylist];
+        currentPlaylist.splice(currentIndex + 1, 0, item);
+        if (isShuffle && shuffledIndices.length) {
+            shuffledIndices = shuffledIndices.map(i => (i > currentIndex ? i + 1 : i));
+            shuffledIndices.splice(shufflePos + 1, 0, currentIndex + 1);
         }
+    }
+
+    /** The next position in the list (shuffle-aware), skipping songs marked "skip when shuffling". */
+    function advance(step) {
+        if (!isShuffle) return currentIndex + step;
+        let pos = shufflePos;
+        for (let n = 0; n < shuffledIndices.length; n++) {
+            pos = (pos + step + shuffledIndices.length) % shuffledIndices.length;
+            if (!optionsOf(currentPlaylist[shuffledIndices[pos]]).skipShuffle) break;
+        }
+        shufflePos = pos;
+        return shuffledIndices[pos];
+    }
+
+    function nextTrack(fromEnd) {
+        if (!currentPlaylist.length && !upNext.length) return;
+        if (fromEnd !== true) noteSkip();
+        if (upNext.length) {
+            if (!currentPlaylist.length) { currentPlaylist = [upNext.shift()]; currentIndex = -1; playTrack(0); return; }
+            insertAfterCurrent(upNext.shift());
+            if (isShuffle && shuffledIndices.length) { shufflePos += 1; playTrack(shuffledIndices[shufflePos]); }
+            else playTrack(currentIndex + 1);
+            return;
+        }
+        playTrack(advance(1));
     }
 
     function prevTrack() {
         const a = getAudio();
-        if (a && a.currentTime > 3) { a.currentTime = 0; updateProgress(); return; }
+        if (a && a.currentTime > startOf(currentPlaylist[currentIndex]) + 3) { a.currentTime = startOf(currentPlaylist[currentIndex]); updateProgress(); return; }
         if (!currentPlaylist.length) return;
-        if (isShuffle) {
-            shufflePos = (shufflePos - 1 + shuffledIndices.length) % shuffledIndices.length;
-            playTrack(shuffledIndices[shufflePos]);
-        } else {
-            playTrack(currentIndex - 1);
-        }
+        playTrack(advance(-1));
+    }
+
+    function handleEnded() {
+        const a = getAudio();
+        commitPlay();
+        logEvent(repeatMode === 'one' ? 'repeat' : 'end');
+        if (repeatMode === 'one') { a.currentTime = startOf(currentPlaylist[currentIndex]); a.play().catch(() => {}); return; }
+        if (repeatMode === 'all' || upNext.length) { nextTrack(true); return; }
+        const more = isShuffle ? shufflePos + 1 < shuffledIndices.length : currentIndex + 1 < currentPlaylist.length;
+        if (more) nextTrack(true);
+        else { isPlaying = false; updatePlayButton(); }
     }
 
     function toggleShuffle() {
@@ -326,6 +391,7 @@
         if (isShuffle) buildShuffleQueue(currentIndex);
         updateShuffleUI();
         saveCurrentState();
+        queueChanged();
         showToast(`Shuffle: ${isShuffle ? 'On' : 'Off'}`);
     }
 
@@ -360,20 +426,143 @@
         updateProgress();
     }
 
+    // ── The queue (Up Next; js/queue.js shows it) ──
+    function queueChanged() { window.dispatchEvent(new CustomEvent('vault-music-queue')); }
+    const Player = {
+        /** Songs to play right after this one, in this order. Nothing playing: the first starts now. */
+        playNext(items) {
+            const list = [].concat(items).filter(i => i && !i.missing);
+            if (!list.length) return;
+            if (currentIndex < 0 || !currentPlaylist.length) { window.playAudio(list[0], list, 0); return; }
+            upNext.unshift(...list);
+            list.forEach(i => logEvent('queue_add', i));
+            queueChanged();
+        },
+        /** Songs to play after the others already queued. */
+        playLater(items) {
+            const list = [].concat(items).filter(i => i && !i.missing);
+            if (!list.length) return;
+            if (currentIndex < 0 || !currentPlaylist.length) { window.playAudio(list[0], list, 0); return; }
+            upNext.push(...list);
+            list.forEach(i => logEvent('queue_add', i));
+            queueChanged();
+        },
+        queue: () => [...upNext],
+        removeFromQueue(i) { upNext.splice(i, 1); queueChanged(); },
+        moveInQueue(from, to) {
+            if (from === to || from < 0 || from >= upNext.length) return;
+            const [it] = upNext.splice(from, 1);
+            upNext.splice(Math.max(0, Math.min(upNext.length, to)), 0, it);
+            queueChanged();
+        },
+        clearQueue() { upNext = []; queueChanged(); },
+        /** Plays a queued song now (the others stay queued). */
+        playQueuedNow(i) {
+            const [it] = upNext.splice(i, 1);
+            if (!it) return;
+            upNext.unshift(it);
+            nextTrack();
+        },
+        /** The songs that follow from the list (shuffle order when shuffling), after the queue. */
+        upcoming(n = 30) {
+            if (!currentPlaylist.length) return [];
+            const idx = isShuffle && shuffledIndices.length
+                ? shuffledIndices.slice(shufflePos + 1)
+                : currentPlaylist.map((_, i) => i).slice(currentIndex + 1);
+            return idx.slice(0, n).map(i => currentPlaylist[i]).filter(Boolean);
+        },
+        /** Jumps to a song of the list's "next from" part. */
+        playUpcoming(item) {
+            const i = currentPlaylist.indexOf(item);
+            if (i < 0) return;
+            if (isShuffle) { const p = shuffledIndices.indexOf(i); if (p >= 0) shufflePos = p; }
+            noteSkip();
+            playTrack(i);
+        },
+        contextKey: () => currentContext,
+    };
+    window.Player = Player;
+
     let pendingStart = 0;
+
+    // ── The visualizer, behind the player (operator, Tue 01 Dec 2026) ──
+    let visualizerOn = false;
+    let visualizerAnim = null;
+    function setVisualizer(on) {
+        visualizerOn = Boolean(on);
+        document.body.classList.toggle('visualizer-on', visualizerOn);
+        el('audio-bar-visualizer').classList.toggle('is-on', visualizerOn);
+        if (window.SETTINGS) { SETTINGS.visualizer = visualizerOn; if (window.saveSettings) saveSettings(); }
+        if (visualizerOn) drawVisualizer(); else if (visualizerAnim) { cancelAnimationFrame(visualizerAnim); visualizerAnim = null; }
+    }
+    function drawVisualizer() {
+        const canvas = el('audio-visualizer-canvas');
+        const ctx = canvas.getContext('2d');
+        const an = getAnalyser();
+        const bins = an ? new Uint8Array(an.frequencyBinCount) : null;
+        const accent = (getComputedStyle(document.documentElement).getPropertyValue('--vault-accent') || '#B07CFF').trim();
+        let peaks = null;
+        const draw = () => {
+            if (!visualizerOn) return;
+            const dpr = window.devicePixelRatio || 1;
+            const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+            const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+            ctx.clearRect(0, 0, w, h);
+            const numBars = Math.max(24, Math.min(160, Math.floor(canvas.clientWidth / 9)));
+            if (!peaks || peaks.length !== numBars) peaks = new Float32Array(numBars);
+            if (an && isPlaying) an.getByteFrequencyData(bins);
+            const gap = 2 * dpr;
+            const barW = Math.max(1, (w - gap * (numBars - 1)) / numBars);
+            const usable = bins ? Math.floor(bins.length * 0.72) : 0;
+            for (let i = 0; i < numBars; i++) {
+                let v = 0;
+                if (bins && isPlaying) {
+                    // a log-ish spread over the bins, and a tilt that lifts the treble (quieter than the bass in
+                    // music): the bars move across the whole width, not just at the left
+                    const lo = Math.floor(Math.pow(i / numBars, 1.35) * usable);
+                    const hi = Math.max(lo + 1, Math.floor(Math.pow((i + 1) / numBars, 1.35) * usable));
+                    for (let k = lo; k < hi; k++) v = Math.max(v, bins[k]);
+                    v = Math.pow(Math.min(1, Math.max(0, (v * (1 + 0.85 * (i / numBars)) - 55) / 200)), 1.25);
+                }
+                peaks[i] = Math.max(v, peaks[i] - 0.012);
+                const barH = Math.max(1.5 * dpr, v * h);
+                const x = i * (barW + gap);
+                const grad = ctx.createLinearGradient(0, h - barH, 0, h);
+                grad.addColorStop(0, accent);
+                grad.addColorStop(1, 'rgba(77, 238, 234, 0.45)');
+                ctx.globalAlpha = 0.55;
+                ctx.fillStyle = isPlaying ? grad : 'rgba(255,255,255,0.08)';
+                ctx.fillRect(x, h - barH, barW, barH);
+                if (isPlaying) {
+                    ctx.globalAlpha = 0.7;
+                    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+                    ctx.fillRect(x, h - Math.max(1.5 * dpr, peaks[i] * h) - 2 * dpr, barW, 1.5 * dpr);
+                }
+            }
+            ctx.globalAlpha = 1;
+            visualizerAnim = requestAnimationFrame(draw);
+        };
+        if (visualizerAnim) cancelAnimationFrame(visualizerAnim);
+        visualizerAnim = requestAnimationFrame(draw);
+    }
+
+    /** Where the title link goes: the list the song was played from, with the song shown. */
+    function revealCurrent() {
+        const item = currentPlaylist[currentIndex];
+        if (!item || !window.App) return;
+        const key = currentContext;
+        const lists = window.getPlaylists ? window.getPlaylists() : new Map();
+        if (key && (lists.has(key) || /^(album|artist):/.test(key))) App.open(key);
+        else App.open('all');
+        setTimeout(() => window.Tracks && Tracks.reveal(item), 50);
+    }
 
     function setupListeners() {
         const a = getAudio();
+        applyIcons();
         a.addEventListener('timeupdate', updateProgress);
-        a.addEventListener('ended', () => {
-            commitPlay();
-            logEvent(repeatMode === 'one' ? 'repeat' : 'end');
-            if (repeatMode === 'one') { a.currentTime = 0; a.play().catch(() => {}); return; }
-            if (repeatMode === 'all') { nextTrack(true); return; }
-            const more = isShuffle ? shufflePos + 1 < shuffledIndices.length : currentIndex + 1 < currentPlaylist.length;
-            if (more) nextTrack(true);
-            else { isPlaying = false; updatePlayButton(); }
-        });
+        a.addEventListener('ended', handleEnded);
         a.addEventListener('play', () => { isPlaying = true; updatePlayButton(); });
         a.addEventListener('pause', () => { isPlaying = false; updatePlayButton(); });
 
@@ -383,6 +572,42 @@
         el('audio-bar-shuffle').addEventListener('click', toggleShuffle);
         el('audio-bar-repeat').addEventListener('click', toggleRepeat);
         el('audio-bar-mute-btn').addEventListener('click', toggleMute);
+        el('audio-bar-visualizer').addEventListener('click', () => setVisualizer(!visualizerOn));
+        el('audio-bar-fav').addEventListener('click', () => {
+            const item = currentPlaylist[currentIndex];
+            if (item && window.toggleFavoriteItem) window.toggleFavoriteItem(item);
+        });
+        el('audio-bar-lyrics').addEventListener('click', () => {
+            const item = currentPlaylist[currentIndex];
+            if (item && window.SongInfo) SongInfo.open(item, currentPlaylist, 'lyrics');
+        });
+        el('audio-bar-queue').addEventListener('click', () => window.QueuePanel && QueuePanel.toggle());
+
+        // the song in the player: links, and the song's own menu on a right-click (operator, Tue 01 Dec 2026)
+        el('audio-bar-title').addEventListener('click', (e) => { e.preventDefault(); revealCurrent(); });
+        el('audio-bar-artist').addEventListener('click', (e) => {
+            e.preventDefault();
+            const item = currentPlaylist[currentIndex];
+            if (item && item.artist) App.open(`artist:${item.artist}`);
+        });
+        el('audio-bar-album').addEventListener('click', (e) => {
+            e.preventDefault();
+            const item = currentPlaylist[currentIndex];
+            if (item && item.album) App.open(`album:${albumKeyOf(item)}`);
+        });
+        el('audio-bar-lcd').addEventListener('contextmenu', (e) => {
+            const item = currentPlaylist[currentIndex];
+            if (item && window.Tracks) Tracks.showSongMenu(item, currentPlaylist, e);
+        });
+
+        // window buttons (the window has no frame)
+        el('win-min').addEventListener('click', () => window.vm.windowMinimize());
+        el('win-max').addEventListener('click', () => window.vm.windowToggleMaximize());
+        el('win-close').addEventListener('click', () => window.vm.windowClose());
+        if (window.vm.onWindowMaximized) window.vm.onWindowMaximized((max) => {
+            setIcon(el('win-max'), max ? 'restore' : 'maximize');
+            el('win-max').title = max ? 'Restore' : 'Maximize';
+        });
 
         const volInput = el('audio-bar-volume');
         volInput.addEventListener('input', (e) => {
@@ -473,13 +698,17 @@
         applyState(loadSavedState());       // settings.json's copy is applied once it has loaded (applyPlayerSettings)
         updateVolumeIcon(a.volume);
         updatePlayButton();
+        updateFavoriteButton();
+        el('audio-bar-cover').innerHTML = icon('music', 20);
     }
 
     // ── Global API ──
-    /** Once settings.json is read (app.js): its shuffle / repeat / volume win over localStorage's. */
-    window.applyPlayerSettings = () => applyState(savedState());
+    /** Once settings.json is read (app.js): its shuffle / repeat / volume win over localStorage's; the visualizer. */
+    window.applyPlayerSettings = () => {
+        applyState(savedState());
+        if (window.SETTINGS && SETTINGS.visualizer) setVisualizer(true);
+    };
 
-    let currentContext = null;           // what the song was played from (a playlist key), for the history
     window.playAudio = function (item, playlist, index, context) {
         currentContext = context || (window.App && window.App.currentKey ? window.App.currentKey() : null);
         currentPlaylist = playlist || [item];
@@ -495,9 +724,9 @@
         if (idx < 0) return;
         currentPlaylist = items;
         currentIndex = idx;
+        currentContext = 'all';
         pendingStart = saved.currentTime || 0;
         updateTrackInfo(items[idx]);
-        el('audio-bottom-bar').style.display = 'flex';
     };
 
     window.getAudioPlaylist = () => ({ items: currentPlaylist, currentIndex, isPlaying, isShuffle, repeatMode });
@@ -505,5 +734,5 @@
     window.getCurrentAudioItem = () => currentPlaylist[currentIndex] || null;
     window.toggleAudioPlay = togglePlay;
 
-    setupListeners();
+    document.addEventListener('DOMContentLoaded', setupListeners);
 })();

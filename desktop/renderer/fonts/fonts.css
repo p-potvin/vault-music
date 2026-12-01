@@ -1,0 +1,16 @@
+/* Manrope (main font) and SUSE Mono, from vaultwares-themes/vaultsqware/fonts (SIL Open Font License 1.1; SUSE Mono's
+   licence in SUSE-Mono-OFL.txt). Packaged locally: the app never calls out for fonts. */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('manrope-200-800.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'SUSE Mono';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('suse-mono-100-800.ttf') format('truetype');
+}

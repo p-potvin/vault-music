@@ -32,7 +32,7 @@
             const got = await window.vm.listening(paths.slice(i, i + 400));
             for (const [p, l] of Object.entries(got || {})) {
                 const it = LIB.byPath.get(norm(p));
-                if (it) Object.assign(it, { plays: l.plays || 0, skips: l.skips || 0, last_played: l.last_played || null });
+                if (it) Object.assign(it, { plays: l.plays || 0, skips: l.skips || 0, last_played: l.last_played || null, playback: l.playback || null });
             }
         }
     }
@@ -69,7 +69,7 @@
         const fresh = [];
         for (const it of res.items) {
             const old = before.get(norm(it.path));
-            if (old && old.plays !== undefined) Object.assign(it, { plays: old.plays, skips: old.skips, last_played: old.last_played });
+            if (old && old.plays !== undefined) Object.assign(it, { plays: old.plays, skips: old.skips, last_played: old.last_played, playback: old.playback || null });
             else fresh.push(it);
         }
         indexLibrary(res.items);
@@ -259,6 +259,30 @@
             applyFolds();
         }));
         applyFolds();
+        // pins (operator, Tue 01 Dec 2026): a pinned nav entry goes to the top of its own group; right-click to pin
+        const applyNavPins = () => document.querySelectorAll('.nav-group').forEach(g => {
+            const pins = SETTINGS.pinnedNav || [];
+            const items = [...g.querySelectorAll(':scope > .nav-item')];
+            items.sort((a, b) => {
+                const pa = pins.indexOf(a.dataset.view), pb = pins.indexOf(b.dataset.view);
+                if (pa >= 0 || pb >= 0) return (pa < 0 ? 1e9 : pa) - (pb < 0 ? 1e9 : pb);
+                return (+a.dataset.order) - (+b.dataset.order);
+            });
+            items.forEach(n => { g.appendChild(n); n.classList.toggle('is-pinned', pins.includes(n.dataset.view)); });
+        });
+        document.querySelectorAll('.nav-item').forEach((b, i) => {
+            b.dataset.order = i;
+            b.addEventListener('contextmenu', (e) => {
+                const pins = SETTINGS.pinnedNav || [];
+                const on = pins.includes(b.dataset.view);
+                showMenu(e, [{ label: on ? 'Unpin' : 'Pin to the top', icon: 'pin', onClick: () => {
+                    SETTINGS.pinnedNav = on ? pins.filter(v => v !== b.dataset.view) : [...pins, b.dataset.view];
+                    saveSettings();
+                    applyNavPins();
+                } }]);
+            });
+        });
+        applyNavPins();
         window.applyPlayerSettings();
         el('view').innerHTML = '<div class="empty">Loading the library…</div>';
         const ok = await reloadLibrary();

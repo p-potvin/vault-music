@@ -18,6 +18,20 @@ function createRequestsRouter({ requestService, finishService, compression }) {
         res.status(duplicate ? 200 : 202).json({ duplicate, request });
     });
 
+    /**
+     * An artist's studio albums in the MusicBrainz reference (what a "whole artist" request would queue), so the app
+     * can let the operator pick which (Tue 01 Dec 2026): ?artist=NOFX -> { albums: [{ gid, name, year }] }.
+     */
+    router.get('/requests/artist-albums', tailnetOnly, async (req, res) => {
+        const artist = String(req.query.artist || '').trim();
+        if (!artist) return res.status(400).json({ error: 'artist is required' });
+        try {
+            res.json({ artist, albums: await requestService._artistAlbums(artist) });
+        } catch (err) {
+            res.status(502).json({ error: err.message });
+        }
+    });
+
     router.get('/requests', tailnetOnly, (req, res) => {
         res.json({ requests: requestService.list({ status: req.query.status || null, limit: parseInt(req.query.limit, 10) || 200 }) });
     });

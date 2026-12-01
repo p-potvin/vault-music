@@ -20,9 +20,11 @@
     let activeSortedTracks = [];
     let renderedCount = 0;
     let trackFilterTerm = '';
-    let isVisualizerActive = false;
-    let visualizerAnimId = null;
     let current = null;            // { key, title, kind, items, missing, pl }
+    // the songs selected in the open list (operator, Tue 01 Dec 2026): a click selects, Ctrl+click adds / removes,
+    // Shift+click a range; a right-click on a selected song acts on all of them
+    let selected = new Set();       // normalised paths
+    let anchor = -1;                // index in activeSortedTracks of the last plain / Ctrl click
 
     /** vault-raggae's clean_title for a file name: "05 05 X", "07. X", "19 X" -> X (a title from tags is kept). */
     function cleanTitle(stem) {
@@ -219,33 +221,41 @@
         }
         await reloadShared();
     }
-    async function removeFromPlaylist(plId, item) {
-        await api(`/api/v1/profiles/playlists/${plId}/tracks/${item.id}`, { method: 'DELETE' });
-        if (window.logListeningEvent) window.logListeningEvent('playlist_remove', item);
+    async function removeFromPlaylist(plId, songs) {
+        const list = [].concat(songs);
+        for (const item of list) {
+            await api(`/api/v1/profiles/playlists/${plId}/tracks/${item.id}`, { method: 'DELETE' });
+            if (window.logListeningEvent) window.logListeningEvent('playlist_remove', item);
+        }
         await reloadShared();
-        showToast(`Removed "${musicTitleOf(item)}" from the playlist`);
+        showToast(list.length === 1 ? `Removed "${musicTitleOf(list[0])}" from the playlist` : `Removed ${list.length} songs from the playlist`);
+        setSelection([]);
         refresh();
     }
 
     /**
      * The song menu's "Add to Playlist" (operator, Tue 01 Dec 2026): a new one, the 3 playlists changed last, then
-     * every other one by name. A playlist that already has the song is ticked.
+     * every other one by name. A playlist that already has the song (all the songs) is ticked.
      */
-    function playlistSubmenu(item) {
+    function playlistSubmenu(songs) {
+        const list = [].concat(songs).filter(i => i && !i.missing);
+        const label = list.length === 1 ? `"${musicTitleOf(list[0])}"` : `${list.length} songs`;
         const entry = (p) => {
-            const has = (p.trackIds || []).includes(item.id);
+            const ids = new Set(p.trackIds || []);
+            const has = list.every(i => ids.has(i.id));
             return {
                 label: p.name,
                 check: has,
                 onClick: async () => {
-                    if (has) { showToast(`Already in "${p.name}"`); return; }
+                    const add = list.filter(i => !ids.has(i.id));
+                    if (!add.length) { showToast(`Already in "${p.name}"`); return; }
                     try {
-                        await addToPlaylist(p.id, [item]);
+                        await addToPlaylist(p.id, add);
                     } catch (e) {
                         showToast(`Could not add to "${p.name}": ${e.message}`, 'error');
                         return;
                     }
-                    showToast(`Added to "${p.name}"`, 'success');
+                    showToast(`Added ${label} to "${p.name}"`, 'success');
                     if (current && current.key === `pl:${p.id}`) refresh(); else renderSidebar();
                 },
             };
@@ -254,7 +264,7 @@
         const recent = byRecent.slice(0, 3);
         const rest = byRecent.slice(3).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
         // "+ New playlist…" first (operator, Tue 01 Dec 2026)
-        const out = [{ label: '+ New playlist…', accent: true, onClick: () => createPlaylist(null, [item]) }, 'sep'];
+        const out = [{ label: 'New playlist…', icon: 'plus', accent: true, onClick: () => createPlaylist(null, list) }, 'sep'];
         if (!recent.length) out.push({ none: 'No playlists yet' });
         else out.push({ heading: 'Recently changed' }, ...recent.map(entry));
         if (rest.length) out.push('sep', ...rest.map(entry));
@@ -262,131 +272,85 @@
     }
 
     function showSongMenu(item, playable, ev) {
+        playable = (playable || [item]).filter(t => !t.missing);
+        const many = selected.size > 1 && selected.has(norm(item.path))
+            ? activeSortedTracks.filter(t => selected.has(norm(t.path))) : null;
+        if (many) return showBatchMenu(many, ev);
         const fav = isFavorite(item);
-        const items = [
-            { label: 'Play', onClick: () => window.playAudio(item, playable, playable.indexOf(item)) },
-            { label: 'Add to Playlist', submenu: () => playlistSubmenu(item) },
-            { label: fav ? 'Remove from Favorites' : 'Add to Favorites', onClick: () => { toggleFavorite(item); afterFavorite(item); } },
-        ];
-        if (current && current.user) items.push({ label: 'Remove from this Playlist', onClick: () => removeFromPlaylist(current.plId, item) });
+        const items = [];
+        if (item.missing) {
+            items.push({ label: 'Request this song', icon: 'download', onClick: () => requestTrack(item) });
+            return showMenu(ev, items);
+        }
+        items.push(
+            { label: 'Play', icon: 'play', onClick: () => window.playAudio(item, playable, Math.max(0, playable.indexOf(item))) },
+            { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext([item]); showToast(`"${musicTitleOf(item)}" plays next`); } },
+            { label: 'Play Later', icon: 'list', onClick: () => { Player.playLater([item]); showToast(`"${musicTitleOf(item)}" added to the queue`); } },
+            'sep',
+            { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu([item]) },
+            { label: fav ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', onClick: () => toggleFavoriteItem(item) },
+        );
+        if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, [item]) });
         items.push(
             'sep',
-            { label: `Go to Album "${item.album || '?'}"`, onClick: () => App.open(`album:${albumKeyOf(item)}`) },
-            { label: `Go to Artist "${item.artist || '?'}"`, onClick: () => App.open(`artist:${item.artist}`) },
+            { label: `Go to Album "${item.album || '?'}"`, icon: 'layers', onClick: () => App.open(`album:${albumKeyOf(item)}`) },
+            { label: `Go to Artist "${item.artist || '?'}"`, icon: 'user', onClick: () => App.open(`artist:${item.artist}`) },
             'sep',
-            { label: 'Song Info', onClick: () => showSongInfo(item) },
-            { label: 'Match with MusicBrainz', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
-            { label: 'Show in Explorer', onClick: () => window.vm.showInFolder(item.path) },
+            { label: 'Song Info', icon: 'info', onClick: () => SongInfo.open(item, playable) },
+            { label: 'Match with MusicBrainz', icon: 'database', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
+            { label: 'Show in Explorer', icon: 'folder-open', onClick: () => window.vm.showInFolder(item.path) },
         );
         showMenu(ev, items);
     }
 
-    // ── Song Info (operator, Tue 01 Dec 2026): the file, its tags, plays, ids, and the MusicBrainz match ──
-    async function showSongInfo(item) {
-        const kv = (label, value, { mono = false, href = null } = {}) => {
-            if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) return '';
-            const text = escapeHtml(Array.isArray(value) ? value.join(', ') : String(value));
-            const inner = href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${text}</a>` : text;
-            return `<dt>${escapeHtml(label)}</dt><dd${mono ? ' class="mono"' : ''}>${inner}</dd>`;
-        };
-        const mb = (kind, id) => (id ? { mono: true, href: `https://musicbrainz.org/${kind}/${id}` } : {});
-        const section = (title, rows) => (rows.join('') ? `<div class="info-section">${escapeHtml(title)}</div><dl class="info-grid">${rows.join('')}</dl>` : '');
-        const when = (v) => { if (!v) return null; const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v); return isNaN(d) ? null : d.toLocaleString(); };
-        const art = artOf(item);
-        const inLists = LIB.shared.filter(p => (p.trackIds || []).includes(item.id)).map(p => p.name);
-
-        const render = (disk, lookup) => {
-            const aj = (disk && disk.albumJson) || {};
-            const ajm = aj.musicbrainz || {};
-            const ajTrack = (aj.tracks || []).find(t => t.file && item.name && t.file.toLowerCase() === item.name.toLowerCase()) || {};
-            const an = (disk && disk.albumNfo) || {};
-            const arn = (disk && disk.artistNfo) || {};
-            const m = lookup && lookup.match;
-            const listening = (disk && disk.sidecar && disk.sidecar.listening) || {};
-            return `
-                <div class="info-head">
-                    ${art ? `<img src="${escapeHtml(art)}" alt="">` : '<div class="info-noart"></div>'}
-                    <div><h3>${escapeHtml(musicTitleOf(item))}</h3>
-                    <p class="muted">${escapeHtml([item.artist, item.album].filter(Boolean).join(' — '))}</p></div>
-                </div>
-                ${section('File', [
-                    kv('Path', item.path, { mono: true }),
-                    kv('Kind', cellText('codec', item, 0)),
-                    kv('Duration', item.duration ? formatDuration(item.duration) : null),
-                    kv('Bit rate', item.bitrate ? `${Math.round(item.bitrate / 1000)} kbps` : null),
-                    kv('Sample rate', item.sample_rate ? `${(item.sample_rate / 1000).toFixed(1)} kHz` : null),
-                    kv('Channels', item.channels),
-                    kv('Size', item.size ? `${formatBytes(item.size)} (${Number(item.size).toLocaleString()} bytes)` : null),
-                    kv('Date added', when(item.mtime)),
-                    kv('Created', disk && disk.file ? when(disk.file.created) : null),
-                    kv('Modified', disk && disk.file ? when(disk.file.modified) : null),
-                    kv('Plays from', item.local ? 'This PC (disk)' : `Streamed: ${item.src || ''}`),
-                    kv('Sidecar', disk && disk.sidecar ? disk.sidecar.file : null, { mono: true }),
-                ])}
-                ${section('Tags', [
-                    kv('Title', item.title), kv('Artist', item.artist), kv('Album', item.album), kv('Album artist', item.album_artist),
-                    kv('Track', item.track), kv('Disc', item.disc), kv('Year', item.year), kv('Genre', item.genre),
-                ])}
-                ${section('Listening', [
-                    kv('Plays', String(item.plays || 0)), kv('Skips', String(item.skips || 0)),
-                    kv('Last played', when(item.last_played)), kv('Last skipped', when(listening.last_skipped)),
-                    kv('Favorite', isFavorite(item) ? 'Yes' : 'No'), kv('In playlists', inLists),
-                ])}
-                ${section('Identifiers', [
-                    kv('vault-music id', item.id, { mono: true }), kv('Album id', item.albumId, { mono: true }),
-                    kv('vault-raggae vw_id', item.vw_id, { mono: true }),
-                    kv('Media index id', disk && disk.sidecar && disk.sidecar.vw ? disk.sidecar.vw.id : null, { mono: true }),
-                ])}
-                ${section('MusicBrainz recording (reference lookup)', lookup === undefined ? [kv('Status', 'Looking it up…')]
-                    : !m ? [kv('Status', lookup && lookup.error ? lookup.error : 'No recording matched')]
-                    : [
-                        kv('Title', m.title), kv('Artist', m.artist), kv('Artist MBID', m.artistMbid, mb('artist', m.artistMbid)),
-                        kv('Length', m.length ? formatDuration(m.length > 20000 ? m.length / 1000 : m.length) : null),
-                        kv('Recording MBID', m.recordingMbid, mb('recording', m.recordingMbid)),
-                        kv('Release', m.album), kv('Release MBID', m.releaseMbid, mb('release', m.releaseMbid)),
-                        kv('Release group MBID', m.releaseGroupMbid, mb('release-group', m.releaseGroupMbid)),
-                        kv('Type', m.releaseType), kv('Release date', m.releaseDate), kv('Original year', m.originalYear),
-                        kv('Country', m.country),
-                        kv('Track', m.trackNumber ? `${m.trackNumber}${m.trackCount ? ` of ${m.trackCount}` : ''}` : null),
-                        kv('Disc', m.discNumber), kv('Genres', m.genres),
-                    ])}
-                ${section('MusicBrainz match on disk (album.json / album.nfo / artist.nfo)', [
-                    kv('Album', aj.album || an.title), kv('Artist', aj.artist || an.artist),
-                    kv('Release date', aj.releaseDate || an.releasedate || an.premiered), kv('Genres', aj.genres || an.genre),
-                    kv('Release MBID', ajm.releaseMbid || an.musicbrainzalbumid, mb('release', ajm.releaseMbid || an.musicbrainzalbumid)),
-                    kv('Release group MBID', ajm.releaseGroupMbid, mb('release-group', ajm.releaseGroupMbid)),
-                    kv('Artist MBID', ajm.artistMbid || an.musicbrainzartistid || arn.musicbrainzartistid,
-                        mb('artist', ajm.artistMbid || an.musicbrainzartistid || arn.musicbrainzartistid)),
-                    kv('Recording MBID (this file)', ajTrack.recordingMbid, mb('recording', ajTrack.recordingMbid)),
-                    kv('Artist country', arn.country),
-                ])}`;
-        };
-
-        const back = showHtmlDialog(render(null, undefined), 'dialog--info');
-        const body = () => back.querySelector('.dialog');
-        const paint = (disk, lookup) => {
-            if (!back.isConnected) return;
-            const buttons = body().querySelector(':scope > .row');
-            body().innerHTML = render(disk, lookup);
-            body().appendChild(buttons);
-        };
-        const disk = item.local ? await window.vm.songInfo(item.path).catch(() => null) : null;
-        paint(disk, undefined);
-        const tags = new URLSearchParams();
-        for (const [k, v] of [['title', musicTitleOf(item)], ['artist', item.artist], ['album', item.album], ['track', item.track]]) if (v) tags.set(k, v);
-        const lookup = await api(`/api/v1/metadata/lookup/${encodeURIComponent(item.id)}?${tags}`, { timeout: 30000 }).catch(e => ({ error: e.message }));
-        paint(disk, lookup);
-    }
-
-    /** After ★ changes: the Favorites list re-renders, elsewhere its count in the sidebar. */
-    function afterFavorite(item) {
-        if (current && current.key === 'favorites') refresh();
-        else {
-            const row = document.querySelector(`.audio-track-row[data-path="${CSS.escape(norm(item.path))}"] .mt-cell--favorite .mt-icon-btn`);
-            if (row) row.classList.toggle('is-on', isFavorite(item));
-            renderSidebar();
+    /** The right-click menu of several selected songs. */
+    function showBatchMenu(songs, ev) {
+        const have = songs.filter(t => !t.missing);
+        const missing = songs.filter(t => t.missing);
+        const n = `${songs.length} songs`;
+        const allFav = have.length && have.every(isFavorite);
+        const items = [{ heading: `${songs.length} selected` }];
+        if (have.length) {
+            items.push(
+                { label: `Play ${have.length} songs`, icon: 'play', onClick: () => window.playAudio(have[0], have, 0) },
+                { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext(have); showToast(`${have.length} songs play next`); } },
+                { label: 'Play Later', icon: 'list', onClick: () => { Player.playLater(have); showToast(`${have.length} songs added to the queue`); } },
+                'sep',
+                { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu(have) },
+                { label: allFav ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', onClick: () => {
+                    have.forEach(t => { if (isFavorite(t) === allFav) toggleFavorite(t); });
+                    afterFavorite(null);
+                    showToast(allFav ? `${have.length} songs removed from Favorites` : `${have.length} songs added to Favorites`);
+                } },
+            );
+            if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
         }
+        if (missing.length) items.push('sep', { label: `Request ${missing.length} missing song${missing.length === 1 ? '' : 's'}`, icon: 'download', onClick: async () => { for (const t of missing) await requestTrack(t); } });
+        items.push('sep', { label: 'Clear the selection', icon: 'x-circle', onClick: () => setSelection([]) });
+        showMenu(ev, items);
+        void n;
     }
+
+    /** After ★ changes (one song, or null for several): the Favorites list re-renders, elsewhere the stars and the
+     *  sidebar's count; the player's star follows (vault-music-favorites). */
+    function afterFavorite(item) {
+        window.dispatchEvent(new CustomEvent('vault-music-favorites'));
+        if (current && current.key === 'favorites') { refresh(); return; }
+        const rows = item ? [document.querySelector(`.audio-track-row[data-path="${CSS.escape(norm(item.path))}"]`)]
+            : [...document.querySelectorAll('.audio-track-row')];
+        for (const row of rows) {
+            const btn = row && row.querySelector('.mt-cell--favorite .mt-icon-btn');
+            const it = row && LIB.byPath.get(row.dataset.path);
+            if (btn && it) btn.classList.toggle('is-on', isFavorite(it));
+        }
+        renderSidebar();
+    }
+    function toggleFavoriteItem(item) {
+        const on = toggleFavorite(item);
+        afterFavorite(item);
+        return on;
+    }
+    window.toggleFavoriteItem = toggleFavoriteItem;
 
     function showPlaylistContextMenu(pl, ev) {
         const items = [];
@@ -394,6 +358,7 @@
         items.push({ label: 'Change Cover Image', onClick: () => assignCover(pl.key) });
         if ((SETTINGS.playlistCovers || {})[pl.key]) items.push({ label: 'Reset Cover to Default', onClick: () => removeCover(pl.key) });
         if (pl.apple) items.push({ label: 'Copy to an editable playlist', onClick: () => createPlaylist(pl.name, pl.items) });
+        if (pl.user || pl.apple) items.push({ label: isPinned(pl.key) ? 'Unpin' : 'Pin to the top', icon: 'pin', onClick: () => togglePin(pl.key) });
         if (pl.user) items.push('sep', { label: 'Delete Playlist', danger: true, onClick: () => deletePlaylist(pl.plId, pl.name) });
         showMenu(ev, items, 'playlist-ctx-menu');
     }
@@ -428,18 +393,51 @@
         }
         const albums = (sugg.albums || []).filter(a => a.artist && a.album);
         if (!albums.length) { showToast('Nothing missing from this playlist'); return; }
-        const ok = await showConfirmDialog(
-            `${albums.length} album(s) have songs missing from the library:\n\n${albums.slice(0, 12).map(a => `• ${a.artist} — ${a.album} (${a.missingCount} missing)`).join('\n')}${albums.length > 12 ? `\n… and ${albums.length - 12} more` : ''}\n\nEach is searched and grabbed automatically, one at a time.`,
-            'Request missing albums', `Request ${albums.length}`);
-        if (!ok) return;
+        const picked = await pickAlbums(albums);
+        if (!picked || !picked.length) return;
         let n = 0;
-        for (const a of albums) {
+        for (const a of picked) {
             try {
                 await api('/api/v1/requests', { method: 'POST', body: { kind: 'album', artist: a.artist, album: a.album, trackCount: a.totalTracks, source: 'vault-music-desktop' } });
                 n++;
             } catch (_) {}
         }
         showToast(`${n} album request(s) queued`, 'success');
+    }
+
+    /** Every album with a checkbox (all ticked): the ones to request. Resolves to the picked albums, or null. */
+    function pickAlbums(albums, { title = 'Request missing albums', text = null } = {}) {
+        return new Promise((resolve) => {
+            const html = `<h3>${escapeHtml(title)}</h3>
+                <p>${escapeHtml(text || `${albums.length} album(s) have songs missing from the library. Each one ticked is searched and grabbed, one at a time.`)}</p>
+                <div class="row"><button class="btn btn-sm" data-pick="all">All</button><button class="btn btn-sm" data-pick="none">None</button>
+                <span class="muted grow" id="pick-count"></span></div>
+                <div class="pick-list">${albums.map((a, i) => `<label class="pick-row"><input type="checkbox" data-i="${i}" checked>
+                    <span class="grow" title="${escapeHtml(`${a.artist} — ${a.album}`)}">${escapeHtml(a.artist)} — ${escapeHtml(a.album)}</span>
+                    <span class="muted mono">${a.missingCount != null ? `${a.missingCount} missing` : (a.year || '')}</span></label>`).join('')}</div>
+                <div class="row"><button class="btn" data-pick="cancel">Cancel</button><button class="btn btn-primary" data-pick="ok">Request</button></div>`;
+            const back = showHtmlDialog(html, 'dialog--wide', { closeButton: false });
+            const boxes = [...back.querySelectorAll('input[type=checkbox]')];
+            const count = () => {
+                const k = boxes.filter(b => b.checked).length;
+                back.querySelector('#pick-count').textContent = `${k} of ${albums.length}`;
+                back.querySelector('[data-pick="ok"]').textContent = `Request ${k}`;
+                back.querySelector('[data-pick="ok"]').disabled = !k;
+            };
+            boxes.forEach(b => b.addEventListener('change', count));
+            count();
+            let done = false;
+            const finish = (v) => { if (done) return; done = true; back.remove(); resolve(v); };
+            back.addEventListener('click', (e) => {
+                const a = e.target.dataset && e.target.dataset.pick;
+                if (a === 'all' || a === 'none') { boxes.forEach(b => { b.checked = a === 'all'; }); count(); }
+                else if (a === 'cancel') finish(null);
+                else if (a === 'ok') finish(boxes.filter(b => b.checked).map(b => albums[+b.dataset.i]));
+                else if (e.target === back) finish(null);
+            });
+            back.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(null); });
+            new MutationObserver(() => { if (!back.isConnected) finish(null); }).observe(el('dialog-root'), { childList: true });
+        });
     }
 
     // ── Columns ──
@@ -487,7 +485,7 @@
             keepOpen: true,
             onClick: (r) => {
                 if (shown.has(c.key)) shown.delete(c.key); else shown.add(c.key);
-                r.querySelector('.mt-menu__check').textContent = shown.has(c.key) ? '✓' : '';
+                r.querySelector('.mt-menu__check').innerHTML = shown.has(c.key) ? icon('check', 13) : '';
                 saveColumns(COLUMN_DEFS.filter(d => !d.fixed && shown.has(d.key)).map(d => d.key));
             },
         }));
@@ -568,7 +566,9 @@
         for (let idx = startIndex; idx < endIndex; idx++) {
             const item = activeSortedTracks[idx];
             const row = document.createElement('div');
-            row.className = 'audio-track-row' + (item.missing ? ' is-missing' : '') + (playing && norm(playing.path) === norm(item.path) ? ' is-current' : '');
+            row.className = 'audio-track-row' + (item.missing ? ' is-missing' : '') + (playing && norm(playing.path) === norm(item.path) ? ' is-current' : '')
+                + (selected.has(norm(item.path)) ? ' is-selected' : '');
+            row.dataset.idx = idx;
             row.dataset.path = norm(item.path);
             row.style.gridTemplateColumns = grid;
             for (const col of cols) {
@@ -592,16 +592,74 @@
                 if (col.text) bindSlide(cell);
                 row.appendChild(cell);
             }
+            row.addEventListener('mousedown', (e) => { if (e.button === 0) clickSelect(idx, e); });
+            row.addEventListener('contextmenu', (e) => {
+                if (!selected.has(norm(item.path))) setSelection([item], idx);
+                showSongMenu(item, playable, e);
+            });
             if (!item.missing) {
                 row.draggable = true;
-                row.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/vault-track', item.id));
+                row.addEventListener('dragstart', (e) => {
+                    const ids = selected.has(norm(item.path))
+                        ? activeSortedTracks.filter(t => !t.missing && selected.has(norm(t.path))).map(t => t.id) : [item.id];
+                    e.dataTransfer.setData('text/vault-track', item.id);
+                    e.dataTransfer.setData('text/vault-tracks', JSON.stringify(ids));
+                });
                 row.addEventListener('dblclick', () => window.playAudio(item, playable, playable.indexOf(item)));
-                row.addEventListener('contextmenu', (e) => showSongMenu(item, playable, e));
             }
             fragment.appendChild(row);
         }
         tracklist.appendChild(fragment);
         renderedCount = endIndex;
+    }
+
+    // ── Selection ──
+    function paintSelection() {
+        document.querySelectorAll('.audio-track-row').forEach(r => {
+            const it = activeSortedTracks[+r.dataset.idx];
+            r.classList.toggle('is-selected', Boolean(it && selected.has(norm(it.path))));
+        });
+    }
+    function setSelection(items, anchorIdx = -1) {
+        selected = new Set(items.map(i => norm(i.path)));
+        anchor = anchorIdx;
+        paintSelection();
+    }
+    function clickSelect(idx, e) {
+        const item = activeSortedTracks[idx];
+        if (!item) return;
+        const key = norm(item.path);
+        if (e.shiftKey && anchor >= 0) {
+            const [a, b] = anchor < idx ? [anchor, idx] : [idx, anchor];
+            const range = activeSortedTracks.slice(a, b + 1);
+            if (!(e.ctrlKey || e.metaKey)) selected = new Set();
+            range.forEach(t => selected.add(norm(t.path)));
+        } else if (e.ctrlKey || e.metaKey) {
+            if (selected.has(key)) selected.delete(key); else selected.add(key);
+            anchor = idx;
+        } else {
+            if (selected.size === 1 && selected.has(key)) { paintSelection(); return; }
+            selected = new Set([key]);
+            anchor = idx;
+        }
+        paintSelection();
+    }
+    window.addEventListener('keydown', (e) => {
+        const active = document.activeElement;
+        if (!el('audio-tracklist') || (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) || el('dialog-root').childElementCount) return;
+        if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); setSelection(activeSortedTracks, 0); }
+        else if (e.code === 'Escape' && selected.size) setSelection([]);
+    });
+
+    /** Shows a song in the open list: rendered, scrolled to, selected (the player's title link). */
+    function reveal(item) {
+        const idx = activeSortedTracks.findIndex(t => norm(t.path) === norm(item.path));
+        if (idx < 0) return false;
+        while (renderedCount <= idx) renderTrackRowsChunk(renderedCount, CHUNK_SIZE);
+        setSelection([item], idx);
+        const row = document.querySelector(`.audio-track-row[data-idx="${idx}"]`);
+        if (row) row.scrollIntoView({ block: 'center' });
+        return true;
     }
 
     /** The artist's or the record's page for a cell (operator, Mon 30 Nov 2026: links in the track lists). */
@@ -639,8 +697,9 @@
         const btn = document.createElement('button');
         btn.className = 'mt-icon-btn' + (isFavorite(item) ? ' is-on' : '');
         btn.title = 'Favorite';
-        btn.textContent = '★';
-        btn.addEventListener('click', (e) => { e.stopPropagation(); btn.classList.toggle('is-on', toggleFavorite(item)); afterFavorite(item); });
+        btn.innerHTML = icon('star', 14);
+        btn.addEventListener('mousedown', (e) => e.stopPropagation());
+        btn.addEventListener('click', (e) => { e.stopPropagation(); btn.classList.toggle('is-on', toggleFavoriteItem(item)); });
         wrap.appendChild(btn);
         return wrap;
     }
@@ -662,8 +721,9 @@
             const rm = document.createElement('button');
             rm.className = 'mt-icon-btn mt-icon-btn--danger';
             rm.title = 'Remove from this Playlist';
-            rm.textContent = '✕';
-            rm.addEventListener('click', (e) => { e.stopPropagation(); removeFromPlaylist(current.plId, item); });
+            rm.innerHTML = icon('close', 13);
+            rm.addEventListener('mousedown', (e) => e.stopPropagation());
+            rm.addEventListener('click', (e) => { e.stopPropagation(); removeFromPlaylist(current.plId, [item]); });
             actions.appendChild(rm);
         }
         return actions;
@@ -684,6 +744,7 @@
      */
     let sortFromDefault = false;
     function renderTrackList(spec, { keepSort = false } = {}) {
+        if (!current || current.key !== spec.key || !keepSort) { selected = new Set(); anchor = -1; }
         current = spec;
         if (!keepSort) {
             if (spec.defaultSort) {
@@ -713,16 +774,14 @@
                         <h2 id="audio-playlist-title">${escapeHtml(spec.name)}</h2>
                         <p id="audio-playlist-meta">${escapeHtml(metaBits.join(' • '))}</p>
                         <div class="hdr-buttons">
-                            <button id="audio-btn-play-all" class="btn btn-primary">▶ Play All</button>
-                            <button id="audio-btn-shuffle" class="btn">🔀 Shuffle</button>
-                            <button id="audio-btn-visualizer" class="btn" title="Toggle Audio Visualizer">📊 Visualizer</button>
-                            ${spec.apple && missing.length ? '<button id="audio-btn-request-missing" class="btn">⇣ Request missing albums</button>' : ''}
+                            <button id="audio-btn-play-all" class="btn btn-primary">${icon('play', 14)} Play All</button>
+                            <button id="audio-btn-shuffle" class="btn">${icon('shuffle', 14)} Shuffle</button>
+                            ${spec.apple && missing.length ? `<button id="audio-btn-request-missing" class="btn">${icon('download', 14)} Request missing albums</button>` : ''}
                         </div>
                     </div>
                 </div>
                 <div><input id="audio-track-search" class="input" type="text" placeholder="Filter tracks..." value="${escapeHtml(trackFilterTerm)}"></div>
             </div>
-            <div id="audio-visualizer-container"><canvas id="audio-visualizer-canvas"></canvas></div>
             <div id="audio-tracklist"></div>`;
 
         const art = el('audio-album-art');
@@ -740,10 +799,8 @@
             const r = Math.floor(Math.random() * p.length);
             window.playAudio(p[r], p, r);
         };
-        el('audio-btn-visualizer').onclick = toggleVisualizer;
         if (el('audio-btn-request-missing')) el('audio-btn-request-missing').onclick = () => requestMissingAlbums(spec);
         el('audio-track-search').addEventListener('input', (e) => { trackFilterTerm = e.target.value; renderRows(); });
-        if (isVisualizerActive) startVisualizer();
         renderRows();
         renderSidebar();
     }
@@ -774,7 +831,9 @@
             const span = document.createElement('span');
             span.className = `mt-cell mt-head--${col.key}${col.num ? ' mt-cell--num' : ''}`;
             const sorted =!(current.ordered && !current.sorted) && sortBy === col.key;
-            span.textContent = col.label + (sorted ? (sortDir === 1 ? ' ▲' : ' ▼') : '');
+            span.innerHTML = escapeHtml(col.key === 'favorite' ? '' : col.label)
+                + (col.key === 'favorite' ? `<span class="mt-head-sort">${icon('star', 12)}</span>` : '')
+                + (sorted ? `<span class="mt-head-sort">${icon(sortDir === 1 ? 'chevron-up' : 'chevron-down', 11)}</span>` : '');
             if (col.sortable) {
                 span.style.cursor = 'pointer';
                 span.addEventListener('click', () => {
@@ -810,7 +869,7 @@
         if (!list || !window.LIB) return;
         list.innerHTML = '';
         const newBtn = document.createElement('button');
-        newBtn.textContent = '+ New Playlist';
+        newBtn.innerHTML = `${icon('plus', 12)} New Playlist`;
         newBtn.className = 'mt-new-playlist';
         newBtn.addEventListener('click', () => createPlaylist());
         list.appendChild(newBtn);
@@ -820,7 +879,7 @@
             const div = document.createElement('div');
             div.className = 'audio-sidebar-item mt-side' + (current && current.key === pl.key ? ' active' : '');
             div.innerHTML = `<span class="mt-side__thumb">${coverHtml(pl.key, pl.items, pl.name, false)}</span>
-                <span class="mt-side__name">${escapeHtml(pl.name)}</span><span class="mt-side__count">${pl.items.length}</span>`;
+                <span class="mt-side__name">${escapeHtml(pl.name)}</span>${isPinned(pl.key) ? `<span class="mt-side__pin" title="Pinned">${icon('pin', 11)}</span>` : ''}<span class="mt-side__count">${pl.items.length}</span>`;
             div.title = pl.missing && pl.missing.length ? `${pl.items.length} of ${pl.total} songs in the library` : pl.name;
             div.addEventListener('click', () => App.open(pl.key));
             div.addEventListener('contextmenu', (e) => showPlaylistContextMenu(pl, e));
@@ -830,11 +889,14 @@
                 div.addEventListener('drop', async (e) => {
                     e.preventDefault();
                     div.classList.remove('is-drop');
-                    const id = e.dataTransfer.getData('text/vault-track');
-                    const it = id && LIB.byId.get(id);
-                    if (!it) return;
-                    await addToPlaylist(pl.plId, [it]);
-                    showToast(`Added to "${pl.name}"`, 'success');
+                    let ids = [];
+                    try { ids = JSON.parse(e.dataTransfer.getData('text/vault-tracks') || '[]'); } catch (_) {}
+                    if (!ids.length) ids = [e.dataTransfer.getData('text/vault-track')].filter(Boolean);
+                    const have = new Set(pl.items.map(i => i.id));
+                    const add = ids.map(id => LIB.byId.get(id)).filter(it => it && !have.has(it.id));
+                    if (!add.length) return;
+                    await addToPlaylist(pl.plId, add);
+                    showToast(add.length === 1 ? `Added to "${pl.name}"` : `Added ${add.length} songs to "${pl.name}"`, 'success');
                     if (current && current.key === pl.key) refresh(); else renderSidebar();
                 });
             }
@@ -844,7 +906,7 @@
             const h = document.createElement('div');
             h.className = 'mt-side__heading';
             const collapsed = (SETTINGS.collapsed || {})[key];
-            h.innerHTML = `<span>${escapeHtml(text)}</span><span>${collapsed ? '▸' : '▾'}</span>`;
+            h.innerHTML = `<span>${escapeHtml(text)}</span><span>${icon(collapsed ? 'chevron-right' : 'chevron-down', 11)}</span>`;
             h.addEventListener('click', () => {
                 SETTINGS.collapsed = { ...(SETTINGS.collapsed || {}), [key]: !collapsed };
                 saveSettings();
@@ -855,80 +917,22 @@
         };
         addEntry(lists.get('all'));
         addEntry(lists.get('favorites'));
-        const shared = [...lists.values()].filter(p => p.user);
+        const pinnedFirst = (arr) => [...arr.filter(p => isPinned(p.key)), ...arr.filter(p => !isPinned(p.key))];
+        const shared = pinnedFirst([...lists.values()].filter(p => p.user));
         if (heading(`Playlists (${shared.length})`, 'shared')) shared.forEach(addEntry);
-        const apple = [...lists.values()].filter(p => p.apple);
+        const apple = pinnedFirst([...lists.values()].filter(p => p.apple));
         if (apple.length && heading(`Apple Music (${apple.length})`, 'apple')) apple.forEach(addEntry);
     }
 
-    // ── Visualizer ──
-    function startVisualizer() {
-        const container = el('audio-visualizer-container');
-        const canvas = el('audio-visualizer-canvas');
-        if (!container || !canvas) return;
-        container.style.display = 'block';
-        isVisualizerActive = true;
-        const btn = el('audio-btn-visualizer');
-        if (btn) btn.classList.add('is-on');
-        const analyser = window.getAudioAnalyser ? window.getAudioAnalyser() : null;
-        const ctx = canvas.getContext('2d');
-        const bins = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
-        const numBars = 64;
-        const peaks = new Float32Array(numBars);
-        const accent = (getComputedStyle(document.documentElement).getPropertyValue('--vault-accent') || '#B07CFF').trim();
-        function draw() {
-            if (!isVisualizerActive || !document.body.contains(canvas)) return;
-            const dpr = window.devicePixelRatio || 1;
-            const w = Math.max(1, Math.floor((canvas.clientWidth || 300) * dpr));
-            const h = Math.max(1, Math.floor((canvas.clientHeight || 60) * dpr));
-            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-            ctx.clearRect(0, 0, w, h);
-            const state = window.getAudioPlaylist();
-            if (analyser && state.isPlaying) analyser.getByteFrequencyData(bins);
-            const gap = 2 * dpr;
-            const barW = Math.max(1, (w - gap * (numBars - 1)) / numBars);
-            const usable = bins ? Math.floor(bins.length * 0.75) : 0;
-            for (let i = 0; i < numBars; i++) {
-                let v = 0;
-                if (bins && state.isPlaying) {
-                    const a = Math.floor(Math.pow(i / numBars, 1.6) * usable);
-                    const b = Math.max(a + 1, Math.floor(Math.pow((i + 1) / numBars, 1.6) * usable));
-                    for (let k = a; k < b; k++) v = Math.max(v, bins[k]);
-                    v = Math.pow(Math.max(0, (v - 70) / 185), 1.4);
-                }
-                peaks[i] = Math.max(v, peaks[i] - 0.015);
-                const barH = Math.max(2 * dpr, v * (h - 4 * dpr));
-                const x = i * (barW + gap);
-                const grad = ctx.createLinearGradient(0, h - barH, 0, h);
-                grad.addColorStop(0, accent);
-                grad.addColorStop(1, 'rgba(77, 238, 234, 0.55)');
-                ctx.fillStyle = state.isPlaying ? grad : 'rgba(255,255,255,0.12)';
-                ctx.fillRect(x, h - barH, barW, barH);
-                if (state.isPlaying) {
-                    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-                    ctx.fillRect(x, h - Math.max(2 * dpr, peaks[i] * (h - 4 * dpr)) - 2 * dpr, barW, 1.5 * dpr);
-                }
-            }
-            if (!state.isPlaying) {
-                ctx.fillStyle = 'rgba(255,255,255,0.45)';
-                ctx.font = `${11 * dpr}px monospace`;
-                ctx.textBaseline = 'middle';
-                ctx.fillText(analyser ? 'Play a song to see its spectrum' : 'Spectrum unavailable on this system', 10 * dpr, h / 2);
-            }
-            visualizerAnimId = requestAnimationFrame(draw);
-        }
-        if (visualizerAnimId) cancelAnimationFrame(visualizerAnimId);
-        visualizerAnimId = requestAnimationFrame(draw);
+    // ── Pins (operator, Tue 01 Dec 2026): a pinned playlist stays at the top of its own category ──
+    const isPinned = (key) => (SETTINGS.pinnedPlaylists || []).includes(key);
+    function togglePin(key) {
+        const pins = new Set(SETTINGS.pinnedPlaylists || []);
+        if (pins.has(key)) pins.delete(key); else pins.add(key);
+        SETTINGS.pinnedPlaylists = [...pins];
+        saveSettings();
+        renderSidebar();
     }
-    function stopVisualizer() {
-        const container = el('audio-visualizer-container');
-        if (container) container.style.display = 'none';
-        isVisualizerActive = false;
-        if (visualizerAnimId) { cancelAnimationFrame(visualizerAnimId); visualizerAnimId = null; }
-        const btn = el('audio-btn-visualizer');
-        if (btn) btn.classList.remove('is-on');
-    }
-    function toggleVisualizer() { if (isVisualizerActive) stopVisualizer(); else startVisualizer(); }
 
     /** Re-renders the open track list (after a playlist / cover / column change). */
     function refresh() {
@@ -944,5 +948,7 @@
         }
     }
 
-    window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongInfo, getPlaylists, reloadShared, requestTrack, clearCurrent: () => { current = null; trackFilterTerm = ''; } };
+    window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal,
+        getPlaylists, reloadShared, requestTrack, pickAlbums, isFavorite, current: () => current,
+        clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();
