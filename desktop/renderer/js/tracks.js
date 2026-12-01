@@ -148,6 +148,9 @@
     function getPlaylists() {
         const lists = new Map();
         lists.set('all', { key: 'all', name: 'All Music', kind: 'Library', items: LIB.items });
+        // every song marked ★, kept up to date (operator, Tue 01 Dec 2026)
+        const favs = (SETTINGS.favorites || []).map(p => LIB.byPath.get(norm(p))).filter(Boolean);
+        lists.set('favorites', { key: 'favorites', name: 'Favorites', kind: 'Library', items: favs, favorites: true });
         for (const p of LIB.shared) {
             const items = (p.trackIds || []).map(id => LIB.byId.get(id)).filter(Boolean);
             lists.set(`pl:${p.id}`, { key: `pl:${p.id}`, name: p.name, kind: 'Playlist', items, user: true, plId: p.id });
@@ -210,18 +213,165 @@
         refresh();
     }
 
-    function showAddToPlaylistMenu(item, ev) {
-        const entries = LIB.shared.map(p => ({
-            label: p.name,
-            onClick: async () => {
-                await addToPlaylist(p.id, [item]);
-                showToast(`Added to "${p.name}"`, 'success');
-                if (current && current.key === `pl:${p.id}`) refresh(); else renderSidebar();
-            },
-        }));
-        if (!entries.length) entries.push({ none: 'No playlists yet' });
-        entries.push({ label: '+ New playlist…', accent: true, onClick: () => createPlaylist(null, [item]) });
-        showMenu(ev, entries, 'audio-pl-menu');
+    /**
+     * The song menu's "Add to Playlist" (operator, Tue 01 Dec 2026): a new one, the 3 playlists changed last, then
+     * every other one by name. A playlist that already has the song is ticked.
+     */
+    function playlistSubmenu(item) {
+        const entry = (p) => {
+            const has = (p.trackIds || []).includes(item.id);
+            return {
+                label: p.name,
+                check: has,
+                onClick: async () => {
+                    if (has) { showToast(`Already in "${p.name}"`); return; }
+                    try {
+                        await addToPlaylist(p.id, [item]);
+                    } catch (e) {
+                        showToast(`Could not add to "${p.name}": ${e.message}`, 'error');
+                        return;
+                    }
+                    showToast(`Added to "${p.name}"`, 'success');
+                    if (current && current.key === `pl:${p.id}`) refresh(); else renderSidebar();
+                },
+            };
+        };
+        const byRecent = [...LIB.shared].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const recent = byRecent.slice(0, 3);
+        const rest = byRecent.slice(3).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
+        // "+ New playlist…" first (operator, Tue 01 Dec 2026)
+        const out = [{ label: '+ New playlist…', accent: true, onClick: () => createPlaylist(null, [item]) }, 'sep'];
+        if (!recent.length) out.push({ none: 'No playlists yet' });
+        else out.push({ heading: 'Recently changed' }, ...recent.map(entry));
+        if (rest.length) out.push('sep', ...rest.map(entry));
+        return out;
+    }
+
+    function showSongMenu(item, playable, ev) {
+        const fav = isFavorite(item);
+        const items = [
+            { label: 'Play', onClick: () => window.playAudio(item, playable, playable.indexOf(item)) },
+            { label: 'Add to Playlist', submenu: () => playlistSubmenu(item) },
+            { label: fav ? 'Remove from Favorites' : 'Add to Favorites', onClick: () => { toggleFavorite(item); afterFavorite(item); } },
+        ];
+        if (current && current.user) items.push({ label: 'Remove from this Playlist', onClick: () => removeFromPlaylist(current.plId, item) });
+        items.push(
+            'sep',
+            { label: `Go to Album "${item.album || '?'}"`, onClick: () => App.open(`album:${albumKeyOf(item)}`) },
+            { label: `Go to Artist "${item.artist || '?'}"`, onClick: () => App.open(`artist:${item.artist}`) },
+            'sep',
+            { label: 'Song Info', onClick: () => showSongInfo(item) },
+            { label: 'Match with MusicBrainz', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
+            { label: 'Show in Explorer', onClick: () => window.vm.showInFolder(item.path) },
+        );
+        showMenu(ev, items);
+    }
+
+    // ── Song Info (operator, Tue 01 Dec 2026): the file, its tags, plays, ids, and the MusicBrainz match ──
+    async function showSongInfo(item) {
+        const kv = (label, value, { mono = false, href = null } = {}) => {
+            if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) return '';
+            const text = escapeHtml(Array.isArray(value) ? value.join(', ') : String(value));
+            const inner = href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${text}</a>` : text;
+            return `<dt>${escapeHtml(label)}</dt><dd${mono ? ' class="mono"' : ''}>${inner}</dd>`;
+        };
+        const mb = (kind, id) => (id ? { mono: true, href: `https://musicbrainz.org/${kind}/${id}` } : {});
+        const section = (title, rows) => (rows.join('') ? `<div class="info-section">${escapeHtml(title)}</div><dl class="info-grid">${rows.join('')}</dl>` : '');
+        const when = (v) => { if (!v) return null; const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v); return isNaN(d) ? null : d.toLocaleString(); };
+        const art = artOf(item);
+        const inLists = LIB.shared.filter(p => (p.trackIds || []).includes(item.id)).map(p => p.name);
+
+        const render = (disk, lookup) => {
+            const aj = (disk && disk.albumJson) || {};
+            const ajm = aj.musicbrainz || {};
+            const ajTrack = (aj.tracks || []).find(t => t.file && item.name && t.file.toLowerCase() === item.name.toLowerCase()) || {};
+            const an = (disk && disk.albumNfo) || {};
+            const arn = (disk && disk.artistNfo) || {};
+            const m = lookup && lookup.match;
+            const listening = (disk && disk.sidecar && disk.sidecar.listening) || {};
+            return `
+                <div class="info-head">
+                    ${art ? `<img src="${escapeHtml(art)}" alt="">` : '<div class="info-noart"></div>'}
+                    <div><h3>${escapeHtml(musicTitleOf(item))}</h3>
+                    <p class="muted">${escapeHtml([item.artist, item.album].filter(Boolean).join(' — '))}</p></div>
+                </div>
+                ${section('File', [
+                    kv('Path', item.path, { mono: true }),
+                    kv('Kind', cellText('codec', item, 0)),
+                    kv('Duration', item.duration ? formatDuration(item.duration) : null),
+                    kv('Bit rate', item.bitrate ? `${Math.round(item.bitrate / 1000)} kbps` : null),
+                    kv('Sample rate', item.sample_rate ? `${(item.sample_rate / 1000).toFixed(1)} kHz` : null),
+                    kv('Channels', item.channels),
+                    kv('Size', item.size ? `${formatBytes(item.size)} (${Number(item.size).toLocaleString()} bytes)` : null),
+                    kv('Date added', when(item.mtime)),
+                    kv('Created', disk && disk.file ? when(disk.file.created) : null),
+                    kv('Modified', disk && disk.file ? when(disk.file.modified) : null),
+                    kv('Plays from', item.local ? 'This PC (disk)' : `Streamed: ${item.src || ''}`),
+                    kv('Sidecar', disk && disk.sidecar ? disk.sidecar.file : null, { mono: true }),
+                ])}
+                ${section('Tags', [
+                    kv('Title', item.title), kv('Artist', item.artist), kv('Album', item.album), kv('Album artist', item.album_artist),
+                    kv('Track', item.track), kv('Disc', item.disc), kv('Year', item.year), kv('Genre', item.genre),
+                ])}
+                ${section('Listening', [
+                    kv('Plays', String(item.plays || 0)), kv('Skips', String(item.skips || 0)),
+                    kv('Last played', when(item.last_played)), kv('Last skipped', when(listening.last_skipped)),
+                    kv('Favorite', isFavorite(item) ? 'Yes' : 'No'), kv('In playlists', inLists),
+                ])}
+                ${section('Identifiers', [
+                    kv('vault-music id', item.id, { mono: true }), kv('Album id', item.albumId, { mono: true }),
+                    kv('vault-raggae vw_id', item.vw_id, { mono: true }),
+                    kv('Media index id', disk && disk.sidecar && disk.sidecar.vw ? disk.sidecar.vw.id : null, { mono: true }),
+                ])}
+                ${section('MusicBrainz recording (reference lookup)', lookup === undefined ? [kv('Status', 'Looking it up…')]
+                    : !m ? [kv('Status', lookup && lookup.error ? lookup.error : 'No recording matched')]
+                    : [
+                        kv('Title', m.title), kv('Artist', m.artist), kv('Artist MBID', m.artistMbid, mb('artist', m.artistMbid)),
+                        kv('Length', m.length ? formatDuration(m.length > 20000 ? m.length / 1000 : m.length) : null),
+                        kv('Recording MBID', m.recordingMbid, mb('recording', m.recordingMbid)),
+                        kv('Release', m.album), kv('Release MBID', m.releaseMbid, mb('release', m.releaseMbid)),
+                        kv('Release group MBID', m.releaseGroupMbid, mb('release-group', m.releaseGroupMbid)),
+                        kv('Type', m.releaseType), kv('Release date', m.releaseDate), kv('Original year', m.originalYear),
+                        kv('Country', m.country),
+                        kv('Track', m.trackNumber ? `${m.trackNumber}${m.trackCount ? ` of ${m.trackCount}` : ''}` : null),
+                        kv('Disc', m.discNumber), kv('Genres', m.genres),
+                    ])}
+                ${section('MusicBrainz match on disk (album.json / album.nfo / artist.nfo)', [
+                    kv('Album', aj.album || an.title), kv('Artist', aj.artist || an.artist),
+                    kv('Release date', aj.releaseDate || an.releasedate || an.premiered), kv('Genres', aj.genres || an.genre),
+                    kv('Release MBID', ajm.releaseMbid || an.musicbrainzalbumid, mb('release', ajm.releaseMbid || an.musicbrainzalbumid)),
+                    kv('Release group MBID', ajm.releaseGroupMbid, mb('release-group', ajm.releaseGroupMbid)),
+                    kv('Artist MBID', ajm.artistMbid || an.musicbrainzartistid || arn.musicbrainzartistid,
+                        mb('artist', ajm.artistMbid || an.musicbrainzartistid || arn.musicbrainzartistid)),
+                    kv('Recording MBID (this file)', ajTrack.recordingMbid, mb('recording', ajTrack.recordingMbid)),
+                    kv('Artist country', arn.country),
+                ])}`;
+        };
+
+        const back = showHtmlDialog(render(null, undefined), 'dialog--info');
+        const body = () => back.querySelector('.dialog');
+        const paint = (disk, lookup) => {
+            if (!back.isConnected) return;
+            const buttons = body().querySelector(':scope > .row');
+            body().innerHTML = render(disk, lookup);
+            body().appendChild(buttons);
+        };
+        const disk = item.local ? await window.vm.songInfo(item.path).catch(() => null) : null;
+        paint(disk, undefined);
+        const tags = new URLSearchParams();
+        for (const [k, v] of [['title', musicTitleOf(item)], ['artist', item.artist], ['album', item.album], ['track', item.track]]) if (v) tags.set(k, v);
+        const lookup = await api(`/api/v1/metadata/lookup/${encodeURIComponent(item.id)}?${tags}`, { timeout: 30000 }).catch(e => ({ error: e.message }));
+        paint(disk, lookup);
+    }
+
+    /** After ★ changes: the Favorites list re-renders, elsewhere its count in the sidebar. */
+    function afterFavorite(item) {
+        if (current && current.key === 'favorites') refresh();
+        else {
+            const row = document.querySelector(`.audio-track-row[data-path="${CSS.escape(norm(item.path))}"] .mt-cell--favorite .mt-icon-btn`);
+            if (row) row.classList.toggle('is-on', isFavorite(item));
+            renderSidebar();
+        }
     }
 
     function showPlaylistContextMenu(pl, ev) {
@@ -432,15 +582,7 @@
                 row.draggable = true;
                 row.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/vault-track', item.id));
                 row.addEventListener('dblclick', () => window.playAudio(item, playable, playable.indexOf(item)));
-                row.addEventListener('contextmenu', (e) => showMenu(e, [
-                    { label: 'Play', onClick: () => window.playAudio(item, playable, playable.indexOf(item)) },
-                    { label: 'Add to Playlist…', onClick: () => showAddToPlaylistMenu(item, e) },
-                    { label: `Go to Album "${item.album || '?'}"`, onClick: () => App.open(`album:${albumKeyOf(item)}`) },
-                    { label: `Go to Artist "${item.artist || '?'}"`, onClick: () => App.open(`artist:${item.artist}`) },
-                    'sep',
-                    { label: 'Match with MusicBrainz', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
-                    { label: 'Show in Explorer', onClick: () => window.vm.showInFolder(item.path) },
-                ]));
+                row.addEventListener('contextmenu', (e) => showSongMenu(item, playable, e));
             }
             fragment.appendChild(row);
         }
@@ -484,7 +626,7 @@
         btn.className = 'mt-icon-btn' + (isFavorite(item) ? ' is-on' : '');
         btn.title = 'Favorite';
         btn.textContent = '★';
-        btn.addEventListener('click', (e) => { e.stopPropagation(); btn.classList.toggle('is-on', toggleFavorite(item)); });
+        btn.addEventListener('click', (e) => { e.stopPropagation(); btn.classList.toggle('is-on', toggleFavorite(item)); afterFavorite(item); });
         wrap.appendChild(btn);
         return wrap;
     }
@@ -501,12 +643,7 @@
             actions.appendChild(req);
             return actions;
         }
-        const addBtn = document.createElement('button');
-        addBtn.className = 'mt-icon-btn mt-icon-btn--boxed';
-        addBtn.title = 'Add to Playlist';
-        addBtn.textContent = '+';
-        addBtn.addEventListener('click', (e) => { e.stopPropagation(); showAddToPlaylistMenu(item, e); });
-        actions.appendChild(addBtn);
+        // no + button any more: Add to Playlist is in the song's right-click menu (operator, Tue 01 Dec 2026)
         if (current && current.user) {
             const rm = document.createElement('button');
             rm.className = 'mt-icon-btn mt-icon-btn--danger';
@@ -703,6 +840,7 @@
             return !collapsed;
         };
         addEntry(lists.get('all'));
+        addEntry(lists.get('favorites'));
         const shared = [...lists.values()].filter(p => p.user);
         if (heading(`Playlists (${shared.length})`, 'shared')) shared.forEach(addEntry);
         const apple = [...lists.values()].filter(p => p.apple);
@@ -784,5 +922,13 @@
         else renderSidebar();
     }
 
-    window.Tracks = { renderTrackList, renderSidebar, coverHtml, createPlaylist, showPlaylistContextMenu, getPlaylists, reloadShared, requestTrack, clearCurrent: () => { current = null; trackFilterTerm = ''; } };
+    /** Renders row chunks until the list is `px` tall (the live refresh puts the scroll back where it was). */
+    function renderUntil(px) {
+        const main = el('audio-main');
+        while (el('audio-tracklist') && renderedCount < activeSortedTracks.length && main.scrollHeight < px + 300) {
+            renderTrackRowsChunk(renderedCount, CHUNK_SIZE);
+        }
+    }
+
+    window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongInfo, getPlaylists, reloadShared, requestTrack, clearCurrent: () => { current = null; trackFilterTerm = ''; } };
 })();

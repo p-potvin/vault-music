@@ -57,6 +57,42 @@ function bump(mediaPath, kind) {
     return sidecarRecord.update(mediaPath, { listening: next }) ? next : null;
 }
 
+// ── Song Info (operator, Tue 01 Dec 2026): what is on disk about a song ──
+// The file itself, its sidecar (the shared v2 record) and what the MusicBrainz match wrote next to it: album.json /
+// album.nfo in the album folder, artist.nfo in the artist folder (src/services/metadata-service.js).
+function nfoFields(file) {
+    try {
+        const xml = fs.readFileSync(file, 'utf8');
+        const out = {};
+        for (const m of xml.matchAll(/<([a-z_]+)>([^<]*)<\/\1>/g)) {
+            const v = m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+            if (out[m[1]] === undefined) out[m[1]] = v;
+            else out[m[1]] = [].concat(out[m[1]], v);
+        }
+        return out;
+    } catch (_) {
+        return null;
+    }
+}
+
+function songInfo(mediaPath) {
+    if (typeof mediaPath !== 'string' || !fs.existsSync(mediaPath)) return { local: false };
+    const st = fs.statSync(mediaPath);
+    const albumDir = path.dirname(mediaPath);
+    const artistDir = path.dirname(albumDir);
+    let albumJson = null;
+    try { albumJson = JSON.parse(fs.readFileSync(path.join(albumDir, 'album.json'), 'utf8')); } catch (_) {}
+    const { record, file: sidecarFile } = sidecarRecord.read(mediaPath);
+    return {
+        local: true,
+        file: { size: st.size, created: st.birthtime.toISOString(), modified: st.mtime.toISOString() },
+        sidecar: record && Object.keys(record).length ? { file: sidecarFile || null, vw: record.vw || null, listening: record.listening || null, master: record.master || null } : null,
+        albumJson,
+        albumNfo: nfoFields(path.join(albumDir, 'album.nfo')),
+        artistNfo: nfoFields(path.join(artistDir, 'artist.nfo')),
+    };
+}
+
 // ── Listening history (Tue 01 Dec 2026, vault-raggae PLAN-20261201-MUSIC-TASTE step 5) ──
 // Every event goes to vault-music (POST /api/v1/history), which hands it to vault-raggae's gateway on this PC.
 // history.jsonl is the local queue: an event is written there first and removed once the server has it, so nothing
@@ -73,6 +109,7 @@ function contextOf(key) {
     if (k.startsWith('album:')) return 'album';
     if (k.startsWith('artist:')) return 'artist';
     if (k === 'all' || k === 'songs') return 'library';
+    if (k === 'favorites') return 'playlist';
     if (['search', 'for_you', 'discover', 'new_releases'].includes(k)) return k;
     return k ? 'other' : null;
 }
@@ -217,6 +254,7 @@ function registerIpc() {
     });
     ipcMain.handle('music:record-play', (_e, p) => bump(p, 'play'));
     ipcMain.handle('music:record-skip', (_e, p) => bump(p, 'skip'));
+    ipcMain.handle('music:info', (_e, p) => songInfo(p));
     ipcMain.handle('shell:show', (_e, p) => { if (typeof p === 'string' && fs.existsSync(p)) shell.showItemInFolder(p); });
     ipcMain.handle('dialog:image', async () => {
         const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });

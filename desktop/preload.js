@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('vm', {
     listening: (paths) => ipcRenderer.invoke('music:listening', paths),
     recordPlay: (p) => ipcRenderer.invoke('music:record-play', p),
     recordSkip: (p) => ipcRenderer.invoke('music:record-skip', p),
+    songInfo: (p) => ipcRenderer.invoke('music:info', p),
     showInFolder: (p) => ipcRenderer.invoke('shell:show', p),
     pickImage: () => ipcRenderer.invoke('dialog:image'),
     addHistory: (event) => ipcRenderer.invoke('history:add', event),

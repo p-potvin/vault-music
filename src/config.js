@@ -39,11 +39,11 @@ module.exports = {
     // A finished music torrent keeps seeding; its compressed copy goes to the library. Once it reaches its share
     // limits it is deleted with its files (finish-service.js cleanup).
     DELETE_AFTER_SEEDING: (process.env.DELETE_AFTER_SEEDING || 'true').toLowerCase() !== 'false',
-    MAX_MB_PER_TRACK: parseFloat(process.env.MAX_MB_PER_TRACK) || 120,
     FFMPEG_PATH: process.env.FFMPEG_PATH || 'ffmpeg',
     FFPROBE_PATH: process.env.FFPROBE_PATH || 'ffprobe',
 
     // Download requests from other apps (POST /api/v1/requests); loopback and tailnet callers only.
+    DURATIONS_PATH: process.env.DURATIONS_PATH || path.join(__dirname, '..', 'data', 'durations.json'),
     REQUESTS_PATH: process.env.REQUESTS_PATH || path.join(__dirname, '..', 'data', 'requests.json'),
     REQUESTS_MAX_ARTIST_ALBUMS: parseInt(process.env.REQUESTS_MAX_ARTIST_ALBUMS, 10) || 15,
 

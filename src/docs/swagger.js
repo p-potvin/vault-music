@@ -299,6 +299,18 @@ const openApiSpec = {
                 }
             }
         },
+        '/api/v1/metadata/lookup/{trackId}': {
+            get: {
+                tags: ['Metadata'],
+                summary: 'The MusicBrainz recording a library track matches in the local reference (read only)',
+                parameters: [{ name: 'trackId', in: 'path', required: true, schema: { type: 'string' } }],
+                responses: {
+                    200: { description: '{ trackId, match } (match is null when nothing fits)' },
+                    404: { description: 'Track not found' },
+                    503: { description: 'The MusicBrainz reference is offline' }
+                }
+            }
+        },
         '/api/v1/metadata/populate': {
             post: {
                 tags: ['Metadata'],

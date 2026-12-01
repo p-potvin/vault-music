@@ -3,7 +3,8 @@
 
    Play / pause, next / previous, seek, volume / mute, shuffle, repeat (off / all / one), MediaSession, Space and
    Alt+arrows, saved state, the spectrum analyser for the visualizer, and plays / skips in each song's sidecar
-   (a play once the song has played half its length or 4 minutes; leaving it within 20 seconds is a skip).
+   (a play once the song has played half its length or 4 minutes, counted when the song is left; leaving it within
+   20 seconds is a skip).
    A song on this PC plays from disk; one that is not (the app pointed at another server) streams from vault-music.
    ========================================================================== */
 (function () {
@@ -31,6 +32,16 @@
             audioEl.preload = 'metadata';
             document.body.appendChild(audioEl);
             audioEl.addEventListener('timeupdate', checkPlayCounted);
+            // a song vault-raggae has no length for yet: the player's (operator, Tue 01 Dec 2026: empty Time cells)
+            audioEl.addEventListener('loadedmetadata', () => {
+                const item = currentPlaylist[currentIndex];
+                if (!item || item.duration || !isFinite(audioEl.duration) || !audioEl.duration) return;
+                for (const it of [item, window.LIB && LIB.byPath.get(String(item.path).replace(/\//g, '\\').toLowerCase())]) {
+                    if (it) it.duration = audioEl.duration;
+                }
+                const row = document.querySelector(`.audio-track-row[data-path="${CSS.escape(String(item.path).replace(/\//g, '\\').toLowerCase())}"] [data-col="duration"] .mt-text`);
+                if (row) row.textContent = formatDuration(audioEl.duration);
+            });
             audioEl.addEventListener('play', () => {
                 if (audioEl.currentTime === 0) countedFor = null;      // Repeat One: a new pass is a new play
                 if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
@@ -60,15 +71,26 @@
     }
 
     // ── Plays and skips ──
+    // A song that played half its length (or 4 min) is a play at once in the listening history, but the play count
+    // shown (the sidecar's `listening.plays`) only goes up once the song is left: the next one starts, it ends, or
+    // the window closes (operator, Tue 01 Dec 2026).
+    let pendingPlay = null;
     function checkPlayCounted() {
         const a = audioEl;
         const item = currentPlaylist[currentIndex];
         if (!a || !item || countedFor === item.path || !a.duration) return;
         if (a.currentTime >= Math.min(a.duration / 2, 240)) {
             countedFor = item.path;
-            recordListening(item, 'play');
+            logEvent('play', item);
+            pendingPlay = item;
         }
     }
+    function commitPlay() {
+        const item = pendingPlay;
+        pendingPlay = null;
+        if (item) bumpSidecar(item, 'play');
+    }
+    window.addEventListener('beforeunload', commitPlay);
     /** One listening-history event (main.js sends it to the server, queued while it is down); every song counts. */
     function logEvent(kind, item = currentPlaylist[currentIndex]) {
         if (!item || item.missing || !window.vm.addHistory) return;
@@ -79,6 +101,9 @@
 
     function recordListening(item, kind) {
         logEvent(kind, item);
+        bumpSidecar(item, kind);
+    }
+    function bumpSidecar(item, kind) {
         if (!item.local) return;           // a streamed song's sidecar is on the server's disk, not ours
         const call = kind === 'skip' ? window.vm.recordSkip : window.vm.recordPlay;
         Promise.resolve(call(item.path)).then((listening) => {
@@ -227,6 +252,7 @@
 
     function playTrack(index, startTime = 0) {
         if (!currentPlaylist.length) return;
+        commitPlay();                      // the song being left: its play now counts
         countedFor = null;
         currentIndex = (index + currentPlaylist.length) % currentPlaylist.length;
         const item = currentPlaylist[currentIndex];
@@ -340,6 +366,7 @@
         const a = getAudio();
         a.addEventListener('timeupdate', updateProgress);
         a.addEventListener('ended', () => {
+            commitPlay();
             logEvent(repeatMode === 'one' ? 'repeat' : 'end');
             if (repeatMode === 'one') { a.currentTime = 0; a.play().catch(() => {}); return; }
             if (repeatMode === 'all') { nextTrack(true); return; }

@@ -8,6 +8,12 @@
  *   2. MusicBrainz tags (.nfo) for the new library files and a library rescan;
  *   3. the torrent is tagged `vm-imported`.
  *
+ * A request's torrent can hold more than was asked (an album for one track, a discography for one album): only the
+ * requested songs are imported (request-service splitFiles; the whole torrent when nothing matches). The other
+ * completed songs are posted to CLaMP 3 (vault-raggae's songs_extra) when song vectors are on (the live server),
+ * once, with no retry and no backfill, and leave with the torrent at cleanup (operator, Tue 01 Dec 2026). Files a
+ * track request set to "do not download" never reach the disk, so they are not extras.
+ *
  * Once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
  * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept.
  *
@@ -15,11 +21,13 @@
  * service/on-torrent-finished.ps1 -> POST /api/v1/downloads/finished). A hash already being handled is skipped.
  */
 
+const path = require('path');
 const config = require('../config');
 const { isComplete } = require('./qbit-client');
 
 const IMPORTED_TAG = 'vm-imported';
 const CLEANUP_MS = 10 * 60 * 1000;
+const AUDIO = /.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff?|ape|wv|alac)$/i;
 
 /** True once the torrent has seeded to its own ratio or seeding-time limit (-1 / 0: none). */
 function limitsReached(t) {
@@ -29,8 +37,10 @@ function limitsReached(t) {
 }
 
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null } = {}) {
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null } = {}) {
         this.qbit = qbit;
+        this.claim = claim;               // (torrent) => Promise<boolean>: false skips the import (a lost race)
+        this.select = select;             // (torrent, files) => { keep, extras } | null (null: import everything)
         this.compression = compression;
         this.postDownloadProcessor = postDownloadProcessor;
         this.libraryService = libraryService;
@@ -56,9 +66,21 @@ class FinishService {
             // the instance is shared with vault-streaming: its (video) torrents are not ours to touch
             if (torrent.category !== 'music') return { hash: key, skipped: `category "${torrent.category || ''}" is not music` };
             if (!isComplete(torrent)) return { hash: key, skipped: `not complete (${torrent.state})` };
+            // a request races two releases (request-service.js): only the first to finish is imported
+            if (this.claim && !(await this.claim(torrent))) return { hash: key, skipped: 'another release of the same request finished first' };
 
             const outcome = { hash: key, name: torrent.name, contentPath: torrent.content_path, imported: null, tagged: 0 };
-            const summary = await this.compression.importPaths([torrent.content_path], {
+            let sources = [torrent.content_path];
+            let extras = [];
+            if (this.select) {
+                const split = await this.select(torrent, await this.audioFiles(torrent));
+                if (split) {
+                    sources = split.keep;
+                    extras = split.extras;
+                    outcome.extras = extras.length;
+                }
+            }
+            const summary = await this.compression.importPaths(sources, {
                 libraryRoot: this.libraryRoot,
                 fallbackAlbum: torrent.name,
             });
@@ -77,7 +99,9 @@ class FinishService {
                 outcome.tagged = tagged.processedCount;
             }
             if (this.libraryService) this.libraryService.scanLibrary();
-            if (this.songVectors && summary.outputs.length) outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors);
+            if (this.songVectors && (summary.outputs.length || extras.length)) {
+                outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors, extras);
+            }
 
             outcome.finishedAt = new Date().toISOString();
             this.recent.unshift(outcome);
@@ -90,15 +114,32 @@ class FinishService {
 
     /**
      * Asks vault-raggae to embed the new library files with CLaMP 3 (POST /v1/songs/ingest; plan
-     * PLAN-20261201-MUSIC-TASTE). Never blocks or fails the import: a file the media index has not seen yet, or a
-     * gateway that does not answer, is picked up by the daily song backfill. Returns the number accepted.
+     * PLAN-20261201-MUSIC-TASTE). Never blocks or fails the import: a library file the media index has not seen yet,
+     * or a gateway that does not answer, is picked up by the daily song backfill (library files only). `extras`:
+     * songs of the torrent that are not imported (songs_extra there), sent once, while the torrent still has them;
+     * if this post fails they are not retried and no backfill covers them (cleanup deletes them unembedded).
+     * Returns the number accepted.
      */
-    async queueSongVectors(paths, fetchImpl = globalThis.fetch) {
+    /** The torrent's audio files that are on disk: complete, wanted files from qBittorrent, else a walk of its folder. */
+    async audioFiles(torrent) {
+        if (this.qbit.files) {
+            try {
+                const files = await this.qbit.files(torrent.hash);
+                if (files.length) {
+                    return files.filter(f => f.priority !== 0 && f.progress >= 1 && AUDIO.test(f.name))
+                        .map(f => path.join(torrent.save_path || '', f.name));
+                }
+            } catch (_) { /* the walk below */ }
+        }
+        return this.compression.collect([torrent.content_path], { skipHidden: false }).filter(f => AUDIO.test(f));
+    }
+
+    async queueSongVectors(paths, fetchImpl = globalThis.fetch, extras = []) {
         try {
             const r = await fetchImpl(`${config.RAGGAE_URL}/v1/songs/ingest`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
-                body: JSON.stringify({ paths }),
+                body: JSON.stringify(extras.length ? { paths, extras } : { paths }),
                 signal: AbortSignal.timeout(15000),
             });
             if (!r.ok) return 0;

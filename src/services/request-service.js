@@ -16,6 +16,12 @@
  *
  * Torrents are tagged `vmreq-<id>` in the VaultStreaming qBittorrent (8082); a poll marks requests completed and
  * hands their files to the finish hook (compression, tags, library rescan). The queue is kept in data/requests.json.
+ *
+ * A race (operator, Tue 01 Dec 2026): many torrents never even get their metadata, so the two best releases are added
+ * together (tags `vmreq-<id>` and `vmreq-<id>-<n>`) and the first to finish is kept; the other is deleted with its
+ * files, and the finish hook skips it (claimFinished). One still waiting for its metadata after METADATA_STALL_MS is
+ * replaced by the next release on the list (kept in memory only: a Jackett link carries its API key). No storage cap:
+ * qBittorrent checks the free disk space itself.
  */
 
 const fs = require('fs');
@@ -28,9 +34,28 @@ const KINDS = new Set(['album', 'track', 'artist']);
 const ACTIVE = new Set(['queued', 'searching', 'downloading']);
 const POLL_MS = 30000;
 const METADATA_WAIT_MS = 120000;
+const RACE_SIZE = 2;
+const METADATA_STALL_MS = 15 * 60 * 1000;     // no metadata after this: replaced by a spare release
+const GIVE_UP_MS = 6 * 60 * 60 * 1000;        // no spare left and still no metadata after this: failed
 
 function nowIso() {
     return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+const tagsOf = (t) => String((t && t.tags) || '').split(',').map(s => s.trim()).filter(Boolean);
+const linkOf = (x) => (x && (x.magnetUrl || x.downloadUrl)) || null;
+
+/** The releases to race, best first: the match's pick, then its other candidates (distinct links, seeded). */
+function rankedReleases(match) {
+    const out = [];
+    const seen = new Set();
+    for (const x of [match && match.bestRelease, ...((match && match.candidates) || [])]) {
+        const link = linkOf(x);
+        if (!link || seen.has(link) || (x.seeders || 0) < 1) continue;
+        seen.add(link);
+        out.push(x);
+    }
+    return out;
 }
 
 class RequestService {
@@ -43,6 +68,7 @@ class RequestService {
         this.requests = this._load();
         this.working = false;
         this.pollTimer = null;
+        this.spares = new Map();          // request id -> releases not added yet (memory only)
         // a request caught mid-search by a restart is searched again
         for (const r of this.requests) if (r.status === 'searching') r.status = 'queued';
         if (autoStart) {
@@ -169,14 +195,14 @@ class RequestService {
     async _processAlbum(r) {
         const match = await this.reconstructor.findReleaseForAlbum(r.artist, r.album, { tag: 'music', trackCount: r.trackCount || 12 });
         if (!match.bestRelease) return this._set(r, { status: 'not-found', note: match.tierLabel || 'No release found' });
-        return this._grab(r, match.bestRelease, { note: match.tierLabel });
+        return this._grab(r, rankedReleases(match), { note: match.tierLabel });
     }
 
     async _processTrack(r) {
         // 1. the track as a single / its own release
         const releases = await this.reconstructor.searchJackett(`${r.artist} ${r.title}`, { tag: 'music', timeout: 10000 });
         const single = this.reconstructor._selectBestRelease(releases, { artist: r.artist, targetTitle: r.title, trackCount: 3 });
-        if (single.bestRelease) return this._grab(r, single.bestRelease, { onlyTitle: r.title, note: 'single / title match' });
+        if (single.bestRelease) return this._grab(r, rankedReleases(single), { onlyTitle: r.title, note: 'single / title match' });
 
         // 2. the album the recording is on (MusicBrainz reference through vault-raggae)
         let album = r.album;
@@ -187,7 +213,7 @@ class RequestService {
         if (!album) return this._set(r, { status: 'not-found', note: 'No single, and no album known for the track' });
         const match = await this.reconstructor.findReleaseForAlbum(r.artist, album, { tag: 'music', trackCount: 12 });
         if (!match.bestRelease) return this._set(r, { status: 'not-found', note: `Album "${album}": ${match.tierLabel || 'no release'}` });
-        return this._grab(r, match.bestRelease, { onlyTitle: r.title, note: `from album "${album}"` });
+        return this._grab(r, rankedReleases(match), { onlyTitle: r.title, note: `from album "${album}"` });
     }
 
     async _processArtist(r) {
@@ -198,7 +224,7 @@ class RequestService {
             .filter(x => /\b(discography|discografia|complete|anthology|collection)\b/i.test(x.title))
             .filter(x => this.reconstructor._isExactReleaseMatch(x.title, r.artist, r.artist))
             .sort((a, b) => (b.seeders || 0) - (a.seeders || 0));
-        if (disco.length) return this._grab(r, disco[0], { note: 'discography' });
+        if (disco.length) return this._grab(r, disco, { note: 'discography' });
 
         // 2. one album request per studio album in the MusicBrainz reference
         const albums = await this._artistAlbums(r.artist);
@@ -234,23 +260,44 @@ class RequestService {
         return out;
     }
 
-    /** Adds the release to qBittorrent with the request's tag; with `onlyTitle`, keeps only the matching files. */
-    async _grab(r, release, { onlyTitle = null, note = null } = {}) {
-        const target = release.magnetUrl || release.downloadUrl;
-        const tag = `vmreq-${r.id}`;
-        const storage = this.reconstructor.getLibraryStorageUsage();
-        if (storage.usedBytes + (release.size || 0) > storage.maxGb * 1024 ** 3) {
-            return this._set(r, { status: 'failed', note: `Storage cap ${storage.maxGb} GB would be exceeded` });
-        }
-        await this.qbit.add(target, { tags: ['vault-music', tag], stopped: Boolean(onlyTitle) });
-        const summary = { title: release.title, size: release.size, seeders: release.seeders, tracker: release.tracker, quality: release.quality };
-        this._set(r, { status: 'downloading', release: summary, note });
+    static _summary(x) {
+        return { title: x.title, size: x.size, seeders: x.seeders, tracker: x.tracker, quality: x.quality };
+    }
 
-        const torrent = await this._findTorrent(tag);
-        if (torrent) this._set(r, { hash: torrent.hash });
-        if (onlyTitle && torrent) {
-            const kept = await this._keepOnly(torrent.hash, onlyTitle);
-            this._set(r, { note: `${note || ''}${note ? '; ' : ''}${kept}` });
+    /**
+     * Adds the best RACE_SIZE releases (a single list or one release) to qBittorrent with the request's tags; the
+     * others wait as spares. With `onlyTitle`, each keeps only the matching files.
+     */
+    async _grab(r, releases, { onlyTitle = null, note = null } = {}) {
+        const pool = [].concat(releases).filter(linkOf);
+        if (!pool.length) return this._set(r, { status: 'not-found', note: 'No release with a link' });
+        this.spares.set(r.id, pool.slice(RACE_SIZE));
+        this._set(r, { status: 'downloading', release: RequestService._summary(pool[0]), note, onlyTitle: onlyTitle || null, torrents: [] });
+        await Promise.all(pool.slice(0, RACE_SIZE).map(x => this._addCandidate(r, x)));
+    }
+
+    /** One release of the race: added with `vmreq-<id>` and its own `vmreq-<id>-<n>`, then found again by that tag. */
+    async _addCandidate(r, release) {
+        r.torrents = r.torrents || [];
+        const n = r.torrents.length + 1;
+        const entry = { n, tag: `vmreq-${r.id}-${n}`, ...RequestService._summary(release), hash: null, addedAt: nowIso(), dropped: null };
+        r.torrents.push(entry);
+        try {
+            await this.qbit.add(linkOf(release), { tags: ['vault-music', `vmreq-${r.id}`, entry.tag], stopped: Boolean(r.onlyTitle) });
+        } catch (err) {
+            entry.dropped = `add failed: ${err.message}`;
+            this._set(r, {});
+            return;
+        }
+        this._set(r, {});
+        const torrent = await this._findTorrent(entry.tag);
+        if (!torrent) return;
+        entry.hash = torrent.hash;
+        this._set(r, r.hash ? {} : { hash: torrent.hash });
+        if (r.onlyTitle) {
+            const kept = await this._keepOnly(torrent.hash, r.onlyTitle);
+            entry.kept = kept;
+            this._set(r, {});
             await this.qbit.start(torrent.hash);
         }
     }
@@ -290,20 +337,133 @@ class RequestService {
         if (this.pollTimer.unref) this.pollTimer.unref();
     }
 
-    /** Marks downloading requests whose torrent is complete, and hands each torrent to the finish hook once. */
+    /**
+     * Marks downloading requests whose torrent is complete (the race's winner), hands it to the finish hook once,
+     * and replaces releases that never got their metadata.
+     */
     async poll() {
         const downloading = this.requests.filter(r => r.status === 'downloading');
         if (!downloading.length) return;
         const torrents = await this.qbit.torrents({ tag: 'vault-music' });
         for (const r of downloading) {
-            const t = torrents.find(x => (r.hash && x.hash === r.hash) || (x.tags || '').split(', ').includes(`vmreq-${r.id}`));
-            if (!t) continue;
-            if (!r.hash) this._set(r, { hash: t.hash });
-            if (!isComplete(t)) continue;
-            this._set(r, { status: 'completed' });
-            if (this.onTorrentFinished) {
-                await this.onTorrentFinished(t.hash).catch(err => this._set(r, { note: `finish: ${err.message}` }));
+            const mine = torrents.filter(x => (r.hash && x.hash === r.hash) || tagsOf(x).includes(`vmreq-${r.id}`));
+            for (const e of r.torrents || []) {
+                if (e.hash) continue;
+                const t = mine.find(x => tagsOf(x).includes(e.tag));
+                if (t) e.hash = t.hash;
             }
+            if (!r.hash && mine.length) this._set(r, { hash: mine[0].hash });
+            const done = mine.find(x => isComplete(x) && !this._isDropped(r, x.hash));
+            if (done) {
+                if (r.status === 'downloading') await this._settle(r, done.hash, mine);
+                if (this.onTorrentFinished) {
+                    await this.onTorrentFinished(done.hash).catch(err => this._set(r, { note: `finish: ${err.message}` }));
+                }
+                continue;
+            }
+            await this._replaceStalled(r, mine).catch(err => this._set(r, { note: `replace: ${err.message}` }));
+        }
+    }
+
+    _isDropped(r, hash) {
+        return (r.torrents || []).some(e => e.hash === hash && e.dropped);
+    }
+
+    /** The request a torrent was added for (by its `vmreq-<id>` tag or its hash), or null. */
+    _requestOf(torrent) {
+        const ids = tagsOf(torrent).map(t => /^vmreq-([0-9a-f]{8})$/i.exec(t)).filter(Boolean).map(m => m[1]);
+        return this.requests.find(r => ids.includes(r.id))
+            || this.requests.find(r => (r.torrents || []).some(e => e.hash === torrent.hash))
+            || null;
+    }
+
+    /**
+     * The finish hook asks before importing a torrent: false when another torrent of the same request won the
+     * race (it is then deleted). The first to ask wins; a torrent no request added is always imported.
+     */
+    async claimFinished(torrent) {
+        const r = torrent && this._requestOf(torrent);
+        if (!r) return true;
+        if (r.winner) {
+            if (r.winner === torrent.hash) return true;
+            await this.qbit.remove([torrent.hash], { deleteFiles: true }).catch(() => {});
+            return false;
+        }
+        if (this._isDropped(r, torrent.hash)) return false;
+        await this._settle(r, torrent.hash);
+        return true;
+    }
+
+    /**
+     * Which of a finished torrent's audio files the request asked for (operator, Tue 01 Dec 2026): the files named
+     * after a track request's title, or those under a folder named after an album request's album when the torrent
+     * holds several folders (a discography). Returns { keep, extras } (extras are embedded, then deleted with the
+     * torrent), or null to import everything: no request, an artist request, or nothing / everything matching.
+     */
+    splitFiles(torrent, files) {
+        const r = torrent && this._requestOf(torrent);
+        if (!r || !Array.isArray(files) || !files.length || !['album', 'track'].includes(r.kind)) return null;
+        const has = (text, words) => words.every(w => ` ${this._key(text)} `.includes(` ${w} `));
+        let keep;
+        if (r.kind === 'track') {
+            const words = this._key(r.title).split(' ').filter(Boolean);
+            keep = files.filter(f => has(path.basename(f, path.extname(f)), words));
+        } else {
+            if (new Set(files.map(f => path.dirname(f).toLowerCase())).size <= 1) return null;   // one folder: the album
+            const root = torrent.content_path || '';
+            const words = this._key(r.album).split(' ').filter(Boolean);
+            keep = files.filter(f => has(path.relative(root, path.dirname(f)), words));
+        }
+        if (!keep.length || keep.length === files.length) return null;
+        const kept = new Set(keep);
+        return { keep, extras: files.filter(f => !kept.has(f)) };
+    }
+
+    /** `hash` won: the request is completed, the other torrents of the race are deleted with their files. */
+    async _settle(r, hash, known = null) {
+        const entry = (r.torrents || []).find(e => e.hash === hash);
+        this._set(r, { status: 'completed', winner: hash, hash, ...(entry ? { release: RequestService._summary(entry) } : {}) });
+        this.spares.delete(r.id);
+        let others = known;
+        if (!others) others = await this.qbit.torrents({ tag: `vmreq-${r.id}` }).catch(() => []);
+        const losers = others.filter(x => x.hash !== hash).map(x => x.hash);
+        for (const e of r.torrents || []) {
+            if (e.hash && e.hash !== hash && !e.dropped) e.dropped = 'another release finished first';
+        }
+        this._set(r, {});
+        if (losers.length) await this.qbit.remove(losers, { deleteFiles: true }).catch(() => {});
+    }
+
+    /**
+     * A release still without its metadata METADATA_STALL_MS after being added (or gone from qBittorrent) is deleted
+     * and replaced by the next spare. With no spare left, the race keeps waiting until GIVE_UP_MS, then fails.
+     */
+    async _replaceStalled(r, mine, now = Date.now()) {
+        if (!(r.torrents && r.torrents.length)) return;      // a request from before the race: left as it was
+        const live = r.torrents.filter(e => !e.dropped);
+        const torrentOf = (e) => mine.find(x => x.hash === e.hash || tagsOf(x).includes(e.tag));
+        const noMetadata = (e) => {
+            const t = torrentOf(e);
+            return !t || /metaDL/i.test(t.state || '') || (/^(stopped|paused)DL$/.test(t.state || '') && !t.total_size);
+        };
+        const age = (e) => now - Date.parse(e.addedAt);
+        const spares = this.spares.get(r.id) || [];
+        let changed = false;
+        for (const e of live) {
+            if (!spares.length || age(e) < METADATA_STALL_MS || !noMetadata(e)) continue;
+            const t = torrentOf(e);
+            if (t) await this.qbit.remove([t.hash], { deleteFiles: true }).catch(() => {});
+            e.dropped = 'no metadata: replaced';
+            changed = true;
+            await this._addCandidate(r, spares.shift());
+        }
+        if (changed) this._set(r, { note: `${(r.torrents || []).filter(e => e.dropped).length} release(s) replaced (no metadata)` });
+        const stillLive = (r.torrents || []).filter(e => !e.dropped);
+        if (!spares.length && (!stillLive.length || stillLive.every(e => noMetadata(e) && age(e) > GIVE_UP_MS))) {
+            const hashes = stillLive.map(torrentOf).filter(Boolean).map(t => t.hash);
+            if (hashes.length) await this.qbit.remove(hashes, { deleteFiles: true }).catch(() => {});
+            stillLive.forEach(e => { e.dropped = 'no metadata: given up'; });
+            this._set(r, { status: 'failed', note: 'No release received its metadata' });
         }
     }
 

@@ -11,6 +11,28 @@ function createMetadataRouter(metadataService, libraryService) {
     });
 
     /**
+     * The MusicBrainz recording a library track matches in the local reference (vault-raggae), read only: nothing
+     * is written next to the file. The desktop app's Song Info shows it. `title`, `artist`, `album`, `track` in the
+     * query replace the library's tags (the app has vault-raggae's, often better than "Unknown Artist").
+     */
+    router.get('/lookup/:trackId', async (req, res) => {
+        const track = libraryService.getTrack(req.params.trackId);
+        if (!track) return res.status(404).json({ error: 'Track not found' });
+        const db = metadataService.localDb;
+        if (!db || !db.isAvailable) return res.status(503).json({ error: 'The MusicBrainz reference is offline' });
+        const q = (k) => (typeof req.query[k] === 'string' && req.query[k].trim() ? req.query[k].trim().slice(0, 300) : null);
+        try {
+            const match = await db.searchRecording({
+                title: q('title') || track.title, artist: q('artist') || track.artist, album: q('album') || track.album,
+                track: parseInt(q('track') || track.trackNumber, 10) || undefined,
+            });
+            res.json({ trackId: track.id, match: match || null });
+        } catch (err) {
+            res.status(502).json({ error: err.message });
+        }
+    });
+
+    /**
      * Match a single track path or track ID.
      */
     router.post('/match-track', async (req, res) => {

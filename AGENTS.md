@@ -36,7 +36,19 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 
 - `POST /api/v1/requests` (`kind` album / track / artist) is grabbed without review, one at a time
   (`src/services/request-service.js`); loopback and tailnet callers only (`src/middleware/tailnet-only.js`).
-  Torrents are tagged `vmreq-<id>`; queue in `data/requests.json`.
+  Torrents are tagged `vmreq-<id>` (and `vmreq-<id>-<n>` each); queue in `data/requests.json`. The two best releases
+  race: the first to finish is imported, the other deleted with its files. One without metadata after 15 min is
+  replaced by the next ranked release while spares are left; spares live in memory only (a restart loses them), and
+  with none left the request waits and fails 6 h after its releases were added. No size cap (qBittorrent checks free
+  space).
+- What is imported: a track request's files named after the title (the others were set to "do not download", so
+  they never reach the disk), an album request's folder when the torrent holds several (a discography), else the
+  whole torrent (no file / folder matches, one folder, artist requests, torrents no request added). The completed
+  songs not imported are posted as `extras` to vault-raggae's `/v1/songs/ingest` (CLaMP 3, `songs_extra`) by the live
+  server only (song vectors are off when `server.js` is not the main module); a failed post is not retried and no
+  backfill covers extras (the daily song backfill reads library files). They leave with the torrent at cleanup.
+- Track lengths come from the files (ffprobe), cached in `data/durations.json`; a finished probe pass bumps
+  `/health`'s `library.lastScan`, which the desktop app polls (45 s) to reload.
 - The 8082 qBittorrent saves to `G:\Music\.downloads` (temp `.incomplete`); dot folders are not part of the
   library. When a torrent finishes it runs `service/on-torrent-finished.ps1` (set by `service/enable-finish-hook.ps1`).
   Only category `music` is touched: the instance is shared with vault-streaming. The torrent keeps seeding; its audio

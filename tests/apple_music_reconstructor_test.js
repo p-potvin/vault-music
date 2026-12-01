@@ -70,17 +70,21 @@ async function runTests() {
     assert.ok(qFlac.score < q128.score, 'Lossless must have lower priority than lossy');
     console.log(`✓ [PASS] Quality scoring verified: 128k (${q128.score}) > 320k (${q320.score}) > FLAC (${qFlac.score}, needsConfirmation=true)\n`);
 
-    // Test 5: Guardrail Block on Simulated Overflow
-    console.log('[Test 5] Testing Download Rejection on 35 GB Cap Overflow...');
+    // Test 5: no storage cap any more (Tue 01 Dec 2026: qBittorrent checks the free disk space itself)
+    console.log('[Test 5] Testing that an oversized release is sent on (no storage cap)...');
     const fakeGiganticRelease = {
         title: 'Huge Discography',
         sizeBytes: 40 * 1024 * 1024 * 1024, // 40 GB
         magnetUrl: 'magnet:?xt=urn:btih:fake'
     };
-    const blockRes = await reconstructor.queueDownload(fakeGiganticRelease, true);
-    assert.strictEqual(blockRes.success, false, 'Should block release');
-    assert.strictEqual(blockRes.guardrailBlocked, true, 'Must flag guardrailBlocked');
-    console.log(`✓ [PASS] 35 GB hard guardrail correctly rejected oversized download (${blockRes.error}).\n`);
+    const sent = [];
+    const realAdd = reconstructor._addToQbittorrent;
+    reconstructor._addToQbittorrent = async (url) => { sent.push(url); return { success: true }; };   // no real qBittorrent
+    const bigRes = await reconstructor.queueDownload(fakeGiganticRelease, true);
+    reconstructor._addToQbittorrent = realAdd;
+    assert.ok(!bigRes.guardrailBlocked, 'No storage guardrail');
+    assert.deepStrictEqual(sent, ['magnet:?xt=urn:btih:fake'], 'The 40 GB release is handed to qBittorrent');
+    console.log('✓ [PASS] A 40 GB release is sent on: no storage cap.\n');
 
     // Test 6: Lossless Confirmation Gate Check
     console.log('[Test 6] Testing Lossless Confirmation Requirement...');
