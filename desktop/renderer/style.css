@@ -373,3 +373,5 @@ body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to 
 .si-lyrics { height: calc(100% - 44px); min-height: 220px; }
 .si-body:has(.si-lyrics) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 .si-body:has(.si-lyrics) .si-lyrics { flex: 1; height: auto; }
+
+.brand-logo { border-radius: 50%; flex: none; }
