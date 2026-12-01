@@ -88,11 +88,76 @@
             if (focus.select) focus.select();
         });
     }
+    /** A read-only dialog of trusted HTML (built with escapeHtml), closed by its button, Escape or the backdrop. */
+    window.showHtmlDialog = (html, className = '') => {
+        const back = document.createElement('div');
+        back.className = 'dialog-backdrop';
+        back.innerHTML = `<div class="dialog ${className}" role="dialog" aria-modal="true" tabindex="-1">${html}
+            <div class="row"><button class="btn btn-primary" data-a="close">Close</button></div></div>`;
+        const close = () => back.remove();
+        back.addEventListener('click', (e) => { if (e.target === back || (e.target.dataset && e.target.dataset.a === 'close')) close(); });
+        back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+        el('dialog-root').appendChild(back);
+        back.querySelector('.dialog').focus();
+        return back;
+    };
+
     window.showPromptDialog = (title, value = '') => dialog({ title, input: value });
     window.showConfirmDialog = (body, title = 'Are you sure?', okLabel = 'OK', danger = false) =>
         dialog({ title, body, okLabel, danger }).then(v => v === true);
 
-    /** A small menu at the pointer: items are { label, onClick, danger?, accent?, check? } or 'sep'. */
+    /** Keeps a menu inside the window: at (x, y), moved left / up as far as it needs. */
+    function placeMenu(menu, x, y, altX = null) {
+        const w = menu.offsetWidth, h = menu.offsetHeight;
+        let left = x;
+        if (left + w > window.innerWidth - 8) left = altX !== null ? altX - w : window.innerWidth - 8 - w;
+        menu.style.left = `${Math.max(8, left)}px`;
+        menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - 8 - h))}px`;
+    }
+
+    /** The rows of a menu; an item with `submenu` (items, or a function giving them) opens it on hover. */
+    function fillMenu(menu, items, root) {
+        for (const it of items) {
+            if (it === 'sep') { const s = document.createElement('div'); s.className = 'mt-menu__sep'; menu.appendChild(s); continue; }
+            if (it.none) { const s = document.createElement('div'); s.className = 'mt-menu__none'; s.textContent = it.none; menu.appendChild(s); continue; }
+            if (it.heading) { const s = document.createElement('div'); s.className = 'mt-menu__heading'; s.textContent = it.heading; menu.appendChild(s); continue; }
+            const r = document.createElement('div');
+            r.className = 'mt-menu__item' + (it.danger ? ' is-danger' : '') + (it.accent ? ' is-accent' : '') + (it.submenu ? ' has-sub' : '');
+            r.innerHTML = (it.check !== undefined ? `<span class="mt-menu__check">${it.check ? '✓' : ''}</span>` : '')
+                + `<span class="mt-menu__label">${escapeHtml(it.label)}</span>` + (it.submenu ? '<span class="mt-menu__arrow">▸</span>' : '');
+            if (it.submenu) {
+                r.addEventListener('mouseenter', () => openSub(menu, r, it.submenu, root));
+                r.addEventListener('click', (e) => { e.stopPropagation(); openSub(menu, r, it.submenu, root); });
+            } else {
+                // hovering a plain row closes a submenu its menu has open
+                r.addEventListener('mouseenter', () => { const s = menu.querySelector(':scope > .mt-menu--sub'); if (s) s.remove(); });
+                r.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (!it.keepOpen) root.remove();
+                    it.onClick(r);
+                });
+            }
+            menu.appendChild(r);
+        }
+    }
+
+    function openSub(menu, row, submenu, root) {
+        const old = menu.querySelector(':scope > .mt-menu--sub');
+        if (old && old._row === row) return;
+        if (old) old.remove();
+        const sub = document.createElement('div');
+        sub.className = 'mt-menu mt-menu--sub';
+        sub._row = row;
+        fillMenu(sub, typeof submenu === 'function' ? submenu() : submenu, root);
+        menu.appendChild(sub);          // inside the menu: a click in it is not "outside"
+        const rect = row.getBoundingClientRect();
+        placeMenu(sub, rect.right + 2, rect.top - 4, rect.left - 2);
+    }
+
+    /**
+     * A small menu at the pointer: items are { label, onClick, danger?, accent?, check?, submenu? }, 'sep',
+     * { heading } or { none }.
+     */
     window.showMenu = (ev, items, id = 'ctx-menu') => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -101,22 +166,9 @@
         const menu = document.createElement('div');
         menu.id = id;
         menu.className = 'mt-menu';
-        menu.style.left = `${Math.min(ev.clientX, window.innerWidth - 230)}px`;
-        menu.style.top = `${Math.max(8, Math.min(ev.clientY, window.innerHeight - 40 - items.length * 30))}px`;
-        for (const it of items) {
-            if (it === 'sep') { const s = document.createElement('div'); s.className = 'mt-menu__sep'; menu.appendChild(s); continue; }
-            if (it.none) { const s = document.createElement('div'); s.className = 'mt-menu__none'; s.textContent = it.none; menu.appendChild(s); continue; }
-            const r = document.createElement('div');
-            r.className = 'mt-menu__item' + (it.danger ? ' is-danger' : '') + (it.accent ? ' is-accent' : '');
-            r.innerHTML = (it.check !== undefined ? `<span class="mt-menu__check">${it.check ? '✓' : ''}</span>` : '') + `<span>${escapeHtml(it.label)}</span>`;
-            r.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (!it.keepOpen) menu.remove();
-                it.onClick(r);
-            });
-            menu.appendChild(r);
-        }
+        fillMenu(menu, items, menu);
         document.body.appendChild(menu);
+        placeMenu(menu, ev.clientX, ev.clientY);
         setTimeout(() => {
             const close = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', close); } };
             document.addEventListener('mousedown', close);

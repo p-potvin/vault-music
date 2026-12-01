@@ -54,7 +54,7 @@ async function main() {
     assert.strictEqual(seeders.bestRelease.magnetUrl, 'magnet:?a', 'seeders first picks the well-seeded FLAC');
     const small = r._selectBestRelease(releases, { artist: 'NOFX', targetTitle: 'Punk in Drublic', trackCount: 17, seedersFirst: false });
     assert.strictEqual(small.bestRelease.magnetUrl, 'magnet:?b', 'the 30 MB/track ceiling still applies when compression is off');
-    console.log('✓ matcher: whole words, artist majority, karaoke/tribute out; seeders first under the per-track ceiling');
+    console.log('✓ matcher: whole words, artist majority, karaoke/tribute out; seeders first, no size ceiling');
 
     // ── request queue (fake qBittorrent and reconstructor) ──
     assert.ok(RequestService.validate({ kind: 'album', artist: 'X' }).error, 'album needs album');
@@ -108,7 +108,7 @@ async function main() {
     assert.strictEqual(track.status, 'downloading');
     assert.strictEqual(added[1].stopped, true, 'a track request starts stopped for file selection');
     assert.deepStrictEqual(prio[0].ids, [0, 2], 'only "Self Care" is kept');
-    assert.ok(/1 of 3/.test(track.note), track.note);
+    assert.ok(/1 of 3/.test(track.torrents[0].kept), track.torrents[0].kept);
 
     const artist = svc.add({ kind: 'artist', artist: 'Mac Miller' }).request;
     await svc._pump();
@@ -124,6 +124,51 @@ async function main() {
     assert.deepStrictEqual(finished, [torrents[0].hash]);
     assert.ok(JSON.parse(fs.readFileSync(store, 'utf8')).requests.length >= 4, 'queue persisted');
     console.log('✓ requests: album grabbed, track trimmed to its file, artist split into studio albums, completion handed on');
+
+    // ── the race: the two best releases together, the first to finish kept, a release without metadata replaced ──
+    const rel = (n, seeders) => ({ title: `Bones - Album ${n}`, magnetUrl: `magnet:?r${n}`, seeders, size: 100 });
+    const recon2 = { ...recon, findReleaseForAlbum: async () => ({ bestRelease: rel(1, 90), candidates: [rel(1, 90), rel(2, 40), rel(3, 10)], tierLabel: 'race' }) };
+    const removed = [];
+    qbit.remove = async (hs, o) => { removed.push(...hs); for (const h of hs) { const i = torrents.findIndex(t => t.hash === h); if (i >= 0) torrents.splice(i, 1); } };
+    const svc2 = new RequestService({ reconstructor: recon2, qbit, onTorrentFinished: async h => finished.push(h), storePath: store + '.2', autoStart: false });
+    svc2._findTorrent = svc._findTorrent;
+    const race = svc2.add({ kind: 'album', artist: 'Bones', album: 'Album' }).request;
+    const before = added.length;
+    await svc2._pump();
+    assert.strictEqual(added.length - before, 2, 'two releases added');
+    assert.deepStrictEqual(added.slice(before).map(a => a.url), ['magnet:?r1', 'magnet:?r2']);
+    assert.ok(added[before + 1].tags.includes(`vmreq-${race.id}-2`), 'each release has its own tag');
+    const [t1, t2] = race.torrents.map(e => torrents.find(t => t.hash === e.hash));
+    t1.state = 'metaDL';
+    t2.state = 'downloading';
+    await svc2._replaceStalled(race, torrents.filter(t => t.tags.includes(`vmreq-${race.id}`)), Date.now() + 16 * 60 * 1000);
+    assert.ok(removed.includes(t1.hash), 'the release without metadata is deleted');
+    assert.strictEqual(added[added.length - 1].url, 'magnet:?r3', 'and replaced by the next one');
+    assert.strictEqual(race.torrents.filter(e => !e.dropped).length, 2);
+    const t3 = torrents.find(t => t.hash === race.torrents[2].hash);
+    // the finish hook asks first: t3 wins, t2 is deleted; a late t2 is refused
+    t3.progress = 1; t3.state = 'uploading';
+    assert.strictEqual(await svc2.claimFinished(t3), true);
+    assert.strictEqual(race.status, 'completed');
+    assert.strictEqual(race.winner, t3.hash);
+    assert.ok(removed.includes(t2.hash), 'the slower release is deleted with its files');
+    assert.strictEqual(await svc2.claimFinished({ ...t2, progress: 1 }), false, 'a late loser is not imported');
+    assert.strictEqual(await svc2.claimFinished({ hash: 'f'.repeat(40), tags: 'vault-music' }), true, 'a torrent no request added is imported');
+    console.log('✓ requests: two releases raced, one without metadata replaced, the first to finish kept, the other deleted');
+
+    // ── only the requested songs are imported; the rest are extras (embedded, then deleted with the torrent) ──
+    const D = path.join('G:\\Music', '.downloads');
+    const trackReq = svc2.add({ kind: 'track', artist: 'Mac Miller', title: 'Self Care' }).request;
+    const albumReq = svc2.add({ kind: 'album', artist: 'NOFX', album: 'Punk in Drublic' }).request;
+    const tOf = (req, folder) => ({ hash: 'e'.repeat(40), tags: `vault-music, vmreq-${req.id}`, content_path: path.join(D, folder) });
+    const swim = ['01 Come Back to Earth.flac', '05 Self Care.flac', '06 Wings.flac'].map(n => path.join(D, 'Swimming', n));
+    assert.deepStrictEqual(svc2.splitFiles(tOf(trackReq, 'Swimming'), swim), { keep: [swim[1]], extras: [swim[0], swim[2]] });
+    const disco = [path.join(D, 'NOFX', '1994 - Punk in Drublic', '02 Linoleum.flac'), path.join(D, 'NOFX', '1992 - White Trash', '01 Soul Doubt.flac')];
+    assert.deepStrictEqual(svc2.splitFiles(tOf(albumReq, 'NOFX'), disco), { keep: [disco[0]], extras: [disco[1]] });
+    const oneFolder = [path.join(D, 'Punk', '01.flac'), path.join(D, 'Punk', '02.flac')];
+    assert.strictEqual(svc2.splitFiles(tOf(albumReq, 'Punk'), oneFolder), null, 'one folder: the album, all of it');
+    assert.strictEqual(svc2.splitFiles({ hash: 'd'.repeat(40), tags: 'vault-music' }, disco), null, 'no request: everything');
+    console.log('✓ requests: a track keeps its file, an album its folder of a discography; the other songs are extras');
 }
 
 main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch((err) => {
@@ -182,6 +227,17 @@ main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch
     assert.strictEqual(out2.songsQueued, 1);
     assert.ok(posted[0][0].endsWith('/v1/songs/ingest'));
     assert.deepStrictEqual(posted[0][1], { paths: ['G:\Music\X\Y\1.m4a'] });
+    const posted3 = [];
+    const fetch3 = async (url, opts) => { posted3.push(JSON.parse(opts.body)); return { ok: true, json: async () => ({ accepted: 3 }) }; };
+    torrents[0].tags = '';
+    const imported3 = [];
+    const comp3 = { ...compression, importPaths: async (p, o) => { imported3.push(...p); return compression.importPaths(p, o); }, collect: () => ['G:\Music\.downloads\X - Y\a.flac', 'G:\Music\.downloads\X - Y\b.flac'] };
+    const svc3 = new FinishService({ qbit, compression: comp3, songVectors: fetch3, libraryRoot: 'G:\Music',
+        select: (t, files) => ({ keep: [files[0]], extras: [files[1]] }) });
+    const out3 = await svc3.finish(h);
+    assert.deepStrictEqual(imported3, ['G:\Music\.downloads\X - Y\a.flac'], 'only the kept file is imported');
+    assert.strictEqual(out3.extras, 1);
+    assert.deepStrictEqual(posted3[0].extras, ['G:\Music\.downloads\X - Y\b.flac'], 'the extra goes to CLaMP 3');
     const downFetch = async () => { throw new Error('connection refused'); };
     assert.strictEqual(await svc2.queueSongVectors(['a.m4a'], downFetch), 0, 'gateway down: 0, no throw');
     console.log('✓ finish hook: new files queued for song vectors; a gateway that is down does not fail the import');

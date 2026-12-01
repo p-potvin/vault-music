@@ -23,8 +23,10 @@
         for (const p of LIB.apple) delete p._match;
     }
 
-    async function loadListening() {
-        const paths = LIB.items.filter(i => i.local).map(i => i.path);
+    async function loadListening(items = LIB.items) {
+        const local = items.filter(i => i.local);
+        for (const it of local) if (it.plays === undefined) Object.assign(it, { plays: 0, skips: 0, last_played: null });
+        const paths = local.map(i => i.path);
         for (let i = 0; i < paths.length; i += 400) {
             const got = await window.vm.listening(paths.slice(i, i + 400));
             for (const [p, l] of Object.entries(got || {})) {
@@ -50,19 +52,89 @@
         }
     }
 
-    async function reloadLibrary() {
+    /** Loads the library; `quiet` (the live refresh) keeps the one shown when the server does not answer. */
+    async function reloadLibrary({ quiet = false } = {}) {
         const res = await window.vm.loadLibrary();
         window.SERVER = res.server;
         if (!res.success) {
             setStatus(`vault-music offline (${res.server})`, false);
+            if (quiet) return false;
             showToast(`vault-music did not answer: ${res.error}`, 'error');
             indexLibrary([]);
             return false;
         }
+        // plays already read are carried over: only new songs' sidecars are read again
+        const before = LIB.byPath;
+        const fresh = [];
+        for (const it of res.items) {
+            const old = before.get(norm(it.path));
+            if (old && old.plays !== undefined) Object.assign(it, { plays: old.plays, skips: old.skips, last_played: old.last_played });
+            else fresh.push(it);
+        }
         indexLibrary(res.items);
         setStatus(`${res.items.length} songs · ${res.server.replace(/^https?:\/\//, '')}${res.raggae ? '' : ' · no vault-raggae tags'}`, true);
-        await loadListening();
+        await loadListening(fresh);
         return true;
+    }
+
+    // ── Live refresh (operator, Tue 01 Dec 2026: new downloads and playlist counts did not show up until a restart) ──
+    // Every 45 s while the window is visible, and when it gets the focus: vault-music's /health says when the library
+    // was last scanned (a finished download rescans it), and the shared playlists are compared by id / updatedAt /
+    // size. The library is also reloaded every 15 min while some songs still wait for vault-raggae's tags (their length…).
+    const LIVE_MS = 45 * 1000;
+    const RETAG_MS = 15 * 60 * 1000;
+    let lastScan = null;
+    let lastFull = Date.now();
+    let liveBusy = false;
+    let pendingRender = false;
+    const playlistSig = (list) => JSON.stringify((list || []).map(p => [p.id, p.name, p.updatedAt, (p.trackIds || []).length]));
+
+    async function liveRefresh() {
+        if (liveBusy || !window.SERVER || document.hidden) return;
+        liveBusy = true;
+        try {
+            const health = await api('/health', { timeout: 8000 }).catch(() => null);
+            if (!health) return;
+            const scan = health.library ? health.library.lastScan : null;
+            const untagged = LIB.items.some(i => i.local && !i.duration);
+            let changed = false;
+            if (lastScan === null) lastScan = scan;
+            if (scan !== lastScan || (untagged && Date.now() - lastFull > RETAG_MS)) {
+                lastScan = scan;
+                lastFull = Date.now();
+                changed = await reloadLibrary({ quiet: true });
+            }
+            const shared = await api('/api/v1/profiles/playlists/all', { timeout: 8000 }).catch(() => null);
+            if (Array.isArray(shared) && playlistSig(shared) !== playlistSig(LIB.shared)) {
+                LIB.shared = shared;
+                changed = true;
+            }
+            if (changed || pendingRender) rerender();
+        } finally {
+            liveBusy = false;
+        }
+    }
+
+    /** Shows the refreshed library where the user is: the open list (filter, scroll) or the sidebar's counts. */
+    function rerender() {
+        // not under an open menu or dialog, nor while typing in a view's own box: tried again on the next tick
+        const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.id !== 'audio-track-search';
+        if (document.querySelector('.mt-menu') || el('dialog-root').childElementCount || typing) { pendingRender = true; return; }
+        pendingRender = false;
+        const main = el('audio-main');
+        const top = main.scrollTop;
+        const focused = document.activeElement && document.activeElement.id === 'audio-track-search';
+        if (openKey) {
+            App.open(openKey, { keepFilter: true, replace: true });
+            Tracks.renderUntil(top + main.clientHeight);
+            main.scrollTop = top;
+            if (focused && el('audio-track-search')) el('audio-track-search').focus();
+        } else if (['listen', 'playlists'].includes(currentView)) {
+            App.go(currentView, {}, { replace: true });
+            main.scrollTop = top;
+        } else {
+            Tracks.renderSidebar();
+        }
     }
 
     const App = {
@@ -196,5 +268,8 @@
             window.restoreAudio(LIB.items);
         }
         App.go('listen', {}, { replace: true });
+        setInterval(liveRefresh, LIVE_MS);
+        window.addEventListener('focus', liveRefresh);
+        document.addEventListener('visibilitychange', liveRefresh);
     });
 })();

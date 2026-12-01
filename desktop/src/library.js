@@ -2,7 +2,8 @@
  * The desktop app's library: vault-music's tracks (ids, stream URLs, albums), with what vault-raggae knows about each
  * file laid over them, as vault-explorer's Music tab does (src/ipc/music.ipc.js there):
  *
- *   vault-music   GET  /api/v1/tracks?limit=…           id, streamUrl, albumId, filePath, fileSize, lastModified
+ *   vault-music   GET  /api/v1/tracks?limit=…           id, streamUrl, albumId, filePath, fileSize, lastModified,
+ *                                                       duration (the file's, by ffprobe)
  *   vault-raggae  GET  /v1/music/tracks?under=<root>    title without its track number, artist, album, album
  *                                                       artist, track, disc, year, genre, duration, bitrate,
  *                                                       codec, sample rate, picture (music-art\<vw_id>.jpg)
@@ -76,10 +77,11 @@ async function loadLibrary(serverUrl) {
             disc: m.disc || null,
             year: m.year || (parseInt(t.year, 10) || null),
             genre: m.genre || t.genre || null,
-            duration: m.duration || null,
+            duration: t.duration || m.duration || null,     // the file's own length (vault-music's ffprobe) first
             bitrate: m.bitrate || null,
             codec: m.codec || null,
             sample_rate: m.sample_rate || null,
+            channels: m.channels || null,
             size: t.fileSize,
             mtime: t.lastModified ? Date.parse(t.lastModified) : null,
             vw_id: m.vw_id || null,

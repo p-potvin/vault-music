@@ -495,29 +495,26 @@ class LocalDownloadReconstructor {
     }
 
     /**
-     * Selection when finished downloads are compressed (config.COMPRESS_ENABLED): size no longer matters much, so
-     * the exact matches are ranked by seeders (then quality score, then smaller size) under a ceiling of
-     * MAX_MB_PER_TRACK per track (120 MB: a 24-bit FLAC track, not a whole discography for one album).
+     * Selection when finished downloads are compressed (config.COMPRESS_ENABLED): the exact matches ranked by seeders
+     * (then quality score, then smaller size). No size ceiling (operator, Tue 01 Dec 2026: the old 120 MB a track
+     * could leave out a hi-res album wanted for one of its songs): a torrent bigger than the request only brings in
+     * the requested songs, the others are embedded (CLaMP 3) and deleted with the torrent (finish-service.js).
      */
-    _selectBySeeders(releases, { artist, targetTitle, count }) {
-        const maxBytes = count * config.MAX_MB_PER_TRACK * 1024 * 1024;
+    _selectBySeeders(releases, { artist, targetTitle }) {
         const viable = (releases || []).filter(r => (r.magnetUrl || r.downloadUrl) && (r.seeders || 0) >= 1);
         const exact = viable.filter(r => this._isExactReleaseMatch(r.title, artist, targetTitle));
         if (exact.length === 0) {
             return { bestRelease: null, route: null, tier: null, tierLabel: 'No exact title match', exactMatchesCount: 0, candidates: viable.slice(0, 5) };
         }
         const sorter = (a, b) => (b.seeders || 0) - (a.seeders || 0) || (b.score || 0) - (a.score || 0) || (a.size || 0) - (b.size || 0);
-        const eligible = exact.filter(r => (r.size || 0) <= maxBytes).sort(sorter);
-        if (eligible.length === 0) {
-            return { bestRelease: null, route: 3, tier: null, tierLabel: `Exceeded size ceiling (> ${Math.round(maxBytes / 1048576)}MB)`, exactMatchesCount: exact.length, candidates: exact.slice(0, 5) };
-        }
+        const ranked = exact.sort(sorter);
         return {
-            bestRelease: eligible[0],
+            bestRelease: ranked[0],
             route: 3,
             tier: null,
-            tierLabel: `Seeders first (<= ${Math.round(maxBytes / 1048576)}MB, compressed after download)`,
+            tierLabel: 'Seeders first (compressed after download)',
             exactMatchesCount: exact.length,
-            candidates: eligible.slice(0, 5),
+            candidates: ranked.slice(0, 5),
         };
     }
 
@@ -880,16 +877,7 @@ class LocalDownloadReconstructor {
             return { success: false, error: 'No download URL or magnet link provided' };
         }
 
-        // Storage Guardrail Check
-        const storage = this.getLibraryStorageUsage();
-        const incomingBytes = release.sizeBytes || release.size || (15 * 1024 * 1024);
-        if (storage.usedBytes + incomingBytes > (storage.maxGb * 1024 * 1024 * 1024)) {
-            return {
-                success: false,
-                guardrailBlocked: true,
-                error: `35 GB Storage Guardrail Exceeded: Current ${storage.usedGb} GB + Incoming would exceed ${storage.maxGb} GB limit.`
-            };
-        }
+        // No storage cap here (operator, Tue 01 Dec 2026): qBittorrent checks the free disk space before downloading.
 
         // Lossless Confirmation Check
         if (release.isLossless && !allowLossless) {

@@ -2,10 +2,27 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const config = require('../config');
+const { execFile } = require('child_process');
 const { extractAudioFileMetadata } = require('../musicbrainz/tag-reader');
 
+/**
+ * Each file's length, read from the file itself (ffprobe), so a song shows its time before vault-raggae has read its
+ * tags (operator, Tue 01 Dec 2026: new downloads showed --:--). Kept in data/durations.json by path, size and mtime;
+ * only new or changed files are probed, in the background after a scan, which then counts as a new scan (clients
+ * reload when /health's lastScan changes).
+ */
+function probeDuration(file, ffprobe = config.FFPROBE_PATH) {
+    return new Promise((resolve) => {
+        execFile(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file],
+            { timeout: 30000, windowsHide: true }, (err, stdout) => {
+                const d = parseFloat(String(stdout || '').trim());
+                resolve(!err && d > 0 ? Math.round(d * 1000) / 1000 : null);
+            });
+    });
+}
+
 class LibraryService {
-    constructor(musicDir = config.MUSIC_DIR, additionalDirs = config.MUSIC_DIRS) {
+    constructor(musicDir = config.MUSIC_DIR, additionalDirs = config.MUSIC_DIRS, { probeDurations = false, durationsPath = config.DURATIONS_PATH, probe = probeDuration } = {}) {
         this.musicDirs = Array.isArray(additionalDirs) && additionalDirs.length > 0 
             ? additionalDirs.map(d => path.resolve(d)) 
             : [path.resolve(musicDir)];
@@ -16,6 +33,67 @@ class LibraryService {
         this.albums = new Map(); // albumId -> { id, title, artist, trackCount, year, coverPath, tracks: [] }
         this.isScanning = false;
         this.lastScanTime = 0;
+        this.probeDurations = probeDurations;
+        this.durationsPath = durationsPath;
+        this.probe = probe;
+        this.durations = this._loadDurations();   // lower-cased path -> { size, mtime, duration }
+        this.probing = null;
+    }
+
+    _loadDurations() {
+        try {
+            return new Map(Object.entries(JSON.parse(fs.readFileSync(this.durationsPath, 'utf8'))));
+        } catch (_) {
+            return new Map();
+        }
+    }
+
+    _saveDurations() {
+        try {
+            fs.mkdirSync(path.dirname(this.durationsPath), { recursive: true });
+            const tmp = `${this.durationsPath}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.durations)));
+            fs.renameSync(tmp, this.durationsPath);
+        } catch (_) {}
+    }
+
+    _durationKey(t) {
+        return [t.filePath.toLowerCase(), t.fileSize, new Date(t.lastModified).getTime()];
+    }
+
+    /** The cached length of each track; the ones not known are probed in the background (one pass at a time). */
+    _applyDurations() {
+        const missing = [];
+        for (const t of this.tracks) {
+            const [key, size, mtime] = this._durationKey(t);
+            const hit = this.durations.get(key);
+            if (hit && hit.size === size && hit.mtime === mtime) t.duration = hit.duration;
+            else missing.push(t);
+        }
+        if (!this.probeDurations || !missing.length || this.probing) return this.probing;
+        this.probing = (async () => {
+            let cursor = 0;
+            let found = 0;
+            const worker = async () => {
+                while (cursor < missing.length) {
+                    const t = missing[cursor++];
+                    const duration = await this.probe(t.filePath);
+                    if (!duration) continue;
+                    const [key, size, mtime] = this._durationKey(t);
+                    this.durations.set(key, { size, mtime, duration });
+                    t.duration = duration;
+                    found++;
+                    if (found % 200 === 0) this._saveDurations();
+                }
+            };
+            await Promise.all(Array.from({ length: 4 }, worker));
+            if (found) {
+                this._saveDurations();
+                this.lastScanTime = Date.now();      // clients reload: the new lengths show
+            }
+            return found;
+        })().finally(() => { this.probing = null; });
+        return this.probing;
     }
 
     generateId(input) {
@@ -174,6 +252,7 @@ class LibraryService {
         this.albums = newAlbums;
         this.lastScanTime = Date.now();
         this.isScanning = false;
+        this._applyDurations();
 
         return {
             totalTracks: this.tracks.length,

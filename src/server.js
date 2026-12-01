@@ -37,7 +37,7 @@ const { createRequestsRouter } = require('./routes/requests');
 const { createHistoryRouter } = require('./routes/history');
 
 // Services Initialization
-const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS);
+const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS, { probeDurations: require.main === module });
 const profileService = new ProfileService();
 const metadataService = new MetadataService({
     raggaeUrl: config.RAGGAE_URL,
@@ -78,6 +78,8 @@ const requestService = new RequestService({
     onTorrentFinished: (hash) => finishService.finish(hash),
     autoStart: require.main === module,
 });
+finishService.claim = (torrent) => requestService.claimFinished(torrent);
+finishService.select = (torrent, files) => requestService.splitFiles(torrent, files);
 
 // Setup Swagger UI & OpenAPI Specification at /docs & /openapi.json
 setupSwagger(app);

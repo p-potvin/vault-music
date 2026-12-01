@@ -111,6 +111,23 @@ select.input option { background: var(--vault-console-surface); }
 .mt-menu__check { width: 14px; color: var(--vault-accent); }
 .mt-menu__sep { height: 1px; background: var(--vault-border); margin: 4px 0; }
 .mt-menu__none { padding: 7px 12px; color: var(--vault-slate); font-size: 11px; }
+.mt-menu__heading { padding: 6px 10px 3px; color: var(--vault-slate); font-size: 10px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em; }
+.mt-menu__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-menu__arrow { color: var(--vault-slate); }
+.mt-menu__item.has-sub:hover .mt-menu__arrow { color: var(--vault-text); }
+.mt-menu--sub { max-width: 320px; max-height: 70vh; }
+
+/* ── Song Info ── */
+.dialog.dialog--info { width: 680px; max-height: 86vh; overflow-y: auto; outline: none; }
+.info-head { display: flex; gap: 14px; align-items: center; }
+.info-head img, .info-head .info-noart { width: 84px; height: 84px; border-radius: 6px; object-fit: cover; background: var(--vault-console-raised); flex-shrink: 0; }
+.info-head h3 { margin: 0 0 4px; }
+.info-head p { margin: 0; }
+.info-section { margin: 4px 0 0; font-size: 10px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--vault-accent); }
+.info-grid { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; font-size: 12px; }
+.info-grid dt { color: var(--vault-slate); }
+.info-grid dd { margin: 0; word-break: break-word; user-select: text; }
+.info-grid dd.mono { font-family: var(--font-mono); font-size: 11px; }
 .mt-cover { width: 100%; height: 100%; position: relative; overflow: hidden; border-radius: inherit; background: var(--vault-console-raised); }
 .mt-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mt-cover--collage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
