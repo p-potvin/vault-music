@@ -224,3 +224,16 @@ body.nav-collapsed .mt-side { justify-content: center; padding: 4px; }
 body.nav-collapsed .mt-side__thumb { width: 40px; height: 40px; border-radius: 4px; }
 body.nav-collapsed #server-status { font-size: 0; padding: 8px 0; text-align: center; }
 body.nav-collapsed #server-status::before { content: '●'; font-size: 11px; }
+
+/* ── Tue 01 Dec 2026: the three sidebar sections fold (Library, Tools, Playlists; remembered) ── */
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-section { display: flex; align-items: center; justify-content: space-between; width: 100%; background: transparent; border: none;
+  color: var(--vault-slate); font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.05em; padding: 8px 10px 4px; cursor: pointer; }
+.nav-section:hover { color: var(--vault-text); }
+.nav-section .caret { transition: transform 0.15s; }
+.nav-section.is-folded .caret { transform: rotate(-90deg); }
+.nav-group.is-folded { display: none; }
+#audio-sidebar > .nav-section { padding-left: 0; padding-right: 0; }
+body.nav-collapsed .nav-section { display: none; }
+body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to icons: every icon stays reachable */

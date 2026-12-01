@@ -171,6 +171,21 @@
         window.SETTINGS = await window.vm.getSettings();
         window.SERVER = SETTINGS.serverUrl;
         document.body.classList.toggle('nav-collapsed', Boolean(SETTINGS.navCollapsed));
+        // Library / Tools / Playlists fold on a click of their heading (operator, Tue 01 Dec 2026; remembered)
+        const applyFolds = () => document.querySelectorAll('.nav-section').forEach(h => {
+            const folded = Boolean((SETTINGS.navFolded || {})[h.dataset.section]);
+            h.classList.toggle('is-folded', folded);
+            const group = document.querySelector(`.nav-group[data-group="${h.dataset.section}"]`);
+            if (group) group.classList.toggle('is-folded', folded);
+        });
+        document.querySelectorAll('.nav-section').forEach(h => h.addEventListener('click', () => {
+            const folds = { ...(SETTINGS.navFolded || {}) };
+            folds[h.dataset.section] = !folds[h.dataset.section];
+            SETTINGS.navFolded = folds;
+            saveSettings();
+            applyFolds();
+        }));
+        applyFolds();
         window.applyPlayerSettings();
         el('view').innerHTML = '<div class="empty">Loading the library…</div>';
         const ok = await reloadLibrary();
