@@ -2,6 +2,25 @@
 (function () {
     window.el = (id) => document.getElementById(id);
 
+    // ── vaultsqware icons (js/icons.js): <x data-icon="name" data-size="16"> is filled in by applyIcons ──
+    window.icon = (name, size = 16, cls = '') => (window.ICON ? window.ICON(name, size, cls) : '');
+    window.applyIcons = (root = document) => {
+        root.querySelectorAll('[data-icon]').forEach((n) => {
+            const name = n.dataset.icon;
+            if (n.dataset.iconShown === name) return;
+            const keep = [...n.childNodes].filter(c => c.nodeType === 1 && !c.classList.contains('vwi'));
+            n.innerHTML = icon(name, parseInt(n.dataset.size, 10) || 16);
+            keep.forEach(c => n.appendChild(c));            // e.g. the repeat-one badge
+            n.dataset.iconShown = name;
+        });
+    };
+    /** Swaps an element's icon (play / pause, volume levels, maximize / restore). */
+    window.setIcon = (node, name) => {
+        if (!node) return;
+        node.dataset.icon = name;
+        applyIcons(node.parentNode || document);
+    };
+
     window.escapeHtml = (s) => String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
@@ -89,14 +108,16 @@
         });
     }
     /** A read-only dialog of trusted HTML (built with escapeHtml), closed by its button, Escape or the backdrop. */
-    window.showHtmlDialog = (html, className = '') => {
+    window.showHtmlDialog = (html, className = '', { closeButton = true, dismissable = true } = {}) => {
         const back = document.createElement('div');
         back.className = 'dialog-backdrop';
         back.innerHTML = `<div class="dialog ${className}" role="dialog" aria-modal="true" tabindex="-1">${html}
-            <div class="row"><button class="btn btn-primary" data-a="close">Close</button></div></div>`;
+            ${closeButton ? '<div class="row"><button class="btn btn-primary" data-a="close">Close</button></div>' : ''}</div>`;
         const close = () => back.remove();
-        back.addEventListener('click', (e) => { if (e.target === back || (e.target.dataset && e.target.dataset.a === 'close')) close(); });
-        back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+        back.addEventListener('click', (e) => {
+            if ((dismissable && e.target === back) || (e.target.dataset && e.target.dataset.a === 'close')) close();
+        });
+        if (dismissable) back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
         el('dialog-root').appendChild(back);
         back.querySelector('.dialog').focus();
         return back;
@@ -123,8 +144,9 @@
             if (it.heading) { const s = document.createElement('div'); s.className = 'mt-menu__heading'; s.textContent = it.heading; menu.appendChild(s); continue; }
             const r = document.createElement('div');
             r.className = 'mt-menu__item' + (it.danger ? ' is-danger' : '') + (it.accent ? ' is-accent' : '') + (it.submenu ? ' has-sub' : '');
-            r.innerHTML = (it.check !== undefined ? `<span class="mt-menu__check">${it.check ? '✓' : ''}</span>` : '')
-                + `<span class="mt-menu__label">${escapeHtml(it.label)}</span>` + (it.submenu ? '<span class="mt-menu__arrow">▸</span>' : '');
+            r.innerHTML = (it.check !== undefined ? `<span class="mt-menu__check">${it.check ? icon('check', 13) : ''}</span>` : '')
+                + (it.icon ? `<span class="mt-menu__icon">${icon(it.icon, 14)}</span>` : '')
+                + `<span class="mt-menu__label">${escapeHtml(it.label)}</span>` + (it.submenu ? `<span class="mt-menu__arrow">${icon('chevron-right', 12)}</span>` : '');
             if (it.submenu) {
                 r.addEventListener('mouseenter', () => openSub(menu, r, it.submenu, root));
                 r.addEventListener('click', (e) => { e.stopPropagation(); openSub(menu, r, it.submenu, root); });

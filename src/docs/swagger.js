@@ -299,6 +299,25 @@ const openApiSpec = {
                 }
             }
         },
+        '/api/v1/tracks/{id}/tags': {
+            get: {
+                tags: ['Library'],
+                summary: "A song's file tags, lyrics, embedded picture and stream details (tailnet only)",
+                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+                responses: { 200: { description: '{ trackId, path, tags, lyrics, picture, format }' }, 404: { description: 'Track not found' } }
+            },
+            put: {
+                tags: ['Library'],
+                summary: "Writes tags / lyrics / picture into the song's file (ffmpeg stream copy, mtime kept), rescans (tailnet only)",
+                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+                requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
+                    tags: { type: 'object', description: 'title, artist, album, album_artist, composer, genre, date, track, disc, comment, grouping, compilation, copyright; "" removes a tag' },
+                    lyrics: { type: 'string', nullable: true },
+                    picture: { type: 'object', properties: { data: { type: 'string', description: 'base64' }, mime: { type: 'string' } } }
+                } } } } },
+                responses: { 200: { description: 'The tags read back, with changed / raggae' }, 400: { description: 'Bad body' }, 404: { description: 'Track not found' } }
+            }
+        },
         '/api/v1/taste': {
             get: {
                 tags: ['Taste'],

@@ -16,7 +16,8 @@ const testSuites = [
     { name: 'Apple Music Reconstructor & Jackett Pipeline', script: 'tests/apple_music_reconstructor_test.js' },
     { name: 'Requests, Tailnet Guard & Compression', script: 'tests/requests_compression_test.js' },
     { name: 'Listening History Relay', script: 'tests/history_relay_test.js' },
-    { name: 'Taste Profile Relay', script: 'tests/taste_relay_test.js' }
+    { name: 'Taste Profile Relay', script: 'tests/taste_relay_test.js' },
+    { name: 'Song Info Tag Edits', script: 'tests/tag_editor_test.js' }
 ];
 
 console.log('===============================================================');

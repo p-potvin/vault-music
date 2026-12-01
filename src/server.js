@@ -36,6 +36,8 @@ const { RequestService } = require('./services/request-service');
 const { createRequestsRouter } = require('./routes/requests');
 const { createHistoryRouter } = require('./routes/history');
 const { createTasteRouter } = require('./routes/taste');
+const { createTagsRouter } = require('./routes/tags');
+const { TagEditor } = require('./services/tag-editor');
 
 // Services Initialization
 const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS, { probeDurations: require.main === module });
@@ -90,6 +92,7 @@ const apiRouter = express.Router();
 apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression }));
 apiRouter.use('/', createHistoryRouter());
 apiRouter.use('/', createTasteRouter());
+apiRouter.use('/', createTagsRouter({ libraryService, tagEditor: new TagEditor() }));
 apiRouter.use('/', createLibraryRouter(libraryService));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));

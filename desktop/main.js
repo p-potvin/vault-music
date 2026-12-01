@@ -233,6 +233,9 @@ function registerIpc() {
         if (playing !== playerPlaying) { playerPlaying = playing; updateThumbar(); }
     });
     ipcMain.handle('settings:get', () => ({ ...readSettings(), serverUrl: serverUrl() }));
+    ipcMain.on('window:minimize', () => mainWindow && mainWindow.minimize());
+    ipcMain.on('window:toggle-maximize', () => { if (mainWindow) mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize(); });
+    ipcMain.on('window:close', () => mainWindow && mainWindow.close());
     ipcMain.handle('settings:save', (_e, settings) => writeSettings(settings));
     ipcMain.handle('library:load', async () => {
         try {
@@ -246,8 +249,10 @@ function registerIpc() {
         let n = 0;
         for (const p of Array.isArray(paths) ? paths : []) {
             if (typeof p !== 'string') continue;
-            const l = listeningOf(p);
-            if (l) out[p] = l;
+            const rec = sidecarRecord.read(p).record || {};
+            const l = (rec.listening && typeof rec.listening === 'object') ? rec.listening : null;
+            const pb = (rec.playback && typeof rec.playback === 'object') ? rec.playback : null;
+            if (l || pb) out[p] = { ...(l || {}), ...(pb ? { playback: pb } : {}) };
             if (++n % 50 === 0) await new Promise(resolve => setImmediate(resolve));
         }
         return out;
@@ -255,7 +260,26 @@ function registerIpc() {
     ipcMain.handle('music:record-play', (_e, p) => bump(p, 'play'));
     ipcMain.handle('music:record-skip', (_e, p) => bump(p, 'skip'));
     ipcMain.handle('music:info', (_e, p) => songInfo(p));
+    // Song Info > Options: start / stop at, skip when shuffling, volume adjust, in the song's sidecar (operator, Tue 01 Dec 2026)
+    ipcMain.handle('music:set-playback', (_e, p, playback) => {
+        if (typeof p !== 'string' || !fs.existsSync(p) || !playback || typeof playback !== 'object') return null;
+        const clean = {};
+        for (const k of ['startAt', 'stopAt']) if (Number(playback[k]) > 0) clean[k] = Math.round(Number(playback[k]) * 1000) / 1000;
+        if (playback.skipShuffle) clean.skipShuffle = true;
+        const v = Number(playback.volumeAdjust);
+        if (v && Math.abs(v) <= 1) clean.volumeAdjust = Math.round(v * 100) / 100;
+        return sidecarRecord.update(p, { playback: Object.keys(clean).length ? clean : undefined }) ? clean : null;   // nothing set: the key goes
+    });
     ipcMain.handle('shell:show', (_e, p) => { if (typeof p === 'string' && fs.existsSync(p)) shell.showItemInFolder(p); });
+    // Song Info > Artwork: a picture chosen on this PC, as base64 for PUT /api/v1/tracks/:id/tags
+    ipcMain.handle('dialog:image-data', async () => {
+        const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png'] }] });
+        if (r.canceled || !r.filePaths[0]) return null;
+        const f = r.filePaths[0];
+        const buf = fs.readFileSync(f);
+        if (buf.length > 12 * 1024 * 1024) return { error: 'The picture is over 12 MB' };
+        return { data: buf.toString('base64'), mime: /.png$/i.test(f) ? 'image/png' : 'image/jpeg', name: path.basename(f) };
+    });
     ipcMain.handle('dialog:image', async () => {
         const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
         return r.canceled ? null : r.filePaths[0];
@@ -272,6 +296,8 @@ function createWindow() {
         title: 'Vault Music',
         icon: path.join(__dirname, '..', 'src', 'public', 'icon-512.png'),
         autoHideMenuBar: true,
+        // no title bar: the player at the top is the drag area and carries the window buttons (operator, Tue 01 Dec 2026)
+        frame: false,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
@@ -289,6 +315,9 @@ function createWindow() {
     win.once('ready-to-show', updateThumbar);
     win.on('show', updateThumbar);
     win.on('closed', () => { mainWindow = null; });
+    const sendMax = () => { if (!win.isDestroyed()) win.webContents.send('window:maximized', win.isMaximized()); };
+    win.on('maximize', sendMax);
+    win.on('unmaximize', sendMax);
 }
 
 app.whenReady().then(() => {

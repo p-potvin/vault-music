@@ -28,6 +28,7 @@ const OWNED_KEYS = new Set([
   'isValid', 'isValidCheckedAt', 'isValidReason', 'isValidSampleTime', 'isValidSamplesChecked',
   'enhancements', 'enhancementDetails', 'enhancedPath',
   'listening',            // the Music tab's plays / skips (src/ipc/music.ipc.js)
+  'playback',             // vault-music's per-song options: startAt, stopAt, skipShuffle, volumeAdjust (Song Info)
 ]);
 
 /** Root keys of the old flat format that the v2 record derives from the file instead. */
