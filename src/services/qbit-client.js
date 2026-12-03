@@ -56,14 +56,20 @@ class QbitClient {
         try { return JSON.parse(text); } catch (_) { return text; }
     }
 
-    /** Adds a magnet or .torrent URL; `stopped` leaves it waiting (for file selection), `tags` finds it again. */
-    async add(urlOrMagnet, { savePath = config.DOWNLOADS_DIR, category = 'music', tags = [], stopped = false } = {}) {
+    /**
+     * Adds a magnet or .torrent URL; `tags` finds it again. `untilMetadata` (for file selection): it runs until its
+     * metadata is in, then qBittorrent stops it (stopCondition), before any file is downloaded. A torrent added
+     * stopped never fetches its metadata (Wed 02 Dec 2026: magnets sat in stoppedDL with no size). `stopped`: added
+     * stopped, as is.
+     */
+    async add(urlOrMagnet, { savePath = config.DOWNLOADS_DIR, category = 'music', tags = [], stopped = false, untilMetadata = false } = {}) {
         const form = new FormData();
         form.append('urls', urlOrMagnet);
         form.append('category', category);
         form.append('savepath', qbitPath(savePath));
         if (tags.length) form.append('tags', tags.join(','));
         if (stopped) form.append('stopped', 'true');
+        else if (untilMetadata) form.append('stopCondition', 'MetadataReceived');
         return this._call('torrents/add', { form });
     }
 

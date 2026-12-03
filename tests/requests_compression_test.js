@@ -68,7 +68,7 @@ async function main() {
     const qbit = {
         add: async (url, opts) => {
             added.push({ url, ...opts });
-            torrents.push({ hash: String(added.length).padStart(40, 'a'), tags: opts.tags.join(', '), state: opts.stopped ? 'stoppedDL' : 'downloading', progress: 0 });
+            torrents.push({ hash: String(added.length).padStart(40, 'a'), tags: opts.tags.join(', '), state: opts.untilMetadata ? 'stoppedDL' : 'downloading', progress: 0, total_size: 100 });
         },
         torrents: async ({ tag } = {}) => torrents.filter(t => !tag || t.tags.split(', ').includes(tag)),
         files: async () => [
@@ -100,13 +100,14 @@ async function main() {
     assert.strictEqual(svc.add({ kind: 'album', artist: 'mac miller', album: 'SWIMMING' }).duplicate, true, 'same request is not queued twice');
     await svc._pump();
     assert.strictEqual(album.status, 'downloading');
-    assert.strictEqual(added[0].stopped, false);
+    assert.ok(!added[0].stopped && !added[0].untilMetadata, 'an album request runs right away');
     assert.ok(added[0].tags.includes(`vmreq-${album.id}`));
 
     const track = svc.add({ kind: 'track', artist: 'Mac Miller', title: 'Self Care' }).request;
     await svc._pump();
     assert.strictEqual(track.status, 'downloading');
-    assert.strictEqual(added[1].stopped, true, 'a track request starts stopped for file selection');
+    assert.strictEqual(added[1].untilMetadata, true, 'a track request runs until its metadata, for file selection');
+    assert.ok(!added[1].stopped, 'never added stopped: a stopped magnet never fetches its metadata');
     assert.deepStrictEqual(prio[0].ids, [0, 2], 'only "Self Care" is kept');
     assert.ok(/1 of 3/.test(track.torrents[0].kept), track.torrents[0].kept);
 
@@ -196,6 +197,24 @@ async function main() {
     assert.strictEqual(old.status, 'waiting');
     for (let i = 0; i < 3; i++) { svc3._set(old, { status: 'downloading', torrents: [{ n: 1, dropped: 'add failed: x' }] }); await svc3.poll(); }
     assert.strictEqual(old.status, 'failed', 'given up after the retries');
+    // a track whose file list comes late: left for the poll, trimmed and started when it is in
+    let late = [];
+    const started = [];
+    const qbitLate = { ...qbit, files: async () => late, start: async (h) => { started.push(h); } };
+    const svc4 = new RequestService({ reconstructor: recon, qbit: qbitLate, localMbDb: mb, storePath: store + '.4', autoStart: false });
+    svc4._findTorrent = svc._findTorrent;
+    const lateReq = svc4.add({ kind: 'track', artist: 'Mac Miller', title: 'Wings' }).request;
+    const realFiles = svc4._files;
+    svc4._files = (h) => realFiles.call(svc4, h, 0);                      // no waiting in the test
+    await svc4._pump();
+    const le = lateReq.torrents[0];
+    assert.strictEqual(le.trim, true, 'no file list yet: left for the poll');
+    assert.strictEqual(started.length, 0, 'not started before its files are trimmed');
+    late = [{ index: 0, name: 'Swimming/06 Wings.flac' }, { index: 1, name: 'Swimming/05 Self Care.flac' }];
+    await svc4.poll();
+    assert.strictEqual(le.trim, false);
+    assert.ok(/1 of 2/.test(le.kept), le.kept);
+    assert.deepStrictEqual(started, [le.hash], 'started once trimmed');
     const cancelMe = svc3.add({ kind: 'album', artist: 'Bones', album: 'Cancel' }).request;
     svc3._set(cancelMe, { status: 'waiting' });
     svc3.cancel(cancelMe.id);
