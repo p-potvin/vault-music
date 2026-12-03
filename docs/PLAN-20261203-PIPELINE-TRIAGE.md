@@ -1,0 +1,100 @@
+# Music download pipeline: audit (Thu 03 Dec 2026) and a daily triage job
+
+The operator asked to verify the pipeline end to end:
+
+1. a request downloads two releases at once;
+2. the slower one is deleted;
+3. the finished one is matched against the catalog;
+4. its torrent is removed from qBittorrent;
+5. its files are compressed;
+6. its songs are embedded with CLaMP 3, including the songs of the torrent that were not asked for;
+7. a missing cover is fetched;
+8. the cover is embedded in the file.
+
+The worry: songs that never get embedded, and clean-ups that fail and leave files behind.
+This is what the live system showed, step by step, and what a daily job should repair.
+
+## What was measured
+
+Sources: qBittorrent's 259 music torrents, vault-music's request store, the finish hook's log, vault-raggae's
+stores. Read on Thu 03 Dec 2026 between 05:00 and 07:30.
+
+| Step | Status | Evidence |
+|---|---|---|
+| 1. Two releases per request | works | `vmreq-<id>-1/-2` tags on every request's torrents |
+| 2. The slower one deleted | **fails without a trace** | `qbit.remove(...).catch(() => {})` everywhere. A release marked dropped whose deletion failed blocked its request ("Jump Around", "LOVE.": `downloading` for over a day beside a complete release). Fixed in #27 |
+| 3. Matched against the catalog | **weak** | a track request accepted "Nirvana … 2160p HDR DTS-HD" (a video) as a "single / title match". It is marked `completed`, but there is no audio in it, so nothing was imported and the torrent stays forever |
+| 4. Torrent removed | **only for imported torrents** | `cleanup()` removes only `vm-imported` torrents that reached their seeding limits (ratio 2 / 24 h). 21 complete music torrents have no `vm-imported` tag and are never removed: lost races, 7 Gorillaz albums added by hand, the video above |
+| 5. Compressed | works | AAC 128k when it saves space. No errors in the hook log |
+| 6a. Library songs embedded | **late, not lost** | 542 of 2,970 library songs (18 %) had no CLaMP 3 vector. The per-import call skips files the media index has not seen yet (Media Watch / Sync run hourly), so they wait for the daily backfill (yesterday's: 768 of 769) |
+| 6b. Extras embedded | **can be lost** | sent once, run in the background with errors dropped (`lambda m: None`), no retry, no backfill. "accepted" in the reply does not mean embedded. 2,304 items posted in 3 days; 1,020 extras in the store in total |
+| 7. Missing cover fetched | **not done anywhere** | 1,167 of 3,388 library songs (34 %) have no artwork (embedded or beside the file). Nothing looks at `G:\Catalogs\covers` (the catalog's 600 px covers by release MBID) |
+| 8. Cover embedded | **only copied** | compression copies an existing cover. Nothing embeds a fetched one |
+| Leftovers | **accumulate** | `G:\Music\.incomplete`: 16 entries that belong to no torrent (1.82 GB, the oldest from 30 Nov). `G:\Music\.downloads`: 199 (0.53 GB, mostly `.parts` files and folders of removed torrents) |
+| Hook errors | **invisible** | six `400` in `data/torrent-finished.log` since Wed 02 Dec, with no reason recorded (logged since #27) |
+
+Also found on the way:
+- qBittorrent crashed twice on Wed 02 Dec (5.3.1, 0xCFFFFFFF and 0xC0000409) and stayed down 3 h 20 min. It now restarts by itself (vault-qbit#5, runnable 37 = server).
+- Lyrics were never fetched for songs added after 04 Nov (the LRCLIB key file name, vault-raggae 0.44.36).
+
+## The daily triage job (proposal)
+
+A runnable, **"Music Triage"**, daily at 07:45 (before Music Drop at 08:15, away from :00 / :30). One process, one log line
+per action, a summary JSON. It **repairs** what the event-driven path missed and **reports** the rest. Each part can run
+dry (`--dry-run`), and the first runs are dry until the operator has read their reports.
+
+### Part 1: qBittorrent and the request store agree
+
+For each music torrent and each request:
+
+- **Complete, not `vm-imported`, belongs to a request with no winner** → hand it to the finish hook again (the #27 path).
+- **Complete, not `vm-imported`, its request already won with another release** → delete it with its files (the deletion that failed).
+- **Complete, `vm-imported` failed (no audio file in it: a video, a booklet)** → mark the request `failed` with the reason, delete the torrent, and search the next release.
+- **Complete, no request, not `vm-imported`** (added by hand) → import it through the finish hook once. If that imports nothing, report it.
+- **Request `downloading` for more than 48 h** with every release stalled → fail it with the reason (today only `metaDL` releases are given up).
+- **Request `completed` whose winner is not in qBittorrent and was never imported** → reopen it (`queued`).
+
+### Part 2: files nobody owns
+
+- In `.incomplete` and `.downloads`, an entry that no torrent's content path covers, untouched for 24 h → recycle bin, not a hard delete. The first runs only list them.
+- Empty folders under `.downloads` → removed.
+- `.parts` files whose torrent hash is not in qBittorrent → recycle bin.
+
+### Part 3: everything embedded
+
+- **Library songs without a CLaMP 3 vector** → `app.music.songs backfill` (already daily in Music Drop). The triage only reports the count, so a growing backlog shows.
+- **Extras before deletion:** `cleanup()` stops deleting an imported torrent until its extras are in `songs` (`in_library = false`, by path). The torrent keeps seeding meanwhile, and the triage re-posts the missing ones. This needs:
+  - vault-raggae to answer which of a list of paths are embedded (`POST /v1/songs/embedded {paths}`);
+  - `/v1/songs/ingest` to record failures (a small `songs_ingest_failures` table), so "accepted" is no longer the only signal.
+- **Lyrics:** report library songs never checked. The cause today was the key; this catches the next one.
+
+### Part 4: covers
+
+- For an album folder with no picture (embedded or `cover.jpg`), the release's MBID comes from the tags or the catalog match.
+  - If `G:\Catalogs\covers\600\<mbid[:2]>\<mbid>.jpg` exists → copy it as `cover.jpg` and embed it (`attached_pic`, ffmpeg stream copy of the audio, the same rule as compression).
+  - If it does not exist → queue the MBID for the next covers run (Cover Art Archive, the existing 250 ms rule). Never fetch from the triage itself.
+- Then `app.music.meta --execute` picks the art up for `/v1/music/art`.
+
+### Part 5: the report
+
+One summary a day in `data/triage/<date>.json`, plus one line in vault-raggae's STATE.md "Live now":
+- counts per finding;
+- the actions taken;
+- what was left for the operator, e.g. a torrent that holds no audio, or an entry too new to recycle.
+
+A count that grows two days in a row is flagged.
+
+## Order of work
+
+1. #27 (adoption + logged hook errors).
+2. Part 1 and Part 2, dry run, for a week.
+3. The vault-raggae side of Part 3: `/v1/songs/embedded`, ingest failures recorded. Then `cleanup()` waits for the extras.
+4. Part 4, covers: copy and embed from `G:\Catalogs\covers`, queue the misses.
+5. Part 1 and Part 2 actions switched on, after the operator has read the dry runs.
+
+## Questions for the operator
+
+1. Recycle bin for orphaned files (proposed), or a hard delete after N days?
+2. Should a torrent added by hand (no request: the Gorillaz albums) be imported by the triage, or left alone?
+3. Covers: embed into every song file (a rewrite of each file, audio stream copied), or only `cover.jpg` beside them? Embedding makes the cover travel with the file (phones, other players).
+4. "Matched against the catalog" today means the request's title / album words in the file names. Should the triage also check the imported songs' tags against the requested MusicBrainz recording (title, artist, duration ±5 s) and flag mismatches?

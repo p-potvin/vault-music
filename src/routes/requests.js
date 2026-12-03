@@ -54,6 +54,8 @@ function createRequestsRouter({ requestService, finishService, compression }) {
         try {
             res.json(await finishService.finish(hash));
         } catch (err) {
+            // the hook's own log only keeps the status: the reason goes to the server's log
+            console.error(`[finish] ${hash}: ${err && err.stack ? err.stack : err}`);
             res.status(400).json({ error: err.message });
         }
     });

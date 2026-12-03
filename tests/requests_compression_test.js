@@ -157,6 +157,24 @@ async function main() {
     assert.strictEqual(await svc2.claimFinished({ hash: 'f'.repeat(40), tags: 'vault-music' }), true, 'a torrent no request added is imported');
     console.log('✓ requests: two releases raced, one without metadata replaced, the first to finish kept, the other deleted');
 
+    // ── a release dropped for its metadata whose deletion failed, and that finished anyway, wins when nothing has ──
+    const reconAdopt = { ...recon, findReleaseForAlbum: async () => ({ bestRelease: rel(4, 90), candidates: [rel(4, 90), rel(5, 40), rel(6, 10)], tierLabel: 'race' }) };
+    const svcAdopt = new RequestService({ reconstructor: reconAdopt, qbit, onTorrentFinished: async h => finished.push(h), storePath: store + '.adopt', autoStart: false });
+    svcAdopt._findTorrent = svc._findTorrent;
+    const adoptReq = svcAdopt.add({ kind: 'album', artist: 'Bones', album: 'Other' }).request;
+    await svcAdopt._pump();
+    const at1 = torrents.find(t => t.hash === adoptReq.torrents[0].hash);
+    adoptReq.torrents[0].dropped = 'no metadata: replaced';     // marked, but qBittorrent kept it (the remove failed)
+    at1.progress = 1; at1.state = 'uploading';
+    const nAdopt = finished.length;
+    await svcAdopt.poll();
+    assert.strictEqual(adoptReq.status, 'completed', 'the complete dropped release is adopted');
+    assert.strictEqual(adoptReq.winner, at1.hash);
+    assert.ok(!adoptReq.torrents[0].dropped, 'the winner is no longer marked dropped');
+    assert.deepStrictEqual(finished.slice(nAdopt), [at1.hash], 'and handed to the finish hook');
+    assert.strictEqual(await svcAdopt.claimFinished(at1), true);
+    console.log('✓ requests: a dropped release that finished anyway is adopted when nothing else won');
+
     // ── only the requested songs are imported; the rest are extras (embedded, then deleted with the torrent) ──
     const D = path.join('G:\\Music', '.downloads');
     const trackReq = svc2.add({ kind: 'track', artist: 'Mac Miller', title: 'Self Care' }).request;
