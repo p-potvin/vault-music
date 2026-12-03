@@ -9,8 +9,9 @@
  * Requests are grabbed without review, one at a time (each costs a few Jackett queries):
  *   - album:  findReleaseForAlbum (exact title + artist, seeders first when downloads are compressed);
  *   - track:  "<artist> <title>" (a single), else the album MusicBrainz puts the recording on; either way the torrent
- *             is added stopped and only the files whose names carry the title are kept, so a track request taken
- *             from an album does not download the whole album;
+ *             runs until its metadata is in (qBittorrent then stops it), only the files whose names carry the title
+ *             are kept and it starts again, so a track request taken from an album does not download the whole
+ *             album (a file list slower than METADATA_WAIT_MS is trimmed by the poll);
  *   - artist: a discography torrent, else one album request per studio album in the MusicBrainz reference
  *             (release groups of type Album, oldest first, at most REQUESTS_MAX_ARTIST_ALBUMS).
  *
@@ -35,7 +36,7 @@ const KINDS = new Set(['album', 'track', 'artist']);
 const ACTIVE = new Set(['queued', 'searching', 'downloading', 'waiting']);
 const MAX_ADD_RETRIES = 3;
 const POLL_MS = 30000;
-const METADATA_WAIT_MS = 120000;
+const METADATA_WAIT_MS = 20000;              // waited while adding; later, the poll trims the files when they come
 const RACE_SIZE = 2;
 const METADATA_STALL_MS = 15 * 60 * 1000;     // no metadata after this: replaced by a spare release
 const GIVE_UP_MS = 6 * 60 * 60 * 1000;        // no spare left and still no metadata after this: failed
@@ -302,7 +303,7 @@ class RequestService {
         const entry = { n, tag: `vmreq-${r.id}-${n}`, ...RequestService._summary(release), hash: null, addedAt: nowIso(), dropped: null };
         r.torrents.push(entry);
         try {
-            await this.qbit.add(linkOf(release), { tags: ['vault-music', `vmreq-${r.id}`, entry.tag], stopped: Boolean(r.onlyTitle) });
+            await this.qbit.add(linkOf(release), { tags: ['vault-music', `vmreq-${r.id}`, entry.tag], untilMetadata: Boolean(r.onlyTitle) });
         } catch (err) {
             entry.dropped = `add failed: ${err.message}`;
             this._set(r, {});
@@ -313,11 +314,32 @@ class RequestService {
         if (!torrent) return;
         entry.hash = torrent.hash;
         this._set(r, r.hash ? {} : { hash: torrent.hash });
-        if (r.onlyTitle) {
-            const kept = await this._keepOnly(torrent.hash, r.onlyTitle);
-            entry.kept = kept;
-            this._set(r, {});
-            await this.qbit.start(torrent.hash);
+        if (r.onlyTitle) await this._trim(r, entry, torrent.hash, METADATA_WAIT_MS);
+    }
+
+    /**
+     * A track request's torrent: once its file list is in (qBittorrent stopped it there), only the files named after
+     * the title are kept, then it starts. No file list yet: left for the poll (`entry.trim`), still fetching it.
+     */
+    async _trim(r, entry, hash, waitMs) {
+        const files = await this._files(hash, waitMs);
+        if (!files.length) {
+            entry.trim = true;
+            entry.kept = 'waiting for the file list';
+            return this._set(r, {});
+        }
+        entry.trim = false;
+        entry.kept = await this._keepOnly(hash, r.onlyTitle, files);
+        this._set(r, {});
+        await this.qbit.start(hash);
+    }
+
+    async _files(hash, waitMs) {
+        const until = Date.now() + waitMs;
+        for (;;) {
+            const files = await this.qbit.files(hash).catch(() => []);
+            if (files.length || Date.now() >= until) return files;
+            await new Promise(res => setTimeout(res, 2000));
         }
     }
 
@@ -331,16 +353,8 @@ class RequestService {
         return null;
     }
 
-    /** Waits for the torrent's file list (a magnet needs its metadata first), then skips files without the title. */
-    async _keepOnly(hash, title) {
-        const until = Date.now() + METADATA_WAIT_MS;
-        let files = [];
-        while (Date.now() < until) {
-            files = await this.qbit.files(hash);
-            if (files.length) break;
-            await new Promise(res => setTimeout(res, 3000));
-        }
-        if (!files.length) return 'metadata not received: whole torrent kept';
+    /** Skips the files of the torrent's list that do not carry the title. */
+    async _keepOnly(hash, title, files) {
         const words = this._key(title).split(' ').filter(Boolean);
         const audio = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff?|ape|wv)$/i;
         const matching = files.filter(f => audio.test(f.name) && words.every(w => ` ${this._key(path.basename(f.name))} `.includes(` ${w} `)));
@@ -382,6 +396,11 @@ class RequestService {
                 if (t) e.hash = t.hash;
             }
             if (!r.hash && mine.length) this._set(r, { hash: mine[0].hash });
+            // track requests whose file list came after they were added: trim, then start
+            for (const e of (r.torrents || []).filter(x => x.trim && !x.dropped && x.hash)) {
+                const t = mine.find(x => x.hash === e.hash);
+                if (t && t.total_size > 0) await this._trim(r, e, t.hash, 0).catch(err => this._set(r, { note: `trim: ${err.message}` }));
+            }
             const done = mine.find(x => isComplete(x) && !this._isDropped(r, x.hash));
             if (done) {
                 if (r.status === 'downloading') await this._settle(r, done.hash, mine);
