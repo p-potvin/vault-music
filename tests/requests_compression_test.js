@@ -196,6 +196,11 @@ async function main() {
     assert.strictEqual(old.status, 'waiting');
     for (let i = 0; i < 3; i++) { svc3._set(old, { status: 'downloading', torrents: [{ n: 1, dropped: 'add failed: x' }] }); await svc3.poll(); }
     assert.strictEqual(old.status, 'failed', 'given up after the retries');
+    const cancelMe = svc3.add({ kind: 'album', artist: 'Bones', album: 'Cancel' }).request;
+    svc3._set(cancelMe, { status: 'waiting' });
+    svc3.cancel(cancelMe.id);
+    await svc3.poll();
+    assert.strictEqual(cancelMe.status, 'cancelled', 'a waiting request can be cancelled and is not searched again');
     console.log('✓ requests: qBittorrent unreachable: waiting, searched again when it answers, failed after 3 tries');
 }
 

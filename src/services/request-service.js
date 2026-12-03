@@ -153,11 +153,12 @@ class RequestService {
         return { request, duplicate: false };
     }
 
-    /** Cancels a request not yet downloading (a downloading one is left to qBittorrent / the Downloads tab). */
+    /** Cancels a request not yet downloading, or waiting for qBittorrent (a downloading one is left to qBittorrent /
+     *  the Downloads tab). */
     cancel(id) {
         const r = this.get(id);
         if (!r) return null;
-        if (r.status === 'queued') this._set(r, { status: 'cancelled' });
+        if (r.status === 'queued' || r.status === 'waiting') this._set(r, { status: 'cancelled' });
         return r;
     }
 

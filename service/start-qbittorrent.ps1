@@ -50,4 +50,15 @@ for ($i = 0; $i -lt 20; $i++) {
 if (-not $version) {
     throw "VaultStreaming qBittorrent did not become ready on $baseUrl."
 }
+# the port must belong to this profile's process: another instance holding it (the stale %APPDATA% profile) answers
+# the same API, and requests would go to the wrong torrents. It is reported, not stopped: it may be someone's.
+$port = ([Uri]$baseUrl).Port
+$owners = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+$foreign = @($owners | Where-Object {
+    $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId = $_" -ErrorAction SilentlyContinue).CommandLine
+    $cmd -notlike "*$ProfileDir*"
+})
+if ($foreign.Count) {
+    throw "Port $port is held by another process (PID $($foreign -join ', ')), not the $ProfileDir qBittorrent: close it, then start again."
+}
 Write-Host "VaultStreaming qBittorrent ready on $baseUrl (version $version)."

@@ -2,9 +2,12 @@
 
 $ErrorActionPreference = "Stop"
 
-$ProfileDir = "$env:APPDATA\qBittorrent_VaultStreaming"
-$ConfigDir = "$ProfileDir\qBittorrent"
-$DataDir = "$ProfileDir\data"
+# %LOCALAPPDATA% since Wed 02 Dec 2026 (service/start-qbittorrent.ps1 starts this profile); qBittorrent 5 reads
+# <profile>\qBittorrent\config\qBittorrent.ini. An existing configuration is never overwritten (it holds the torrents'
+# settings and the WebUI credentials).
+$ProfileDir = "$env:LOCALAPPDATA\qBittorrent_VaultStreaming"
+$ConfigDir = "$ProfileDir\qBittorrent\config"
+$DataDir = "$ProfileDir\qBittorrent\data"
 $IniPath = "$ConfigDir\qBittorrent.ini"
 
 Write-Host "Creating VaultStreaming qBittorrent profile directory at: $ProfileDir"
@@ -65,9 +68,12 @@ $lines = @(
     "WebUI\Username=vault-music"
 )
 
-Set-Content -Path $IniPath -Value ($lines -join "`r`n") -Encoding UTF8
-Set-Content -Path "$ProfileDir\qBittorrent.ini" -Value ($lines -join "`r`n") -Encoding UTF8
-Write-Host "Wrote isolated qBittorrent.ini configuration to $IniPath and $ProfileDir\qBittorrent.ini"
+if (Test-Path -LiteralPath $IniPath) {
+    Write-Host "Kept the existing configuration: $IniPath"
+} else {
+    Set-Content -Path $IniPath -Value ($lines -join "`r`n") -Encoding UTF8
+    Write-Host "Wrote isolated qBittorrent.ini configuration to $IniPath"
+}
 
 # Register Scheduled Task
 $TaskName = "VaultStreaming-qBittorrent"
