@@ -8,7 +8,7 @@
  *   - settings (columns, playlist covers, server URL) in userData\settings.json.
  */
 
-const { app, BrowserWindow, ipcMain, shell, dialog, globalShortcut, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, globalShortcut, nativeImage, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const sidecarRecord = require('./src/sidecar-record');
@@ -359,6 +359,25 @@ function createWindow() {
     const sendMax = () => { if (!win.isDestroyed()) win.webContents.send('window:maximized', win.isMaximized()); };
     win.on('maximize', sendMax);
     win.on('unmaximize', sendMax);
+    // The player bar is the window's drag region, and a drag region gets no mouse events, so :hover never fires
+    // there (only on its buttons). The cursor is checked here instead, and the page told when it enters or leaves
+    // the bar (operator, Thu 03 Dec 2026: the visualizer's hover look anywhere over the top container).
+    const TOPBAR_H = 64;
+    let overBar = false;
+    const hoverTimer = setInterval(() => {
+        if (win.isDestroyed()) return;
+        let over = false;
+        if (win.isVisible() && !win.isMinimized()) {
+            const p = screen.getCursorScreenPoint();
+            const b = win.getContentBounds();
+            over = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + TOPBAR_H;
+        }
+        if (over !== overBar) {
+            overBar = over;
+            win.webContents.send('topbar:hover', over);
+        }
+    }, 100);
+    win.on('closed', () => clearInterval(hoverTimer));
 }
 
 app.whenReady().then(() => {

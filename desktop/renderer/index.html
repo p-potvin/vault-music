@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <!-- v0.10.0 -->
+  <!-- v0.11.0 -->
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self' file: data: blob: http:; img-src 'self' file: data: blob: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Vault Music</title>
@@ -20,13 +20,18 @@
         <button id="btn-nav-toggle" class="icon-btn" title="Collapse the sidebar (Ctrl+B)" data-icon="sidebar"></button>
       </div>
       <nav id="nav-items">
-        <div class="nav-cluster" data-cluster="library">
-        <button class="nav-section" data-section="library" title="Library"><span class="nsi" data-icon="music"></span><span class="nsl">Library</span><span class="caret" data-icon="chevron-down" data-size="12"></span></button>
-        <div class="nav-group" data-group="library">
+        <div class="nav-cluster" data-cluster="browse">
+        <button class="nav-section" data-section="browse" title="Browse"><span class="nsi" data-icon="radar"></span><span class="nsl">Browse</span><span class="caret" data-icon="chevron-down" data-size="12"></span></button>
+        <div class="nav-group" data-group="browse">
         <button class="nav-item" data-view="listen"><span class="ni" data-icon="home"></span><span class="nl">Listen Now</span></button>
         <button class="nav-item" data-view="for_you"><span class="ni" data-icon="sparkle"></span><span class="nl">For You</span></button>
         <button class="nav-item" data-view="discover"><span class="ni" data-icon="radar"></span><span class="nl">Discover</span></button>
         <button class="nav-item" data-view="new_releases"><span class="ni" data-icon="calendar"></span><span class="nl">New Releases</span></button>
+        </div>
+        </div>
+        <div class="nav-cluster" data-cluster="library">
+        <button class="nav-section" data-section="library" title="Library"><span class="nsi" data-icon="music"></span><span class="nsl">Library</span><span class="caret" data-icon="chevron-down" data-size="12"></span></button>
+        <div class="nav-group" data-group="library">
         <button class="nav-item" data-view="songs"><span class="ni" data-icon="music"></span><span class="nl">Songs</span></button>
         <button class="nav-item" data-view="artists"><span class="ni" data-icon="users"></span><span class="nl">Artists</span></button>
         <button class="nav-item" data-view="albums"><span class="ni" data-icon="layers"></span><span class="nl">Albums</span></button>

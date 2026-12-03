@@ -198,11 +198,11 @@ select.input option { background: var(--vault-console-surface); }
 body.visualizer-on #audio-visualizer-canvas { display: block; }
 .topbar__content { position: relative; flex: 1; display: flex; align-items: center; gap: 18px; min-width: 0; height: 100%; }
 /* the visualizer shows through: the controls fade, more at the bottom (15 %) than at the top (50 %), until the pointer comes */
-body.visualizer-on .topbar:not(:hover) .topbar__content {
+body.visualizer-on:not(.topbar-hover) .topbar:not(:hover) .topbar__content {
   -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0.15), rgba(0,0,0,0.5)); mask-image: linear-gradient(to top, rgba(0,0,0,0.15), rgba(0,0,0,0.5)); }
-body.visualizer-on .topbar:not(:hover) .lcd { background: transparent; border-color: transparent; }
+body.visualizer-on:not(.topbar-hover) .topbar:not(:hover) .lcd { background: transparent; border-color: transparent; }
 /* pointer over the bar with the visualizer on: the song's box goes darker so the text reads over the bars (Thu 03 Dec 2026) */
-body.visualizer-on .topbar:hover .lcd { background: rgba(0,0,0,0.58); }
+body.visualizer-on.topbar-hover .lcd, body.visualizer-on .topbar:hover .lcd { background: rgba(0,0,0,0.58); }   /* topbar-hover: set from the main process (drag region) */
 .bar-controls { display: flex; align-items: center; gap: 4px; }
 .bar-btn { background: transparent; border: none; color: var(--vault-text); cursor: pointer; padding: 6px; border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; }
 .bar-btn:hover { background: var(--vault-hover); }
