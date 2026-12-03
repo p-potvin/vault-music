@@ -369,7 +369,8 @@ const openApiSpec = {
                                     downloadArt: { type: 'boolean', default: true },
                                     writeNfo: { type: 'boolean', default: true },
                                     writeJson: { type: 'boolean', default: true },
-                                    limit: { type: 'integer', default: 0 }
+                                    limit: { type: 'integer', default: 0 },
+                                    force: { type: 'boolean', default: false, description: 'Relink songs their folder album.json already links (default: skip them)' }
                                 }
                             }
                         }

@@ -18,5 +18,6 @@ contextBridge.exposeInMainWorld('vm', {
     windowToggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
     windowClose: () => ipcRenderer.send('window:close'),
     onWindowMaximized: (fn) => ipcRenderer.on('window:maximized', (_e, v) => fn(v)),
+    onTopbarHover: (fn) => ipcRenderer.on('topbar:hover', (_e, v) => fn(v)),
     onPlayerCommand: (fn) => ipcRenderer.on('player:command', (_e, cmd) => fn(cmd)),
 });

@@ -300,6 +300,7 @@
 
     function updateVolumeIcon(vol) {
         setIcon(el('audio-bar-mute-btn'), (vol === 0 || isMuted) ? 'volume-mute' : (vol < 0.5 ? 'volume-low' : 'volume'));
+        el('audio-bar-mute-btn').classList.toggle('is-on', vol === 0 || isMuted);
     }
 
     // ── Playback ──
@@ -644,6 +645,7 @@
         el('win-min').addEventListener('click', () => window.vm.windowMinimize());
         el('win-max').addEventListener('click', () => window.vm.windowToggleMaximize());
         el('win-close').addEventListener('click', () => window.vm.windowClose());
+        if (window.vm.onTopbarHover) window.vm.onTopbarHover((on) => document.body.classList.toggle('topbar-hover', on));
         if (window.vm.onWindowMaximized) window.vm.onWindowMaximized((max) => {
             setIcon(el('win-max'), max ? 'restore' : 'maximize');
             el('win-max').title = max ? 'Restore' : 'Maximize';

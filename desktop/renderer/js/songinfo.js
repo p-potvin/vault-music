@@ -9,11 +9,12 @@
      Options      start / stop at, skip when shuffling, volume adjust: the song's sidecar (`playback`), applied by
                   the player
      File         the file and its stream, plays, identifiers
-     MusicBrainz  the recording it matches in the reference, and what the album match wrote beside it
+     Catalog      the recording it matches in the reference; what the album match wrote beside it, only when it
+                  names another release or recording (operator, Thu 03 Dec 2026)
    The arrows at the bottom go to the previous / next song of the list it was opened from.
    ========================================================================== */
 (function () {
-    const TABS = [['details', 'Details'], ['artwork', 'Artwork'], ['lyrics', 'Lyrics'], ['options', 'Options'], ['file', 'File'], ['mb', 'MusicBrainz']];
+    const TABS = [['details', 'Details'], ['artwork', 'Artwork'], ['lyrics', 'Lyrics'], ['options', 'Options'], ['file', 'File'], ['mb', 'Catalog']];
     const FIELDS = [
         ['title', 'title', 'wide'], ['artist', 'artist'], ['album_artist', 'album artist'], ['album', 'album', 'wide'],
         ['composer', 'composer', 'wide'], ['genre', 'genre'], ['date', 'year'], ['track', 'track'], ['track_total', 'of'],
@@ -40,6 +41,11 @@
             if (e.key === 'Escape') { e.stopPropagation(); cancel(); }
             if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); ok(); }
         });
+        // A click outside the dialog closes it like Cancel (operator, Thu 03 Dec 2026). A drag that started inside
+        // (selecting text) and ended outside does not count.
+        let downInside = false;
+        st.back.addEventListener('mousedown', (e) => { downInside = e.target !== st.back; });
+        st.back.addEventListener('click', (e) => { if (e.target === st.back && !downInside) cancel(); });
         load();
     }
 
@@ -100,7 +106,8 @@
             <div><h3>${escapeHtml(valueOf('title') || musicTitleOf(it))}</h3>
             <div class="muted">${escapeHtml(valueOf('artist') || it.artist || '')}</div>
             <div class="muted">${escapeHtml(valueOf('album') || it.album || '')}</div>
-            <div class="si-badges">${escapeHtml(badges)}</div></div></div>`;
+            <div class="si-badges">${escapeHtml(badges)}</div></div>
+            <button class="icon-btn si-close" data-act="close" title="Close" aria-label="Close">${icon('close', 16)}</button></div>`;
     }
 
     function paint() {
@@ -119,6 +126,7 @@
         wrap.querySelectorAll('.si-tab').forEach(b => b.addEventListener('click', () => { collect(); st.tab = b.dataset.tab; paint(); }));
         wrap.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => go(+b.dataset.nav)));
         wrap.querySelector('[data-act="cancel"]').onclick = cancel;
+        wrap.querySelector('[data-act="close"]').onclick = cancel;
         wrap.querySelector('[data-act="ok"]').onclick = ok;
         bind(wrap);
     }
@@ -249,8 +257,14 @@
             kv('type', m.releaseType), kv('release date', m.releaseDate), kv('original year', m.originalYear), kv('country', m.country),
             kv('track', m.trackNumber ? `${m.trackNumber}${m.trackCount ? ` of ${m.trackCount}` : ''}` : null), kv('disc', m.discNumber), kv('genres', m.genres),
         ].join('');
-        return `<dl class="si-kv"><div class="si-section">The recording it matches (reference lookup)</div>${rec}
-            <div class="si-section">The album match on disk (album.json / album.nfo / artist.nfo)</div>
+        const diskRelease = ajTrack.releaseMbid || ajm.releaseMbid || an.musicbrainzalbumid || null;
+        const diskRecording = ajTrack.recordingMbid || null;
+        const differs = (diskRelease || diskRecording) && (!m
+            || (diskRelease && diskRelease !== m.releaseMbid) || (diskRecording && diskRecording !== m.recordingMbid));
+        const head = `<dl class="si-kv"><div class="si-section">The recording it matches (reference lookup)</div>${rec}`;
+        if (!differs) return `${head}</dl>`;
+        return `${head}
+            <div class="si-section">The album match on disk differs (album.json / album.nfo / artist.nfo)</div>
             ${kv('album', aj.album || an.title)}${kv('artist', aj.artist || an.artist)}
             ${kv('release date', aj.releaseDate || an.releasedate || an.premiered)}${kv('genres', aj.genres || an.genre)}
             ${kv('release MBID', ajm.releaseMbid || an.musicbrainzalbumid, mb('release', ajm.releaseMbid || an.musicbrainzalbumid))}

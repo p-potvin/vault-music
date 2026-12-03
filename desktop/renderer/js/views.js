@@ -24,6 +24,7 @@
             const menu = [{ heading: name }];
             if (songs.length) menu.push({ label: 'Play', icon: 'play', onClick: () => window.playAudio(songs[0], songs, 0) },
                 { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext(songs); showToast(`"${name}" plays next`); } },
+                { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => Tracks.playlistSubmenu(songs) },
                 { label: 'Open', icon: target === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
             const nfm = window.NotForMe && NotForMe.groupEntry(songs, target, name);
             if (nfm) menu.push('sep', nfm);
@@ -501,6 +502,7 @@
                 <div id="mb-out"></div></div>
             <div class="panel"><div class="section-title">Tag the library <small>.nfo / .json sidecars and cover art</small></div>
                 <div class="row"><input class="input" id="mb-limit" type="number" min="0" value="0" style="width:110px" title="0 = every song"><span class="muted">songs (0 = all)</span>
+                <label class="muted" title="Songs already linked in their folder's album.json are skipped unless this is on"><input type="checkbox" id="mb-force"> relink songs already linked</label>
                 <button class="btn" id="mb-populate">Start</button></div><div id="mb-job" class="muted"></div></div>`;
         const pickById = new Map();
         el('mb-dl').innerHTML = LIB.items.slice(0, 4000).map(t => {
@@ -514,10 +516,10 @@
                 el('mb-status').innerHTML = [
                     ['Mirror', s.localDbAvailable ? `online · ${s.localDbPath}` : 'offline'],
                     ['Fallback', s.remoteHost],
-                    ['Job', s.isRunning ? `running: ${s.processed}/${s.total} (${s.matched} matched)` : (s.lastRun ? `last run ${new Date(s.lastRun).toLocaleString()}` : 'idle')],
+                    ['Job', s.isRunning ? `running: ${s.processed}/${s.total} (${s.matched} matched, ${s.alreadyLinked || 0} already linked)` : (s.lastRun ? `last run ${new Date(s.lastRun).toLocaleString()}` : 'idle')],
                     ['Current', s.currentTrack || '—'],
                 ].map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('');
-                el('mb-job').textContent = s.isRunning ? `${s.processed}/${s.total} · ${s.matched} matched · ${s.coversDownloaded} covers · ${s.nfosWritten} nfo` : '';
+                el('mb-job').textContent = s.isRunning ? `${s.processed}/${s.total} · ${s.matched} matched · ${s.alreadyLinked || 0} already linked · ${s.coversDownloaded} covers · ${s.nfosWritten} nfo` : '';
             } catch (e) { el('mb-status').innerHTML = `<dt>Error</dt><dd>${escapeHtml(e.message)}</dd>`; }
         };
         poll(status, 3000);
@@ -535,7 +537,7 @@
         el('mb-go').onclick = () => { const t = pickById.get(el('mb-q').value); if (t) match(t); else showToast('Pick a song from the list', 'error'); };
         el('mb-populate').onclick = async () => {
             const limit = parseInt(el('mb-limit').value, 10) || 0;
-            try { await api('/api/v1/metadata/populate', { method: 'POST', body: { limit } }); showToast('Tagging started', 'success'); status(); }
+            try { await api('/api/v1/metadata/populate', { method: 'POST', body: { limit, force: el('mb-force').checked } }); showToast('Tagging started', 'success'); status(); }
             catch (e) { showToast(e.message, 'error'); }
         };
         if (params.trackId) {

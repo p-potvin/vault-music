@@ -20,7 +20,7 @@ function cleanSongFilename(filename) {
     let title = filename.replace(/\.[^.]+$/, ''); // Remove ext
     title = title.replace(/^\s*\d{1,3}\s*[-._]\s*/i, '');
     title = title.replace(/^\s*\d{1,3}\s+/i, '');
-    title = title.replace(/\[(?:hq|hd|audio|official|lyrics|320kbps|flac|\d+kbps)[^\]]*\]/gi, '');
+    title = title.replace(/\[(?:hq|hd|audio|official|lyrics|320kbps|flac|\d+kbps)[^\][]*\]/gi, '');
     title = title.replace(/\((?:official video|official audio|lyrics|audio|visualizer|remastered|mono|stereo)\)/gi, '');
     return title.trim();
 }
@@ -351,7 +351,7 @@ function extractAudioFileMetadata(filePath) {
     if (!inferredArtist && inferredAlbum && inferredAlbum.includes(' - ')) {
         const splitParts = inferredAlbum.split(' - ');
         inferredArtist = splitParts[0].trim();
-        inferredAlbum = splitParts.slice(1).join(' - ').replace(/\s*[\[(](?:19|20)\d{2}[\])].*$/i, '').replace(/\s*(?:320|192|128)[_\s]*kbps.*$/i, '').trim();
+        inferredAlbum = splitParts.slice(1).join(' - ').replace(/[\[(](?:19|20)\d{2}[\])].*$/i, '').replace(/(?:320|192|128)[_ ]{0,3}kbps.*$/i, '').trim();
     }
 
     const meta = {
@@ -394,7 +394,7 @@ function extractAudioFileMetadata(filePath) {
     meta.effectiveTitle = meta.embeddedTitle || meta.inferredTitle;
     meta.effectiveArtist = meta.embeddedArtist || meta.inferredArtist;
     meta.effectiveAlbum = meta.embeddedAlbum || meta.inferredAlbum;
-    meta.effectiveAlbumArtist = meta.embeddedAlbumArtist || (meta.effectiveArtist ? meta.effectiveArtist.split(/[,;&]|\s+feat\.\s+|\s+ft\.\s+/i)[0].trim() : '');
+    meta.effectiveAlbumArtist = meta.embeddedAlbumArtist || (meta.effectiveArtist ? meta.effectiveArtist.split(/[,;&]|\s(?:feat|ft)\.\s/i)[0].trim() : '');
 
     return meta;
 }

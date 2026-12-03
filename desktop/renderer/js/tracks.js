@@ -359,6 +359,9 @@
 
     function showPlaylistContextMenu(pl, ev) {
         const items = [];
+        // its songs into another playlist (operator, Thu 03 Dec 2026)
+        const songs = (pl.items || []).filter(i => i && !i.missing);
+        if (songs.length) items.push({ label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu(songs) }, 'sep');
         if (pl.user) items.push({ label: 'Rename Playlist', onClick: () => renamePlaylist(pl.plId, pl.name) });
         items.push({ label: 'Change Cover Image', onClick: () => assignCover(pl.key) });
         if ((SETTINGS.playlistCovers || {})[pl.key]) items.push({ label: 'Reset Cover to Default', onClick: () => removeCover(pl.key) });
@@ -988,7 +991,7 @@
         }
     }
 
-    window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal,
+    window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
         getPlaylists, reloadShared, requestTrack, pickAlbums, isFavorite, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

@@ -61,7 +61,7 @@ function createMetadataRouter(metadataService, libraryService) {
      * Trigger batch population of library tracks with MusicBrainz metadata and artwork.
      */
     router.post('/populate', (req, res) => {
-        const { downloadArt = true, writeNfo = true, writeJson = true, limit = 0 } = req.body;
+        const { downloadArt = true, writeNfo = true, writeJson = true, limit = 0, force = false } = req.body;
         let tracks = libraryService.tracks;
 
         if (tracks.length === 0) {
@@ -73,7 +73,7 @@ function createMetadataRouter(metadataService, libraryService) {
             tracks = tracks.slice(0, limit);
         }
 
-        const run = metadataService.populateLibrary(tracks, { downloadArt, writeNfo, writeJson });
+        const run = metadataService.populateLibrary(tracks, { downloadArt, writeNfo, writeJson, force: !!force });
         res.json(run);
     });
 
