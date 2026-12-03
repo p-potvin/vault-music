@@ -21,6 +21,7 @@ class MetadataService {
             unmatched: 0,
             coversDownloaded: 0,
             nfosWritten: 0,
+            alreadyLinked: 0,
             startTime: null,
             lastRun: null,
             currentTrack: ''
@@ -80,7 +81,62 @@ class MetadataService {
         };
     }
 
-    async populateLibrary(tracks, { downloadArt = true, writeNfo = true, writeJson = true } = {}) {
+    /**
+     * The entry vault-music's tagger wrote for this file in its folder's album.json, when it links the file to a
+     * recording (operator, Thu 03 Dec 2026: tagging relinked the songs already linked on every run).
+     */
+    linkedEntry(filePath, cache = new Map()) {
+        const dir = path.dirname(filePath);
+        if (!cache.has(dir)) {
+            let data = null;
+            try { data = JSON.parse(fs.readFileSync(path.join(dir, 'album.json'), 'utf8')); } catch (_) {}
+            cache.set(dir, data);
+        }
+        const data = cache.get(dir);
+        if (!data || !Array.isArray(data.tracks)) return null;
+        const name = path.basename(filePath).toLowerCase();
+        const t = data.tracks.find(x => String(x.file || '').toLowerCase() === name);
+        if (!t || !t.recordingMbid) return null;
+        const mb = data.musicbrainz || {};
+        return {
+            filePath,
+            fileMeta: { effectiveAlbum: data.album, effectiveArtist: data.artist },
+            metadata: {
+                title: t.title, artist: t.artist, trackNumber: t.trackNumber, discNumber: t.discNumber,
+                recordingMbid: t.recordingMbid, album: data.album, releaseYear: data.year, releaseDate: data.releaseDate,
+                genres: data.genres, artistMbid: mb.artistMbid,
+                releaseMbid: t.releaseMbid || mb.releaseMbid, releaseGroupMbid: t.releaseGroupMbid || mb.releaseGroupMbid
+            },
+            source: 'album_json',
+            existing: true
+        };
+    }
+
+    /**
+     * The release's cover, from vault-raggae's kept covers first (it asks the Cover Art Archive once on a miss and
+     * keeps the answer); MusicBrainz's cover service only when the gateway cannot be reached.
+     */
+    async fetchCover(releaseMbid, releaseGroupMbid, coverPath) {
+        if (releaseMbid) {
+            try {
+                const q = releaseGroupMbid ? `?rg=${encodeURIComponent(releaseGroupMbid)}` : '';
+                const res = await fetch(`${config.RAGGAE_URL}/v1/music/cover/${encodeURIComponent(releaseMbid)}${q}`,
+                    { signal: AbortSignal.timeout(60000) });
+                if (res.ok) {
+                    fs.writeFileSync(coverPath, Buffer.from(await res.arrayBuffer()));
+                    return { success: true, url: res.url, source: 'gateway' };
+                }
+                if (res.status === 404) return { success: false, source: 'gateway' };
+            } catch (_) { /* gateway down: the cover service below */ }
+        }
+        const art = await this.client.getCoverArt(releaseMbid, releaseGroupMbid);
+        if (!art || !art.image) return { success: false };
+        const url = art.thumbnails?.['500'] || art.image;
+        const dl = await this.client.downloadImage(url, coverPath);
+        return { success: !!dl.success, url, source: 'caa' };
+    }
+
+    async populateLibrary(tracks, { downloadArt = true, writeNfo = true, writeJson = true, force = false } = {}) {
         if (this.status.isRunning) return { error: 'Population job is already running' };
 
         this.status = {
@@ -91,6 +147,7 @@ class MetadataService {
             unmatched: 0,
             coversDownloaded: 0,
             nfosWritten: 0,
+            alreadyLinked: 0,
             startTime: Date.now(),
             lastRun: null,
             currentTrack: ''
@@ -98,14 +155,17 @@ class MetadataService {
 
         const results = [];
         const albumTracksMap = new Map();
+        const sidecars = new Map();
 
         // Run processing asynchronously
         (async () => {
             try {
                 for (const track of tracks) {
                     this.status.currentTrack = `${track.artist} - ${track.title}`;
-                    const match = await this.matchSingleTrack(track.filePath);
+                    const linked = force ? null : this.linkedEntry(track.filePath, sidecars);
+                    const match = linked || await this.matchSingleTrack(track.filePath);
                     this.status.processed++;
+                    if (linked) this.status.alreadyLinked++;
 
                     if (match.metadata) {
                         this.status.matched++;
@@ -124,7 +184,9 @@ class MetadataService {
                 // Process Album Art & NFOs
                 for (const [albumDir, albumMatches] of albumTracksMap.entries()) {
                     if (albumMatches.length === 0) continue;
-                    const primary = albumMatches[0].metadata;
+                    // A folder whose songs were all linked before: only a missing cover is fetched.
+                    const unchanged = albumMatches.every(m => m.existing);
+                    const primary = (albumMatches.find(m => !m.existing) || albumMatches[0]).metadata;
                     const albumTitle = primary.album || albumMatches[0].fileMeta.effectiveAlbum || path.basename(albumDir);
                     const artistName = primary.artist || albumMatches[0].fileMeta.effectiveArtist || path.basename(path.dirname(albumDir));
                     let coverUrl = '';
@@ -133,15 +195,15 @@ class MetadataService {
                         const coverPath = path.join(albumDir, 'cover.jpg');
                         if (!fs.existsSync(coverPath)) {
                             try {
-                                const art = await this.client.getCoverArt(primary.releaseMbid, primary.releaseGroupMbid);
-                                if (art && art.image) {
-                                    coverUrl = art.thumbnails?.['500'] || art.image;
-                                    const dl = await this.client.downloadImage(coverUrl, coverPath);
-                                    if (dl.success) this.status.coversDownloaded++;
+                                const got = await this.fetchCover(primary.releaseMbid, primary.releaseGroupMbid, coverPath);
+                                if (got.success) {
+                                    coverUrl = got.url || '';
+                                    this.status.coversDownloaded++;
                                 }
                             } catch (_) {}
                         }
                     }
+                    if (unchanged) continue;
 
                     if (writeNfo) {
                         const albumNfoPath = path.join(albumDir, 'album.nfo');
@@ -191,7 +253,9 @@ class MetadataService {
                                 artist: m.metadata.artist,
                                 trackNumber: m.metadata.trackNumber,
                                 discNumber: m.metadata.discNumber || null,
-                                recordingMbid: m.metadata.recordingMbid
+                                recordingMbid: m.metadata.recordingMbid,
+                                releaseMbid: m.metadata.releaseMbid || null,
+                                releaseGroupMbid: m.metadata.releaseGroupMbid || null
                             }))
                         };
                         fs.writeFileSync(albumJsonPath, JSON.stringify(albumData, null, 2), 'utf8');

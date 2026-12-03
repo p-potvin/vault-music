@@ -154,9 +154,15 @@ select.input option { background: var(--vault-console-surface); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px; }
 .grid--row { grid-auto-flow: column; grid-auto-columns: 160px; grid-template-columns: none; overflow-x: auto; padding-bottom: 6px; }
 .card { cursor: pointer; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.card__art { aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 1px solid var(--vault-border); background: var(--vault-console-raised); transition: transform 0.15s; }
+.card__art { aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 1px solid var(--vault-border); background: var(--vault-console-raised); transition: border-color 0.15s; }
 .card--round .card__art { border-radius: 50%; }
-.card:hover .card__art { transform: translateY(-2px); border-color: var(--vault-accent); }
+/* hover: the outline lights up and the picture brightens in place (no lift); the text turns accent (operator, Thu 03 Dec 2026) */
+.card:hover .card__art { border-color: var(--vault-accent); }
+.card__art img { transition: filter 0.15s; }
+.card:hover .card__art img { filter: brightness(1.08) saturate(1.06); }
+.card__title, .card__sub { transition: color 0.15s, text-shadow 0.15s; }
+.card:hover .card__title { color: #c9a6ff; }
+.card:hover .card__sub { color: var(--vault-text); }
 .card__title { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card__sub { font-size: 11px; color: var(--vault-slate); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -195,11 +201,14 @@ body.visualizer-on #audio-visualizer-canvas { display: block; }
 body.visualizer-on .topbar:not(:hover) .topbar__content {
   -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0.15), rgba(0,0,0,0.5)); mask-image: linear-gradient(to top, rgba(0,0,0,0.15), rgba(0,0,0,0.5)); }
 body.visualizer-on .topbar:not(:hover) .lcd { background: transparent; border-color: transparent; }
+/* pointer over the bar with the visualizer on: the song's box goes darker so the text reads over the bars (Thu 03 Dec 2026) */
+body.visualizer-on .topbar:hover .lcd { background: rgba(0,0,0,0.58); }
 .bar-controls { display: flex; align-items: center; gap: 4px; }
 .bar-btn { background: transparent; border: none; color: var(--vault-text); cursor: pointer; padding: 6px; border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; }
 .bar-btn:hover { background: var(--vault-hover); }
 .bar-btn--play { padding: 7px; }
-#audio-bar-shuffle, #audio-bar-repeat, #audio-bar-mute-btn, #audio-bar-visualizer, #audio-bar-lyrics, #audio-bar-queue { color: var(--vault-slate); }
+/* the right-hand buttons as white as the playback ones (operator, Thu 03 Dec 2026); purple when on */
+#audio-bar-shuffle, #audio-bar-repeat, #audio-bar-mute-btn, #audio-bar-visualizer, #audio-bar-lyrics, #audio-bar-queue { color: var(--vault-text); }
 #audio-bar-shuffle.is-on, #audio-bar-repeat.is-on, #audio-bar-visualizer.is-on, #audio-bar-queue.is-on { color: var(--vault-accent); }
 #audio-bar-repeat-one-badge { display: none; position: absolute; font-size: 8px; font-weight: 800; top: 2px; right: 1px; color: var(--vault-accent); font-family: var(--font-mono); }
 .lcd { flex: 1; max-width: 640px; min-width: 260px; height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 0; margin: 0 auto;
@@ -318,6 +327,23 @@ body.nav-collapsed #server-status::before { content: '●'; font-size: 11px; }
 body.nav-collapsed .nav-section { display: none; }
 body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to icons: every icon stays reachable */
 
+/* ── Thu 03 Dec 2026: collapsed, Library and Tools are one icon each; their items open beside it on hover, with
+   their labels, so the narrow bar keeps room for the playlists (operator) ── */
+.nav-cluster { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.nav-section .nsi { display: none; }
+body.nav-collapsed .nav-cluster > .nav-section { display: flex; justify-content: center; padding: 9px 0; border-radius: 6px; color: var(--vault-text); }
+body.nav-collapsed .nav-cluster > .nav-section .nsl, body.nav-collapsed .nav-cluster > .nav-section .caret { display: none; }
+body.nav-collapsed .nav-cluster > .nav-section .nsi { display: flex; }
+body.nav-collapsed .nav-cluster:hover > .nav-section { background: var(--vault-hover); }
+body.nav-collapsed .nav-cluster:has(.nav-item.active) > .nav-section { background: linear-gradient(90deg, #8a6cff, #c9a6ff); color: var(--vt-primary); }
+body.nav-collapsed .nav-cluster > .nav-group, body.nav-collapsed .nav-cluster > .nav-group.is-folded { display: none; }
+body.nav-collapsed .nav-cluster:hover > .nav-group { display: flex; position: absolute; left: calc(100% + 8px); top: 0; z-index: 60; min-width: 210px;
+  padding: 6px; background: var(--vault-console-surface); border: 1px solid var(--vault-border); border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,0.55); }
+body.nav-collapsed .nav-cluster:hover > .nav-group::before { content: ''; position: absolute; left: -12px; top: 0; bottom: 0; width: 12px; }  /* keeps the hover across the gap */
+body.nav-collapsed .nav-cluster > .nav-group .nav-item { justify-content: flex-start; padding-left: 10px; padding-right: 12px; }
+body.nav-collapsed .nav-cluster > .nav-group .nav-item .nl { display: inline; }
+body.nav-collapsed .mt-side { padding: 1px 4px; }
+
 /* ── New Releases ── */
 .card--release .card__art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card__meta { font-size: 10.5px; color: var(--vault-slate); font-family: var(--font-mono); margin-top: 2px; }
@@ -340,6 +366,7 @@ body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to 
 .card__overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 9px; display: flex; flex-direction: column; gap: 1px;
   background: linear-gradient(to top, rgba(0,0,0,0.82), rgba(0,0,0,0.45) 60%, transparent); pointer-events: none; }
 .card__overlay .card__title { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.card:hover .card__overlay .card__title { color: #fff; text-shadow: 0 0 10px rgba(201,166,255,0.85), 0 1px 3px rgba(0,0,0,0.5); }
 .card__overlay .card__sub { color: rgba(255,255,255,0.78); }
 .card--round .card__overlay { display: none; }
 .recent-group { display: flex; flex-direction: column; gap: 10px; }
@@ -370,7 +397,13 @@ body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to 
 .si-kv a { color: var(--vault-accent); }
 .si-section { grid-column: 1 / -1; margin-top: 6px; font-size: 10px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--vault-accent); }
 .si-art { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.si-art img, .si-art .si-noart { width: min(420px, 100%); aspect-ratio: 1; object-fit: contain; background: var(--vault-console-raised); border-radius: 6px; }
+/* The picture fits the tab's height, so the Artwork tab never scrolls (operator, Thu 03 Dec 2026) */
+.si-body:has(.si-art) { overflow: hidden; }
+.si-art { height: 100%; }
+.si-art img, .si-art .si-noart { flex: 1 1 auto; min-height: 0; max-height: 420px; width: auto; max-width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--vault-console-raised); border-radius: 6px; }
+.si-art .row { width: 100%; flex-shrink: 0; }
+.si-head { position: relative; padding-right: 30px; }
+.si-close { position: absolute; top: -6px; right: -8px; }
 .si-lyrics { width: 100%; height: 100%; min-height: 360px; resize: none; font-size: 13px; line-height: 1.5; }
 .si-foot { display: flex; align-items: center; gap: 8px; }
 .si-foot .grow { flex: 1; }
@@ -398,3 +431,4 @@ body.nav-collapsed .nav-group.is-folded { display: flex; }      /* collapsed to 
 .nfm-prompt:hover { opacity: 1; color: var(--text, #fff); }
 .card.is-dimmed { opacity: .45; }
 .brand-logo { border-radius: 50%; flex: none; }
+body.nav-collapsed #nav { position: relative; z-index: 30; }   /* the flyouts paint over the page */
