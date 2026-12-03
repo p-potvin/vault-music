@@ -645,6 +645,7 @@
         el('win-min').addEventListener('click', () => window.vm.windowMinimize());
         el('win-max').addEventListener('click', () => window.vm.windowToggleMaximize());
         el('win-close').addEventListener('click', () => window.vm.windowClose());
+        if (window.vm.onTopbarHover) window.vm.onTopbarHover((on) => document.body.classList.toggle('topbar-hover', on));
         if (window.vm.onWindowMaximized) window.vm.onWindowMaximized((max) => {
             setIcon(el('win-max'), max ? 'restore' : 'maximize');
             el('win-max').title = max ? 'Restore' : 'Maximize';
