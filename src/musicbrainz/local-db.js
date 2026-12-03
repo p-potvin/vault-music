@@ -191,7 +191,7 @@ class LocalMusicBrainzDb {
         const cols = `r.id AS recordingId, r.gid AS recordingMbid, r.name AS title, r.length AS length, ac.name AS artist`;
         const titles = [...new Set([t, cleanTitle(t)].filter(Boolean))];
         // "Playboi Carti, Skepta" / "A feat. B": MusicBrainz credits often read differently; the first name anchors.
-        const primary = a.split(/\s*(?:,|;|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing)\s+/i)[0].trim();
+        const primary = a.split(/[,;&]|\s(?:x|feat\.?|ft\.?|featuring)\s/i)[0].trim();
         const artists = [...new Set([a, primary].filter(Boolean))];
         const steps = [];
         if (a) {

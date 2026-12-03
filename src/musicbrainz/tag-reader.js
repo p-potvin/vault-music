@@ -20,7 +20,7 @@ function cleanSongFilename(filename) {
     let title = filename.replace(/\.[^.]+$/, ''); // Remove ext
     title = title.replace(/^\s*\d{1,3}\s*[-._]\s*/i, '');
     title = title.replace(/^\s*\d{1,3}\s+/i, '');
-    title = title.replace(/\[(?:hq|hd|audio|official|lyrics|320kbps|flac|\d+kbps)[^\]]*\]/gi, '');
+    title = title.replace(/\[(?:hq|hd|audio|official|lyrics|320kbps|flac|\d+kbps)[^\][]*\]/gi, '');
     title = title.replace(/\((?:official video|official audio|lyrics|audio|visualizer|remastered|mono|stereo)\)/gi, '');
     return title.trim();
 }
