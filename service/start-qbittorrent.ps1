@@ -1,21 +1,30 @@
 # Start Dedicated VaultStreaming qBittorrent Instance
 
 $ErrorActionPreference = 'Stop'
-$ProfileDir = Join-Path $env:APPDATA 'qBittorrent_VaultStreaming'
-$WebUiUrl = 'http://127.0.0.1:8082/api/v2/app/version'
+# The instance that holds the music torrents is the %LOCALAPPDATA% profile (the one runnable 37 starts). A second,
+# stale profile under %APPDATA% was started from here until Wed 02 Dec 2026: started first at login, it took port 8082
+# and the real instance's WebUI failed to bind, so requests could not be added.
+$ProfileDir = Join-Path $env:LOCALAPPDATA 'qBittorrent_VaultStreaming'
 $ExePath = 'C:\Program Files\qBittorrent\qbittorrent.exe'
+$envFile = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
+$baseUrl = 'http://127.0.0.1:8082'
+if (Test-Path -LiteralPath $envFile) {
+    $line = Select-String -LiteralPath $envFile -Pattern '^QBITTORRENT_URL=(.+)$' | Select-Object -First 1
+    if ($line) { $baseUrl = $line.Matches[0].Groups[1].Value.Trim().Trim('"').TrimEnd('/') }
+}
+$WebUiUrl = "$baseUrl/api/v2/app/version"
 
 if (-not (Test-Path -LiteralPath $ExePath)) {
     throw "qBittorrent executable not found: $ExePath"
 }
-if (-not (Test-Path -LiteralPath (Join-Path $ProfileDir 'qBittorrent\qBittorrent.ini'))) {
+if (-not (Test-Path -LiteralPath (Join-Path $ProfileDir 'qBittorrent\config\qBittorrent.ini'))) {
     throw "VaultStreaming qBittorrent profile is not configured: $ProfileDir"
 }
 
 $existing = Get-Process qbittorrent -ErrorAction SilentlyContinue | Where-Object {
     try {
         $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId = $($_.Id)").CommandLine
-        $cmd -like '*qBittorrent_VaultStreaming*'
+        $cmd -like "*$ProfileDir*"
     }
     catch { $false }
 }
@@ -39,6 +48,6 @@ for ($i = 0; $i -lt 20; $i++) {
 }
 
 if (-not $version) {
-    throw 'VaultStreaming qBittorrent did not become ready on 127.0.0.1:8082.'
+    throw "VaultStreaming qBittorrent did not become ready on $baseUrl."
 }
-Write-Host "VaultStreaming qBittorrent ready on port 8082 (version $version)."
+Write-Host "VaultStreaming qBittorrent ready on $baseUrl (version $version)."
