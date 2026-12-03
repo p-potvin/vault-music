@@ -401,6 +401,16 @@ class RequestService {
                 const t = mine.find(x => x.hash === e.hash);
                 if (t && t.total_size > 0) await this._trim(r, e, t.hash, 0).catch(err => this._set(r, { note: `trim: ${err.message}` }));
             }
+            // track torrents never trimmed (added stopped by an older version, or a restart cut the file-list wait):
+            // stopped without metadata they never get it, so start them; the loop above trims them once it is in
+            for (const e of (r.torrents || []).filter(x => r.onlyTitle && !x.trim && x.kept == null && !x.dropped && x.hash)) {
+                const t = mine.find(x => x.hash === e.hash);
+                if (!t) continue;
+                e.trim = true;
+                this._set(r, {});
+                if (t.total_size > 0) await this._trim(r, e, t.hash, 0).catch(err => this._set(r, { note: `trim: ${err.message}` }));
+                else if (/^(stopped|paused)DL$/.test(t.state || '')) await this.qbit.start(t.hash).catch(() => {});
+            }
             const done = mine.find(x => isComplete(x) && !this._isDropped(r, x.hash));
             if (done) {
                 if (r.status === 'downloading') await this._settle(r, done.hash, mine);
