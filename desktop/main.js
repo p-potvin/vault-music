@@ -182,6 +182,7 @@ setInterval(() => flushHistory(), 5 * 60 * 1000).unref();
 // ── Player commands from outside the window: global shortcuts and the taskbar thumbnail buttons ──
 let mainWindow = null;
 let playerPlaying = false;
+let playerFavorite = null;      // the playing song is a favorite (true / false), or no song (null)
 
 function sendCommand(cmd) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('player:command', cmd);
@@ -200,9 +201,30 @@ function icon(inside) {
     }
     return nativeImage.createFromBitmap(buf, { width: size, height: size });
 }
-const triangleRight = (x0, x1) => (x, y) => x >= x0 && x <= x1 && Math.abs(y - 8) <= (x - x0) * (6 / (x1 - x0));
-const triangleLeft = (x0, x1) => (x, y) => x >= x0 && x <= x1 && Math.abs(y - 8) <= (x1 - x) * (6 / (x1 - x0));
+// A triangle pointing right is widest at its left edge (x0) and comes to a point at x1; one pointing left is the
+// mirror. (Before Thu 03 Dec 2026 the two were swapped, so play, previous and next all pointed the wrong way.)
+const triangleRight = (x0, x1) => (x, y) => x >= x0 && x <= x1 && Math.abs(y - 8) <= (x1 - x) * (6 / (x1 - x0));
+const triangleLeft = (x0, x1) => (x, y) => x >= x0 && x <= x1 && Math.abs(y - 8) <= (x - x0) * (6 / (x1 - x0));
 const bar = (x0, x1) => (x, y) => x >= x0 && x <= x1 && y >= 2 && y <= 14;
+/** A five-pointed star centred in the 16x16 box (outer radius r, inner r * 0.45); hollow when `outline`. */
+function star(r, outline) {
+    const pts = [];
+    for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.45 : r;
+        pts.push([8 + rr * Math.cos(a), 8.6 + rr * Math.sin(a)]);
+    }
+    const inPoly = (x, y, poly) => {
+        let hit = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const [xi, yi] = poly[i], [xj, yj] = poly[j];
+            if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit;
+        }
+        return hit;
+    };
+    if (!outline) return (x, y) => inPoly(x, y, pts);
+    const inner = pts.map(([px, py]) => [8 + (px - 8) * 0.62, 8.6 + (py - 8.6) * 0.62]);
+    return (x, y) => inPoly(x, y, pts) && !inPoly(x, y, inner);
+}
 const ICONS = {};
 function icons() {
     if (!ICONS.play) {
@@ -210,6 +232,8 @@ function icons() {
         ICONS.next = icon((x, y) => bar(12, 14)(x, y) || triangleRight(2, 11)(x, y));
         ICONS.play = icon(triangleRight(3, 14));
         ICONS.pause = icon((x, y) => bar(3, 6)(x, y) || bar(10, 13)(x, y));
+        ICONS.star = icon(star(7.5, false));
+        ICONS.starOutline = icon(star(7.5, true));
     }
     return ICONS;
 }
@@ -221,6 +245,12 @@ function updateThumbar() {
         { tooltip: 'Previous (Alt+A)', icon: i.prev, click: () => sendCommand('prev') },
         { tooltip: playerPlaying ? 'Pause (Alt+S)' : 'Play (Alt+S)', icon: playerPlaying ? i.pause : i.play, click: () => sendCommand('toggle') },
         { tooltip: 'Next (Alt+D)', icon: i.next, click: () => sendCommand('next') },
+        {
+            tooltip: playerFavorite ? 'Remove from Favorites' : 'Add to Favorites',
+            icon: playerFavorite ? i.star : i.starOutline,
+            flags: playerFavorite === null ? ['disabled'] : [],
+            click: () => sendCommand('favorite'),
+        },
     ]);
 }
 
@@ -234,8 +264,14 @@ function registerShortcuts() {
 function registerIpc() {
     ipcMain.handle('history:add', (_e, event) => addHistory(event));
     ipcMain.on('player:state', (_e, state) => {
-        const playing = Boolean(state && state.isPlaying);
-        if (playing !== playerPlaying) { playerPlaying = playing; updateThumbar(); }
+        const s = state || {};
+        let changed = false;
+        if ('isPlaying' in s && Boolean(s.isPlaying) !== playerPlaying) { playerPlaying = Boolean(s.isPlaying); changed = true; }
+        if ('favorite' in s) {
+            const fav = s.favorite === null ? null : Boolean(s.favorite);
+            if (fav !== playerFavorite) { playerFavorite = fav; changed = true; }
+        }
+        if (changed) updateThumbar();
     });
     ipcMain.handle('settings:get', () => ({ ...readSettings(), serverUrl: serverUrl() }));
     ipcMain.on('window:minimize', () => mainWindow && mainWindow.minimize());

@@ -8,6 +8,72 @@
     const norm = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
     let currentView = null;
 
+    /** A song's plays: this app's own (its sidecar's `listening`) plus Apple Music's (the snapshot's library). */
+    function applyListening(it, l) {
+        it.plays_local = (l && l.plays) || 0;
+        it.skips_local = (l && l.skips) || 0;
+        it.last_played_local = (l && l.last_played) || null;
+        if (l && 'playback' in l) it.playback = l.playback || null;
+        it.plays = it.plays_local + (it.plays_apple || 0);
+        it.skips = it.skips_local + (it.skips_apple || 0);
+        const a = it.last_played_local, b = it.last_played_apple || null;
+        it.last_played = a && b ? (a > b ? a : b) : (a || b);
+    }
+    window.applyListening = applyListening;
+
+    /**
+     * Apple Music's plays and favourites (vault-music's /apple-music-local/stats, read from the library snapshot),
+     * matched to the library by artist + title. Plays add to this app's own; an Apple favourite is added to the
+     * Favorites once (its Apple id is remembered, so removing it here sticks).
+     */
+    let appleStats = [];
+    function matchTrack(t) {
+        const k = `${normKey(t.artist)}|${normKey(t.title)}`;
+        let it = LIB.byArtistTitle.get(k);
+        if (!it) {
+            const same = LIB.byTitle.get(normKey(t.title)) || [];
+            if (same.length === 1 && normKey(same[0].artist).split(' ').some(w => w.length > 2 && normKey(t.artist).includes(w))) it = same[0];
+        }
+        return it || null;
+    }
+    function applyAppleStats() {
+        for (const it of LIB.items) { it.plays_apple = 0; it.skips_apple = 0; it.last_played_apple = null; }
+        if (!appleStats.length) {     // no stats (none yet, or the server did not answer): the app's own plays only
+            for (const it of LIB.items) {
+                if (it.plays_local !== undefined) applyListening(it, { plays: it.plays_local, skips: it.skips_local, last_played: it.last_played_local });
+            }
+            return { matched: 0, added: 0 };
+        }
+        const seen = new Set(SETTINGS.appleFavoritesImported || []);
+        const favs = new Set(SETTINGS.favorites || []);
+        let matched = 0, added = 0;
+        for (const t of appleStats) {
+            const it = matchTrack(t);
+            if (!it) continue;
+            matched++;
+            it.plays_apple += t.plays || 0;
+            it.skips_apple += t.skips || 0;
+            if (t.lastPlayed && (!it.last_played_apple || t.lastPlayed > it.last_played_apple)) it.last_played_apple = t.lastPlayed;
+            if (t.favorite && !seen.has(t.id)) {
+                seen.add(t.id);
+                if (!favs.has(it.path)) { favs.add(it.path); added++; }
+            }
+        }
+        for (const it of LIB.items) {
+            if (it.plays_local !== undefined || it.plays_apple) applyListening(it, { plays: it.plays_local, skips: it.skips_local, last_played: it.last_played_local });
+        }
+        if (seen.size !== (SETTINGS.appleFavoritesImported || []).length) {
+            SETTINGS.appleFavoritesImported = [...seen];
+            SETTINGS.favorites = [...favs];
+            saveSettings();
+            if (added) {
+                window.dispatchEvent(new CustomEvent('vault-music-favorites'));
+                showToast(`${added} Apple Music favorite${added === 1 ? '' : 's'} added to Favorites`);
+            }
+        }
+        return { matched, added };
+    }
+
     function indexLibrary(items) {
         LIB.items = items;
         LIB.byId = new Map(items.map(i => [i.id, i]));
@@ -26,13 +92,13 @@
 
     async function loadListening(items = LIB.items) {
         const local = items.filter(i => i.local);
-        for (const it of local) if (it.plays === undefined) Object.assign(it, { plays: 0, skips: 0, last_played: null });
+        for (const it of local) if (it.plays_local === undefined) applyListening(it, null);
         const paths = local.map(i => i.path);
         for (let i = 0; i < paths.length; i += 400) {
             const got = await window.vm.listening(paths.slice(i, i + 400));
             for (const [p, l] of Object.entries(got || {})) {
                 const it = LIB.byPath.get(norm(p));
-                if (it) Object.assign(it, { plays: l.plays || 0, skips: l.skips || 0, last_played: l.last_played || null, playback: l.playback || null });
+                if (it) applyListening(it, { ...l, playback: l.playback || null });
             }
         }
     }
@@ -51,6 +117,15 @@
             LIB.apple = [];
             console.warn('[app] Apple Music playlists:', e.message);
         }
+        try {
+            const s = await api('/api/v1/downloads/apple-music-local/stats', { timeout: 90000 });
+            appleStats = Array.isArray(s.tracks) ? s.tracks : [];
+        } catch (e) {
+            appleStats = [];
+            console.warn('[app] Apple Music plays / favorites:', e.message);
+        }
+        // every refresh (start-up, the snapshot refresh, a new server address) applies them, and the lists re-index
+        if (LIB.items.length) applyAppleStats();
     }
 
     /** Loads the library; `quiet` (the live refresh) keeps the one shown when the server does not answer. */
@@ -69,7 +144,10 @@
         const fresh = [];
         for (const it of res.items) {
             const old = before.get(norm(it.path));
-            if (old && old.plays !== undefined) Object.assign(it, { plays: old.plays, skips: old.skips, last_played: old.last_played, playback: old.playback || null });
+            if (old && old.plays_local !== undefined) {
+                Object.assign(it, { plays_apple: old.plays_apple || 0, skips_apple: old.skips_apple || 0, last_played_apple: old.last_played_apple || null });
+                applyListening(it, { plays: old.plays_local, skips: old.skips_local, last_played: old.last_played_local, playback: old.playback || null });
+            }
             else fresh.push(it);
         }
         indexLibrary(res.items);

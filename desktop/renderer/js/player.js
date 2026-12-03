@@ -20,6 +20,7 @@
     let isShuffle = false;
     let repeatMode = 'off';
     let shuffledIndices = [];
+    let shuffleFor = null;           // the list the shuffle order was built for (rebuilt only when the list changes)
     let shufflePos = -1;
     let isMuted = false;
     let prevVolume = 0.8;
@@ -28,6 +29,7 @@
     let audioCtx = null;
     let analyser = null;
     let gainNode = null;
+    let played = [];                 // the songs played this session, oldest first (the queue panel shows them above)
     let upNext = [];                 // the queue: songs played before the rest of the list (Play Next / Play Later)
     let currentContext = null;       // what the song was played from (a list key), for the history and the title link
 
@@ -192,20 +194,36 @@
         }
     }
 
+    /** One song (artist + title), whatever copy of it: the library holds the same song in several folders. */
+    function songKey(it) {
+        if (!it) return '';
+        const t = normKey(window.musicTitleOf ? musicTitleOf(it) : it.title);
+        return t ? `${normKey(it.artist)}|${t}` : '';
+    }
+
+    /**
+     * A random order of the whole list, with one copy of each song (operator, Thu 03 Dec 2026: repeats in a 3,000-song
+     * shuffle; ~13 % of the library is a second copy of a song kept in another folder). The song starting the shuffle
+     * goes first. Built once per list: playing on never rebuilds it, so no song comes back before the others.
+     */
     function buildShuffleQueue(startIdx) {
-        shuffledIndices = currentPlaylist.map((_, i) => i);
+        const keep = new Map();
+        currentPlaylist.forEach((it, i) => {
+            const k = songKey(it) || `#${i}`;
+            if (!keep.has(k) || i === startIdx) keep.set(k, i);
+        });
+        shuffledIndices = [...keep.values()];
         for (let i = shuffledIndices.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [shuffledIndices[i], shuffledIndices[j]] = [shuffledIndices[j], shuffledIndices[i]];
         }
         if (startIdx >= 0 && startIdx < currentPlaylist.length) {
             const pos = shuffledIndices.indexOf(startIdx);
-            if (pos !== -1) {
-                shuffledIndices.splice(pos, 1);
-                shuffledIndices.unshift(startIdx);
-            }
+            if (pos !== -1) shuffledIndices.splice(pos, 1);
+            shuffledIndices.unshift(startIdx);
         }
         shufflePos = 0;
+        shuffleFor = currentPlaylist;
     }
 
     // ── UI ──
@@ -226,6 +244,7 @@
         btn.classList.toggle('is-on', on);
         btn.title = on ? 'Remove from Favorites' : 'Add to Favorites';
         btn.disabled = !item;
+        if (window.vm.playerState) window.vm.playerState({ favorite: item ? on : null });   // the taskbar's star
     }
     window.addEventListener('vault-music-favorites', updateFavoriteButton);
     window.addEventListener('vault-music-retag', () => {            // Song Info rewrote the playing song's tags
@@ -295,8 +314,14 @@
         currentIndex = (index + currentPlaylist.length) % currentPlaylist.length;
         const item = currentPlaylist[currentIndex];
         const a = getAudio();
-        if (isShuffle && (shuffledIndices.length !== currentPlaylist.length || !shuffledIndices.includes(currentIndex))) {
-            buildShuffleQueue(currentIndex);
+        if (item && played[played.length - 1] !== item) {
+            played.push(item);
+            if (played.length > 200) played.splice(0, played.length - 200);
+        }
+        if (isShuffle) {
+            const pos = shuffleFor === currentPlaylist ? shuffledIndices.indexOf(currentIndex) : -1;
+            if (pos === -1) buildShuffleQueue(currentIndex);
+            else shufflePos = pos;
         }
         const src = sourceOf(item);
         if (/^https?:/.test(src)) a.crossOrigin = 'anonymous'; else a.removeAttribute('crossorigin');
@@ -345,12 +370,14 @@
         if (isShuffle && shuffledIndices.length) {
             shuffledIndices = shuffledIndices.map(i => (i > currentIndex ? i + 1 : i));
             shuffledIndices.splice(shufflePos + 1, 0, currentIndex + 1);
+            shuffleFor = currentPlaylist;
         }
     }
 
     /** The next position in the list (shuffle-aware), skipping songs marked "skip when shuffling". */
     function advance(step) {
         if (!isShuffle) return currentIndex + step;
+        if (shuffleFor !== currentPlaylist || !shuffledIndices.length) buildShuffleQueue(currentIndex);
         let pos = shufflePos;
         for (let n = 0; n < shuffledIndices.length; n++) {
             pos = (pos + step + shuffledIndices.length) % shuffledIndices.length;
@@ -475,6 +502,17 @@
                 ? shuffledIndices.slice(shufflePos + 1)
                 : currentPlaylist.map((_, i) => i).slice(currentIndex + 1);
             return idx.slice(0, n).map(i => currentPlaylist[i]).filter(Boolean);
+        },
+        /** The songs played before this one this session, oldest first (at most n). */
+        previous(n = 50) {
+            const before = played[played.length - 1] === currentPlaylist[currentIndex] ? played.slice(0, -1) : played.slice();
+            return before.slice(-n);
+        },
+        /** Plays a song again from the history: in the list when it is there, otherwise right now. */
+        playPrevious(item) {
+            if (currentPlaylist.includes(item)) { Player.playUpcoming(item); return; }
+            upNext.unshift(item);
+            nextTrack();
         },
         /** Jumps to a song of the list's "next from" part. */
         playUpcoming(item) {
@@ -684,6 +722,10 @@
                 if (cmd === 'prev') prevTrack();
                 else if (cmd === 'next') nextTrack();
                 else if (cmd === 'toggle') togglePlay();
+                else if (cmd === 'favorite') {
+                    const item = currentPlaylist[currentIndex];
+                    if (item && window.toggleFavoriteItem) window.toggleFavoriteItem(item);
+                }
             });
         }
 
@@ -727,6 +769,7 @@
         currentPlaylist = items;
         currentIndex = idx;
         currentContext = 'all';
+        if (isShuffle) buildShuffleQueue(idx);     // the restored list shuffles too (it had no order until a song played)
         pendingStart = saved.currentTime || 0;
         updateTrackInfo(items[idx]);
     };
