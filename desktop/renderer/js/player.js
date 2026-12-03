@@ -300,6 +300,7 @@
 
     function updateVolumeIcon(vol) {
         setIcon(el('audio-bar-mute-btn'), (vol === 0 || isMuted) ? 'volume-mute' : (vol < 0.5 ? 'volume-low' : 'volume'));
+        el('audio-bar-mute-btn').classList.toggle('is-on', vol === 0 || isMuted);
     }
 
     // ── Playback ──

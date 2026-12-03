@@ -351,7 +351,7 @@ function extractAudioFileMetadata(filePath) {
     if (!inferredArtist && inferredAlbum && inferredAlbum.includes(' - ')) {
         const splitParts = inferredAlbum.split(' - ');
         inferredArtist = splitParts[0].trim();
-        inferredAlbum = splitParts.slice(1).join(' - ').replace(/\s*[\[(](?:19|20)\d{2}[\])].*$/i, '').replace(/\s*(?:320|192|128)[_\s]*kbps.*$/i, '').trim();
+        inferredAlbum = splitParts.slice(1).join(' - ').replace(/[\[(](?:19|20)\d{2}[\])].*$/i, '').replace(/(?:320|192|128)[_ ]{0,3}kbps.*$/i, '').trim();
     }
 
     const meta = {
@@ -394,7 +394,7 @@ function extractAudioFileMetadata(filePath) {
     meta.effectiveTitle = meta.embeddedTitle || meta.inferredTitle;
     meta.effectiveArtist = meta.embeddedArtist || meta.inferredArtist;
     meta.effectiveAlbum = meta.embeddedAlbum || meta.inferredAlbum;
-    meta.effectiveAlbumArtist = meta.embeddedAlbumArtist || (meta.effectiveArtist ? meta.effectiveArtist.split(/[,;&]|\s+feat\.\s+|\s+ft\.\s+/i)[0].trim() : '');
+    meta.effectiveAlbumArtist = meta.embeddedAlbumArtist || (meta.effectiveArtist ? meta.effectiveArtist.split(/[,;&]|\s(?:feat|ft)\.\s/i)[0].trim() : '');
 
     return meta;
 }

@@ -42,6 +42,28 @@ const { MetadataService } = require('../src/services/metadata-service');
         svc.populateLibrary(tracks, { downloadArt: false, writeNfo: false, writeJson: true, force: true });
         while (svc.status.isRunning) await new Promise(r => setTimeout(r, 10));
         assert.deepStrictEqual(matched, ['01.mp3', '02.mp3'], 'force relinks every song');
+        // A limited run (only 02.mp3) keeps the entries of files it did not process.
+        svc.populateLibrary([tracks[1]], { downloadArt: false, writeNfo: false, writeJson: true, force: true });
+        while (svc.status.isRunning) await new Promise(r => setTimeout(r, 10));
+        const after = JSON.parse(fs.readFileSync(path.join(dir, 'album.json'), 'utf8')).tracks.map(t => t.file).sort();
+        assert.deepStrictEqual(after, ['01.mp3', '02.mp3'], 'a limited run keeps the other entries');
+
+        // Covers: the gateway's own 404 is final; a missing route (FastAPI "Not Found") or no gateway falls back.
+        const realFetch = global.fetch;
+        let caa = 0;
+        svc.client.getCoverArt = async () => { caa++; return null; };
+        const answer = (status, detail) => async () => new Response(JSON.stringify({ detail }), { status });
+        global.fetch = answer(404, 'no cover');
+        await svc.fetchCover('rel', null, path.join(dir, 'c.jpg'));
+        global.fetch = answer(500, 'boom');
+        await svc.fetchCover('rel', null, path.join(dir, 'c.jpg'));
+        assert.strictEqual(caa, 0, 'a reachable gateway is final');
+        global.fetch = answer(404, 'Not Found');
+        await svc.fetchCover('rel', null, path.join(dir, 'c.jpg'));
+        global.fetch = async () => { throw new Error('ECONNREFUSED'); };
+        await svc.fetchCover('rel', null, path.join(dir, 'c.jpg'));
+        global.fetch = realFetch;
+        assert.strictEqual(caa, 2, 'no route or no gateway: the cover service');
         console.log('✅ [PASS] linked songs skipped, entries kept, force relinks');
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });

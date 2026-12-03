@@ -209,7 +209,7 @@ body.visualizer-on .topbar:hover .lcd { background: rgba(0,0,0,0.58); }
 .bar-btn--play { padding: 7px; }
 /* the right-hand buttons as white as the playback ones (operator, Thu 03 Dec 2026); purple when on */
 #audio-bar-shuffle, #audio-bar-repeat, #audio-bar-mute-btn, #audio-bar-visualizer, #audio-bar-lyrics, #audio-bar-queue { color: var(--vault-text); }
-#audio-bar-shuffle.is-on, #audio-bar-repeat.is-on, #audio-bar-visualizer.is-on, #audio-bar-queue.is-on { color: var(--vault-accent); }
+#audio-bar-shuffle.is-on, #audio-bar-repeat.is-on, #audio-bar-mute-btn.is-on, #audio-bar-visualizer.is-on, #audio-bar-queue.is-on { color: var(--vault-accent); }
 #audio-bar-repeat-one-badge { display: none; position: absolute; font-size: 8px; font-weight: 800; top: 2px; right: 1px; color: var(--vault-accent); font-family: var(--font-mono); }
 .lcd { flex: 1; max-width: 640px; min-width: 260px; height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 0; margin: 0 auto;
   background: rgba(0,0,0,0.25); border: 1px solid var(--vault-border); border-radius: 6px; overflow: hidden; }

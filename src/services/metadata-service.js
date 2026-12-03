@@ -8,7 +8,8 @@ const { generateAlbumNfo, generateArtistNfo } = require('../musicbrainz/nfo-gene
 
 class MetadataService {
     constructor(options = {}) {
-        this.localDb = new LocalMusicBrainzDb(options.raggaeUrl || config.RAGGAE_URL);
+        this.raggaeUrl = options.raggaeUrl || config.RAGGAE_URL;
+        this.localDb = new LocalMusicBrainzDb(this.raggaeUrl);
         this.client = new MusicBrainzClient({
             host: options.host || config.MUSICBRAINZ_HOST,
             rps: options.rps || config.MUSICBRAINZ_RPS
@@ -114,19 +115,23 @@ class MetadataService {
 
     /**
      * The release's cover, from vault-raggae's kept covers first (it asks the Cover Art Archive once on a miss and
-     * keeps the answer); MusicBrainz's cover service only when the gateway cannot be reached.
+     * keeps the answer); MusicBrainz's cover service only when the gateway cannot be reached or does not have the
+     * route yet (a gateway older than vault-raggae 0.45.0). Any other answer from the gateway is final.
      */
     async fetchCover(releaseMbid, releaseGroupMbid, coverPath) {
         if (releaseMbid) {
             try {
                 const q = releaseGroupMbid ? `?rg=${encodeURIComponent(releaseGroupMbid)}` : '';
-                const res = await fetch(`${config.RAGGAE_URL}/v1/music/cover/${encodeURIComponent(releaseMbid)}${q}`,
+                const res = await fetch(`${this.raggaeUrl}/v1/music/cover/${encodeURIComponent(releaseMbid)}${q}`,
                     { signal: AbortSignal.timeout(60000) });
                 if (res.ok) {
                     fs.writeFileSync(coverPath, Buffer.from(await res.arrayBuffer()));
                     return { success: true, url: res.url, source: 'gateway' };
                 }
-                if (res.status === 404) return { success: false, source: 'gateway' };
+                // The route's own 404 says "no cover"; FastAPI's generic "Not Found" means no such route.
+                let detail = '';
+                try { detail = (await res.json()).detail || ''; } catch (_) {}
+                if (!(res.status === 404 && detail === 'Not Found')) return { success: false, source: 'gateway', status: res.status };
             } catch (_) { /* gateway down: the cover service below */ }
         }
         const art = await this.client.getCoverArt(releaseMbid, releaseGroupMbid);
@@ -236,6 +241,11 @@ class MetadataService {
 
                     if (writeJson) {
                         const albumJsonPath = path.join(albumDir, 'album.json');
+                        // Entries for files this run did not process (a limited run, files outside the scan) stay.
+                        let previous = [];
+                        try { previous = JSON.parse(fs.readFileSync(albumJsonPath, 'utf8')).tracks || []; } catch (_) {}
+                        const processed = new Set(albumMatches.map(m => path.basename(m.filePath).toLowerCase()));
+                        const kept = previous.filter(t => !processed.has(String(t.file || '').toLowerCase()));
                         const albumData = {
                             album: albumTitle,
                             artist: artistName,
@@ -247,7 +257,7 @@ class MetadataService {
                                 releaseGroupMbid: primary.releaseGroupMbid,
                                 artistMbid: primary.artistMbid
                             },
-                            tracks: albumMatches.map(m => ({
+                            tracks: kept.concat(albumMatches.map(m => ({
                                 file: path.basename(m.filePath),
                                 title: m.metadata.title,
                                 artist: m.metadata.artist,
@@ -256,7 +266,7 @@ class MetadataService {
                                 recordingMbid: m.metadata.recordingMbid,
                                 releaseMbid: m.metadata.releaseMbid || null,
                                 releaseGroupMbid: m.metadata.releaseGroupMbid || null
-                            }))
+                            })))
                         };
                         fs.writeFileSync(albumJsonPath, JSON.stringify(albumData, null, 2), 'utf8');
                     }
