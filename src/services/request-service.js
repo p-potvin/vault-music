@@ -411,7 +411,8 @@ class RequestService {
                 if (t.total_size > 0) await this._trim(r, e, t.hash, 0).catch(err => this._set(r, { note: `trim: ${err.message}` }));
                 else if (/^(stopped|paused)DL$/.test(t.state || '')) await this.qbit.start(t.hash).catch(() => {});
             }
-            const done = mine.find(x => isComplete(x) && !this._isDropped(r, x.hash));
+            // a release dropped for its metadata that got it after all and finished is whole: it can still win
+            const done = mine.find(x => isComplete(x) && !this._isDropped(r, x.hash)) || mine.find(x => isComplete(x));
             if (done) {
                 if (r.status === 'downloading') await this._settle(r, done.hash, mine);
                 if (this.onTorrentFinished) {
@@ -447,7 +448,9 @@ class RequestService {
             await this.qbit.remove([torrent.hash], { deleteFiles: true }).catch(() => {});
             return false;
         }
-        if (this._isDropped(r, torrent.hash)) return false;
+        // dropped (no metadata in time) but its deletion failed and it finished anyway (Thu 03 Dec 2026: "Jump Around"
+        // and "LOVE." stayed "downloading" for a day beside a complete release nothing imported): nothing won yet,
+        // so this one does
         await this._settle(r, torrent.hash);
         return true;
     }
@@ -480,6 +483,7 @@ class RequestService {
     /** `hash` won: the request is completed, the other torrents of the race are deleted with their files. */
     async _settle(r, hash, known = null) {
         const entry = (r.torrents || []).find(e => e.hash === hash);
+        if (entry && entry.dropped) delete entry.dropped;
         this._set(r, { status: 'completed', winner: hash, hash, ...(entry ? { release: RequestService._summary(entry) } : {}) });
         this.spares.delete(r.id);
         let others = known;
