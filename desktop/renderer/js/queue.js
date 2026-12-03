@@ -57,6 +57,7 @@
         toggle(force) {
             const p = panel();
             const open = typeof force === 'boolean' ? force : p.hidden;
+            if (open && window.LyricsPanel) LyricsPanel.toggle(false);       // one sidebar at a time
             p.hidden = !open;
             el('audio-bar-queue').classList.toggle('is-on', open);
             if (open) render();

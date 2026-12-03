@@ -238,6 +238,16 @@ body.visualizer-on .topbar:not(:hover) .lcd { background: transparent; border-co
 .queue-panel__head h3 { margin: 0; flex: 1; font-size: 14px; }
 .queue-panel__list { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
 .queue-panel__label { font-size: 9.5px; font-family: var(--font-mono); text-transform: uppercase; color: var(--vault-slate); letter-spacing: 0.05em; padding: 10px 8px 4px; }
+.lyrics-panel__song { display: flex; flex-direction: column; padding: 0 16px 8px; font-size: 12px; }
+.lyrics-panel__song span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyrics-panel__song .muted { font-size: 10.5px; }
+.lyrics-panel__body { flex: 1; overflow-y: auto; padding: 8px 18px 40vh; font-size: 14px; line-height: 1.5; }
+.lyrics-panel__body .ly-line { margin: 0 0 10px; color: var(--vault-text); white-space: pre-wrap; }
+.lyrics-panel__body .ly-line.is-gap { min-height: 0.8em; margin-bottom: 4px; }
+.lyrics-panel__body.is-synced .ly-line { color: var(--vault-slate); cursor: pointer; transition: color 0.2s, opacity 0.2s; opacity: 0.75; }
+.lyrics-panel__body.is-synced .ly-line:hover { opacity: 1; }
+.lyrics-panel__body.is-synced .ly-line.is-active { color: #fff; opacity: 1; font-weight: 600; }
+.lyrics-panel__source { padding: 6px 16px 10px; font-size: 9.5px; font-family: var(--font-mono); text-transform: uppercase; color: var(--vault-slate); letter-spacing: 0.05em; border-top: 1px solid var(--vault-hover); }
 .q-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 5px; font-size: 12px; cursor: default; }
 .q-row:hover { background: var(--vault-hover); }
 .q-row.is-now { color: var(--vault-accent); }
@@ -266,6 +276,9 @@ body.visualizer-on .topbar:not(:hover) .lcd { background: transparent; border-co
 /* ── Mon 30 Nov 2026: row artwork, centred favourite, links, collapsible sidebar (Ctrl+B) ── */
 .mt-cell--favorite { justify-content: center; }
 .mt-head--favorite { text-align: center; }
+.mt-cell--meter { height: 16px; display: flex; align-items: flex-end; justify-content: center; gap: 1px; overflow: visible; }
+.mt-cell--meter i { width: 2px; height: 100%; background: #fff; border-radius: 1px; opacity: 0.92; transform-origin: bottom; transform: scaleY(0.12); }
+.audio-track-row:not(.is-current) .mt-cell--meter i { display: none; }
 .mt-cell--art { width: 32px; height: 32px; border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); }
 .mt-cell--art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mt-cell--art.is-empty::before { content: '♪'; color: var(--vault-slate); opacity: 0.5; font-size: 13px; }

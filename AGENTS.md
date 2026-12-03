@@ -68,6 +68,11 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   (`/v1/music/tracks/refresh`). Options (start / stop at, skip when shuffling, volume adjust) live in the song's sidecar
   under `playback` (desktop `music:set-playback`), applied by the player.
 - The queue (Play Next / Play Later) is the player's (`Player`), shown by `desktop/renderer/js/queue.js`.
+- Lyrics panel (`desktop/renderer/js/lyrics.js`, the player's lyrics button; one right sidebar at a time with the queue):
+  vault-raggae's synced LRCLIB lyrics by `vw_id` (`/api/v1/lyrics/:vwId`), else the file's lyrics (LRC stamps
+  honoured), else plain; the sung line is lit and followed, a click seeks.
+- Track lists: a fixed `meter` column between # and the cover holds the playing row's level meter (five strips, the
+  player's analyser read in dB, `tracks.js`).
 
 ## Taste pages
 

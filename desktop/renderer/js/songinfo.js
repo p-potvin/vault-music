@@ -92,7 +92,9 @@
         const it = st.item;
         const pic = st.picture ? `data:${st.picture.mime};base64,${st.picture.data}` : ((st.server && st.server.picture) || artOf(it));
         const f = (st.server && st.server.format) || {};
-        const badges = [String(f.codec || it.codec || '').toUpperCase(), f.bitRate ? `${Math.round(f.bitRate / 1000)} kbps` : null,
+        const dur = f.duration || it.duration || 0;
+        const badges = [dur ? formatDuration(dur) : null, String(f.codec || it.codec || '').toUpperCase(),
+            f.bitRate ? `${Math.round(f.bitRate / 1000)} kbps` : null,
             f.sampleRate ? `${(f.sampleRate / 1000).toFixed(1)} kHz` : null, f.bitsPerSample ? `${f.bitsPerSample}-bit` : null].filter(Boolean).join(' · ');
         return `<div class="si-head">${pic ? `<img src="${escapeHtml(pic)}" alt="">` : `<div class="si-noart"></div>`}
             <div><h3>${escapeHtml(valueOf('title') || musicTitleOf(it))}</h3>

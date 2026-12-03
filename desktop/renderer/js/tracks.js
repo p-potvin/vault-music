@@ -448,6 +448,7 @@
     // ── Columns ──
     const COLUMN_DEFS = [
         { key: 'index', label: '#', width: '36px', fixed: true },
+        { key: 'meter', label: '', width: '16px', fixed: true },
         { key: 'art', label: '', width: '40px', fixed: true },
         { key: 'title', label: 'Title', width: 'minmax(180px, 2.2fr)', sortable: true, text: true },
         { key: 'artist', label: 'Artist', width: 'minmax(110px, 1fr)', sortable: true, text: true, link: 'artist' },
@@ -580,6 +581,7 @@
                 if (col.key === 'actions') { row.appendChild(actionsCell(item)); continue; }
                 if (col.key === 'favorite') { row.appendChild(favoriteCell(item)); continue; }
                 if (col.key === 'art') { row.appendChild(artCell(item)); continue; }
+                if (col.key === 'meter') { row.appendChild(meterCell()); continue; }
                 const cell = document.createElement('span');
                 cell.className = `mt-cell mt-cell--${col.key}${col.num ? ' mt-cell--num' : ''}`;
                 cell.dataset.col = col.key;
@@ -675,6 +677,39 @@
         const name = kind === 'album_artist' ? (item.album_artist || item.artist) : item.artist;
         return name ? { key: `artist:${name}`, title: `Go to ${name}` } : null;
     }
+
+    // ── The playing song's level meter (operator, Wed 02 Dec 2026): thin white strips between # and the cover, one
+    // per frequency band, their height the band's level in decibels (the visualizer's analyser, read as dB) ──
+    const METER_BANDS = [[1, 3], [3, 8], [8, 20], [20, 50], [50, 120]];   // FFT bins (512-point: ~90 Hz each)
+    const METER_FLOOR_DB = -88, METER_RANGE_DB = 58;                       // -88 dB = rest, -30 dB = full
+    function meterCell() {
+        const cell = document.createElement('span');
+        cell.className = 'mt-cell mt-cell--meter';
+        cell.innerHTML = METER_BANDS.map(() => '<i></i>').join('');
+        return cell;
+    }
+    (function runMeter() {
+        let db = null;
+        const levels = new Float32Array(METER_BANDS.length);
+        const frame = () => {
+            requestAnimationFrame(frame);
+            const cell = document.querySelector('.audio-track-row.is-current .mt-cell--meter');
+            if (!cell) return;
+            const an = window.getAudioAnalyser ? window.getAudioAnalyser() : null;
+            if (an && (!db || db.length !== an.frequencyBinCount)) db = new Float32Array(an.frequencyBinCount);
+            if (an) an.getFloatFrequencyData(db);
+            const bars = cell.children;
+            METER_BANDS.forEach(([lo, hi], i) => {
+                let sum = 0, n = 0;
+                if (db) for (let k = lo; k < hi && k < db.length; k++) { if (Number.isFinite(db[k])) { sum += db[k]; n++; } }
+                const target = n ? Math.min(1, Math.max(0, (sum / n - METER_FLOOR_DB) / METER_RANGE_DB)) : 0;
+                // quick to rise, slower to fall, like a level meter
+                levels[i] = target > levels[i] ? levels[i] + (target - levels[i]) * 0.6 : levels[i] + (target - levels[i]) * 0.18;
+                if (bars[i]) bars[i].style.transform = `scaleY(${Math.max(0.12, levels[i]).toFixed(3)})`;
+            });
+        };
+        requestAnimationFrame(frame);
+    })();
 
     /** The song's cover, small, between # and Title. */
     function artCell(item) {
