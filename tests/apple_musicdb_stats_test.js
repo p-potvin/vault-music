@@ -80,3 +80,39 @@ assert.strictEqual(out[2].favorite, false);       // 1 = cleared, not a favourit
 assert.strictEqual(out[2].skips, 1);
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('\nALL APPLE MUSICDB STATS TESTS PASSED');
+
+// ── the stats file beside the snapshot is not read back as a playlist; the route is tailnet-only ──
+(async () => {
+    const { AppleMusicLocalService } = require('../src/services/apple-music-local-service');
+    const snap = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-snapshot-'));
+    const lib = path.join(snap, 'Apple Music Library.musiclibrary');
+    fs.mkdirSync(lib);
+    writeDb(path.join(lib, 'Library.musicdb'), Buffer.concat([track(1, 'HOLIDAY', 'Lil Nas X', 542, 6, '2026-08-17T20:09:33Z', 2)]));
+    const svc = new AppleMusicLocalService({ sourceDir: snap, backupDir: snap });
+    svc.getSnapshotStatus = () => ({ hasSnapshot: true });
+    const stats = svc.readSnapshotStats({ refresh: true });
+    assert.strictEqual(stats.favorites, 1);
+    assert.ok(fs.existsSync(path.join(snap, 'apple-music-stats.json')));
+    const scan = await svc.scanSnapshotPlaylists();
+    assert.ok(!scan.playlists.some(p => (p.tracks || []).some(t => t.plays !== undefined)), 'stats file is not a playlist');
+    fs.rmSync(snap, { recursive: true, force: true });
+
+    const express = require('express');
+    const http = require('http');
+    const { createDownloadsRouter } = require('../src/routes/downloads');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/v1/downloads', createDownloadsRouter({}, { appleMusicLocalService: svc }));
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(r => server.once('listening', r));
+    const port = server.address().port;
+    const get = (headers) => new Promise((resolve, reject) => {
+        http.get({ host: '127.0.0.1', port, path: '/api/v1/downloads/apple-music-local/stats', headers }, (res) => {
+            res.resume(); res.on('end', () => resolve(res.statusCode));
+        }).on('error', reject);
+    });
+    assert.strictEqual(await get({ 'X-Forwarded-For': '203.0.113.9' }), 403, 'a public visitor through the proxy is refused');
+    assert.notStrictEqual(await get({}), 403, 'this PC is let through');
+    server.close();
+    console.log('ALL APPLE MUSICDB STATS ROUTE TESTS PASSED');
+})().catch((e) => { console.error(e); process.exit(1); });

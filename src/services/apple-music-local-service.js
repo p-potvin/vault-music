@@ -223,7 +223,7 @@ class AppleMusicLocalService {
                 }
                 const ext = path.extname(entry.name).toLowerCase();
                 if (!['.xml', '.m3u', '.m3u8', '.txt', '.json'].includes(ext)) continue;
-                if (entry.name === INDEX_FILE || entry.name === 'snapshot_manifest.json') continue;
+                if (entry.name === INDEX_FILE || entry.name === STATS_FILE || entry.name === 'snapshot_manifest.json') continue;
                 try {
                     const parsed = this._parsePlaylistFile(fullPath);
                     if (parsed && parsed.tracks && parsed.tracks.length > 0 && !seenIds.has(parsed.id)) {

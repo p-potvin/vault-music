@@ -37,8 +37,13 @@
         return it || null;
     }
     function applyAppleStats() {
-        if (!appleStats.length) return { matched: 0, added: 0 };
         for (const it of LIB.items) { it.plays_apple = 0; it.skips_apple = 0; it.last_played_apple = null; }
+        if (!appleStats.length) {     // no stats (none yet, or the server did not answer): the app's own plays only
+            for (const it of LIB.items) {
+                if (it.plays_local !== undefined) applyListening(it, { plays: it.plays_local, skips: it.skips_local, last_played: it.last_played_local });
+            }
+            return { matched: 0, added: 0 };
+        }
         const seen = new Set(SETTINGS.appleFavoritesImported || []);
         const favs = new Set(SETTINGS.favorites || []);
         let matched = 0, added = 0;
@@ -119,6 +124,8 @@
             appleStats = [];
             console.warn('[app] Apple Music plays / favorites:', e.message);
         }
+        // every refresh (start-up, the snapshot refresh, a new server address) applies them, and the lists re-index
+        if (LIB.items.length) applyAppleStats();
     }
 
     /** Loads the library; `quiet` (the live refresh) keeps the one shown when the server does not answer. */
@@ -369,7 +376,6 @@
             const [shared] = await Promise.all([api('/api/v1/profiles/playlists/all').catch(() => []), reloadApple()]);
             LIB.shared = Array.isArray(shared) ? shared : [];
             indexLibrary(LIB.items);
-            applyAppleStats();
             window.restoreAudio(LIB.items);
         }
         App.go('listen', {}, { replace: true });

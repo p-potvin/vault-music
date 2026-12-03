@@ -1,4 +1,5 @@
 const express = require('express');
+const { tailnetOnly } = require('../middleware/tailnet-only');
 
 function createDownloadsRouter(downloadService, options = {}) {
     const router = express.Router();
@@ -171,7 +172,8 @@ function createDownloadsRouter(downloadService, options = {}) {
      * Plays, skips, last play and favourite state of the Apple Music tracks that were played or are favourites,
      * from the snapshot's library database (no data export needed).
      */
-    router.get('/apple-music-local/stats', (req, res) => {
+    // the operator's listening history: loopback / tailnet only, never through the public gateway
+    router.get('/apple-music-local/stats', tailnetOnly, (req, res) => {
         if (!appleMusicLocalService) {
             return res.status(500).json({ error: 'Apple Music Local Service not configured' });
         }
