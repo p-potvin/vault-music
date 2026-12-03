@@ -215,6 +215,23 @@ async function main() {
     assert.strictEqual(le.trim, false);
     assert.ok(/1 of 2/.test(le.kept), le.kept);
     assert.deepStrictEqual(started, [le.hash], 'started once trimmed');
+    // a track torrent an older version added stopped and never trimmed (no `kept`): started to fetch its metadata,
+    // then trimmed by the poll once its file list is in
+    const orphan = svc4.add({ kind: 'track', artist: 'Mac Miller', title: 'Self Care' }).request;
+    const oh = 'c'.repeat(40);
+    svc4._set(orphan, { status: 'downloading', onlyTitle: 'Self Care', torrents: [{ n: 1, tag: `vmreq-${orphan.id}-1`, hash: oh }] });
+    torrents.push({ hash: oh, tags: `vault-music, vmreq-${orphan.id}, vmreq-${orphan.id}-1`, state: 'stoppedDL', progress: 0, total_size: 0 });
+    started.length = 0;
+    late = [];
+    await svc4.poll();
+    assert.deepStrictEqual(started, [oh], 'stopped without metadata: started so it can fetch it');
+    assert.strictEqual(orphan.torrents[0].trim, true);
+    Object.assign(torrents[torrents.length - 1], { state: 'stoppedDL', total_size: 100 });
+    late = [{ index: 0, name: 'Swimming/06 Wings.flac' }, { index: 1, name: 'Swimming/05 Self Care.flac' }];
+    started.length = 0;
+    await svc4.poll();
+    assert.ok(/1 of 2/.test(orphan.torrents[0].kept), orphan.torrents[0].kept);
+    assert.deepStrictEqual(started, [oh], 'trimmed, then started');
     const cancelMe = svc3.add({ kind: 'album', artist: 'Bones', album: 'Cancel' }).request;
     svc3._set(cancelMe, { status: 'waiting' });
     svc3.cancel(cancelMe.id);

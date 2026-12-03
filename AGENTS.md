@@ -47,7 +47,9 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   searches it again once qBittorrent answers, and fails it after 3 tries.
 - A track request's torrent is added running with `stopCondition=MetadataReceived` (never added stopped: a stopped
   magnet never fetches its metadata), trimmed to the files named after the title, then started; a file list that
-  takes longer than 20 s is trimmed by the poll (`entry.trim`).
+  takes longer than 20 s is trimmed by the poll (`entry.trim`). The poll also adopts a track torrent never trimmed
+  (no `kept`: added stopped by an older version, or a restart cut the wait): started if stopped without metadata,
+  then trimmed.
 - What is imported: a track request's files named after the title (the others were set to "do not download", so
   they never reach the disk), an album request's folder when the torrent holds several (a discography), else the
   whole torrent (no file / folder matches, one folder, artist requests, torrents no request added). The completed
