@@ -582,10 +582,7 @@
             const item = currentPlaylist[currentIndex];
             if (item && window.toggleFavoriteItem) window.toggleFavoriteItem(item);
         });
-        el('audio-bar-lyrics').addEventListener('click', () => {
-            const item = currentPlaylist[currentIndex];
-            if (item && window.SongInfo) SongInfo.open(item, currentPlaylist, 'lyrics');
-        });
+        el('audio-bar-lyrics').addEventListener('click', () => window.LyricsPanel && LyricsPanel.toggle());
         el('audio-bar-queue').addEventListener('click', () => window.QueuePanel && QueuePanel.toggle());
 
         // the song in the player: links, and the song's own menu on a right-click (operator, Tue 01 Dec 2026)
@@ -737,6 +734,7 @@
     window.getAudioPlaylist = () => ({ items: currentPlaylist, currentIndex, isPlaying, isShuffle, repeatMode });
     window.getAudioAnalyser = getAnalyser;
     window.getCurrentAudioItem = () => currentPlaylist[currentIndex] || null;
+    window.getAudioElement = getAudio;
     window.toggleAudioPlay = togglePlay;
 
     document.addEventListener('DOMContentLoaded', setupListeners);
