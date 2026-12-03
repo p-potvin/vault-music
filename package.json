@@ -1,6 +1,6 @@
 {
   "name": "vault-music",
-  "version": "1.8.3",
+  "version": "1.9.0",
   "description": "VaultWares Music Streaming, Local Metadata Server, and Download Manager",
   "main": "src/server.js",
   "scripts": {

@@ -54,7 +54,7 @@
         const { path, listening: l } = e.detail || {};
         const item = LIB.byPath.get(norm(path));
         if (!item || !l) return;
-        Object.assign(item, { plays: l.plays || 0, skips: l.skips || 0, last_played: l.last_played || null });
+        window.applyListening(item, l);
         const row = document.querySelector(`.audio-track-row[data-path="${CSS.escape(norm(path))}"]`);
         if (row) for (const key of ['plays', 'skips', 'last_played']) {
             const cell = row.querySelector(`[data-col="${key}"] .mt-text`);

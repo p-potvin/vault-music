@@ -148,11 +148,37 @@ function createDownloadsRouter(downloadService, options = {}) {
         try {
             const snapshotResult = await appleMusicLocalService.createSafeSnapshot();
             const scanResult = await appleMusicLocalService.scanSnapshotPlaylists();
+            let stats = null;
+            try {
+                const s = appleMusicLocalService.readSnapshotStats({ refresh: true });
+                stats = s.success ? { played: s.played, favorites: s.favorites, plays: s.plays, libraryTracks: s.libraryTracks }
+                    : { error: s.error };
+            } catch (err) {
+                stats = { error: err.message };
+            }
             res.json({
                 snapshot: snapshotResult,
                 playlists: scanResult.playlists || [],
-                totalPlaylists: scanResult.totalPlaylists || 0
+                totalPlaylists: scanResult.totalPlaylists || 0,
+                stats,
             });
+        } catch (err) {
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    /**
+     * Plays, skips, last play and favourite state of the Apple Music tracks that were played or are favourites,
+     * from the snapshot's library database (no data export needed).
+     */
+    router.get('/apple-music-local/stats', (req, res) => {
+        if (!appleMusicLocalService) {
+            return res.status(500).json({ error: 'Apple Music Local Service not configured' });
+        }
+        try {
+            const s = appleMusicLocalService.readSnapshotStats();
+            if (!s.success) return res.status(404).json({ error: s.error });
+            res.json(s);
         } catch (err) {
             res.status(500).json({ error: err.message });
         }

@@ -1,10 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
-const { readPlaylists } = require('./apple-musicdb-parser');
+const { readPlaylists, readTrackStats } = require('./apple-musicdb-parser');
 
 const SKIP_DIRS = new Set(['media', 'artwork', 'artwork_originals']);
 const INDEX_FILE = 'snapshot_index.json';
+const STATS_FILE = 'apple-music-stats.json';
 const MUSICDB_REL = path.join('Apple Music Library.musiclibrary', 'Library.musicdb');
 
 class AppleMusicLocalService {
@@ -151,6 +152,36 @@ class AppleMusicLocalService {
      * Scans the safe snapshot for playlists. Apple Music playlists come from
      * the library database; exported .xml/.m3u/.json/.txt files are also read.
      */
+    /**
+     * Plays, skips, last play and favourites of every played or favourite track, read from the snapshot's library
+     * database and kept in ``apple-music-stats.json`` beside it (re-read when the database changes).
+     */
+    readSnapshotStats({ refresh = false } = {}) {
+        const musicDbPath = path.join(this.backupDir, MUSICDB_REL);
+        const statsPath = path.join(this.backupDir, STATS_FILE);
+        if (!fs.existsSync(musicDbPath)) return { success: false, error: 'No Apple Music library in the snapshot', tracks: [] };
+        const dbTime = fs.statSync(musicDbPath).mtime.toISOString();
+        if (!refresh) {
+            try {
+                const kept = JSON.parse(fs.readFileSync(statsPath, 'utf8'));
+                if (kept && kept.libraryModified === dbTime && Array.isArray(kept.tracks)) return { success: true, ...kept };
+            } catch (_) {}
+        }
+        const all = readTrackStats(musicDbPath);
+        const tracks = all.filter((t) => t.plays > 0 || t.favorite).map(({ id, ...t }) => ({ id, ...t }));
+        const out = {
+            updatedAt: new Date().toISOString(),
+            libraryModified: dbTime,
+            libraryTracks: all.length,
+            played: tracks.filter((t) => t.plays > 0).length,
+            favorites: tracks.filter((t) => t.favorite).length,
+            plays: tracks.reduce((n, t) => n + t.plays, 0),
+            tracks,
+        };
+        try { fs.writeFileSync(statsPath, JSON.stringify(out)); } catch (_) {}
+        return { success: true, ...out };
+    }
+
     async scanSnapshotPlaylists({ includeSystem = false } = {}) {
         const snapshot = this.getSnapshotStatus();
         if (!snapshot.hasSnapshot) {
