@@ -169,6 +169,39 @@ async function main() {
     assert.strictEqual(svc2.splitFiles(tOf(albumReq, 'Punk'), oneFolder), null, 'one folder: the album, all of it');
     assert.strictEqual(svc2.splitFiles({ hash: 'd'.repeat(40), tags: 'vault-music' }, disco), null, 'no request: everything');
     console.log('✓ requests: a track keeps its file, an album its folder of a discography; the other songs are extras');
+
+    // ── qBittorrent unreachable: nothing could be added, so the request waits, then is searched again ──
+    let down = true;
+    const qbitDown = { ...qbit,
+        add: async (url, opts) => { if (down) throw new Error('fetch failed'); return qbit.add(url, opts); },
+        torrents: async (o) => { if (down) throw new Error('fetch failed'); return qbit.torrents(o); } };
+    const svc3 = new RequestService({ reconstructor: recon2, qbit: qbitDown, storePath: store + '.3', autoStart: false });
+    svc3._findTorrent = svc._findTorrent;
+    const req = svc3.add({ kind: 'album', artist: 'Bones', album: 'Waiting' }).request;
+    await svc3._pump();
+    assert.strictEqual(req.status, 'waiting', 'every add failed: waiting, not downloading');
+    assert.ok(/fetch failed/.test(req.note), req.note);
+    await svc3.poll().catch(() => {});
+    assert.strictEqual(req.status, 'waiting', 'still down: still waiting');
+    down = false;
+    const n = added.length;
+    await svc3.poll();
+    await svc3._pump();
+    assert.strictEqual(req.status, 'downloading', 'qBittorrent back: searched again and added');
+    assert.strictEqual(added.length - n, 2);
+    // a request left in "downloading" by the old code with every add failed is moved to waiting by the poll
+    const old = svc3.add({ kind: 'album', artist: 'Bones', album: 'Old' }).request;
+    svc3._set(old, { status: 'downloading', torrents: [{ n: 1, tag: 'x', hash: null, dropped: 'add failed: fetch failed' }] });
+    await svc3.poll();
+    assert.strictEqual(old.status, 'waiting');
+    for (let i = 0; i < 3; i++) { svc3._set(old, { status: 'downloading', torrents: [{ n: 1, dropped: 'add failed: x' }] }); await svc3.poll(); }
+    assert.strictEqual(old.status, 'failed', 'given up after the retries');
+    const cancelMe = svc3.add({ kind: 'album', artist: 'Bones', album: 'Cancel' }).request;
+    svc3._set(cancelMe, { status: 'waiting' });
+    svc3.cancel(cancelMe.id);
+    await svc3.poll();
+    assert.strictEqual(cancelMe.status, 'cancelled', 'a waiting request can be cancelled and is not searched again');
+    console.log('✓ requests: qBittorrent unreachable: waiting, searched again when it answers, failed after 3 tries');
 }
 
 main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch((err) => {

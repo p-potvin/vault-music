@@ -15,9 +15,12 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 
 - `VaultMusic` task → `service/start-service.ps1`, which now also launches the
   dedicated qBittorrent instance before starting the API.
-- `VaultStreaming-qBittorrent` task → isolated qBittorrent profile
-  (`%APPDATA%\qBittorrent_VaultStreaming`), WebUI on **8082**. The user's own
-  qBittorrent runs separately on **8081** — never target 8081 from app code.
+- `VaultStreaming-qBittorrent` (runnable 37) → isolated qBittorrent profile
+  `%LOCALAPPDATA%\qBittorrent_VaultStreaming` (the one holding the music torrents), WebUI on **8082**;
+  `service/start-qbittorrent.ps1` starts the same profile when it is not running. A stale profile under
+  `%APPDATA%\qBittorrent_VaultStreaming` was started from there until Wed 02 Dec 2026: started first at login, it
+  took 8082 and the real instance's WebUI failed to bind. The user's own qBittorrent runs separately on **8081** —
+  never target 8081 from app code.
 - `VaultMusic-AppleMusicRefresh` task → `service/refresh-apple-music-snapshot.ps1`,
   daily at 11:00 with a 30 minute cap.
 
@@ -40,7 +43,8 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   race: the first to finish is imported, the other deleted with its files. One without metadata after 15 min is
   replaced by the next ranked release while spares are left; spares live in memory only (a restart loses them), and
   with none left the request waits and fails 6 h after its releases were added. No size cap (qBittorrent checks free
-  space).
+  space). When every release failed to be added (qBittorrent unreachable), the request is `waiting`; the poll
+  searches it again once qBittorrent answers, and fails it after 3 tries.
 - What is imported: a track request's files named after the title (the others were set to "do not download", so
   they never reach the disk), an album request's folder when the torrent holds several (a discography), else the
   whole torrent (no file / folder matches, one folder, artist requests, torrents no request added). The completed

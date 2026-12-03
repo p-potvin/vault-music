@@ -31,7 +31,9 @@ const config = require('../config');
 const { isComplete } = require('./qbit-client');
 
 const KINDS = new Set(['album', 'track', 'artist']);
-const ACTIVE = new Set(['queued', 'searching', 'downloading']);
+// waiting: every release failed to be added (qBittorrent unreachable); searched again once qBittorrent answers
+const ACTIVE = new Set(['queued', 'searching', 'downloading', 'waiting']);
+const MAX_ADD_RETRIES = 3;
 const POLL_MS = 30000;
 const METADATA_WAIT_MS = 120000;
 const RACE_SIZE = 2;
@@ -151,11 +153,12 @@ class RequestService {
         return { request, duplicate: false };
     }
 
-    /** Cancels a request not yet downloading (a downloading one is left to qBittorrent / the Downloads tab). */
+    /** Cancels a request not yet downloading, or waiting for qBittorrent (a downloading one is left to qBittorrent /
+     *  the Downloads tab). */
     cancel(id) {
         const r = this.get(id);
         if (!r) return null;
-        if (r.status === 'queued') this._set(r, { status: 'cancelled' });
+        if (r.status === 'queued' || r.status === 'waiting') this._set(r, { status: 'cancelled' });
         return r;
     }
 
@@ -274,6 +277,22 @@ class RequestService {
         this.spares.set(r.id, pool.slice(RACE_SIZE));
         this._set(r, { status: 'downloading', release: RequestService._summary(pool[0]), note, onlyTitle: onlyTitle || null, torrents: [] });
         await Promise.all(pool.slice(0, RACE_SIZE).map(x => this._addCandidate(r, x)));
+        if (RequestService._addsAllFailed(r)) this._wait(r);
+    }
+
+    /** Every release of the request failed to be added: nothing is downloading for it. */
+    static _addsAllFailed(r) {
+        const t = r.torrents || [];
+        return t.length > 0 && t.every(e => String(e.dropped || '').startsWith('add failed'));
+    }
+
+    /** Waits for qBittorrent, then is searched again (the links are not kept); failed after MAX_ADD_RETRIES. */
+    _wait(r) {
+        const tries = (r.addRetries || 0) + 1;
+        const why = (r.torrents || []).map(e => e.dropped).find(Boolean) || 'add failed';
+        this.spares.delete(r.id);
+        if (tries > MAX_ADD_RETRIES) return this._set(r, { status: 'failed', note: `qBittorrent refused every release (${why})` });
+        return this._set(r, { status: 'waiting', addRetries: tries, note: `waiting for qBittorrent (${why})` });
     }
 
     /** One release of the race: added with `vmreq-<id>` and its own `vmreq-<id>-<n>`, then found again by that tag. */
@@ -343,9 +362,19 @@ class RequestService {
      */
     async poll() {
         const downloading = this.requests.filter(r => r.status === 'downloading');
-        if (!downloading.length) return;
-        const torrents = await this.qbit.torrents({ tag: 'vault-music' });
+        const waiting = this.requests.filter(r => r.status === 'waiting');
+        if (!downloading.length && !waiting.length) return;
+        const torrents = await this.qbit.torrents({ tag: 'vault-music' });      // throws while qBittorrent is down
+        // qBittorrent answers: the requests that could not be added are searched again
+        for (const r of waiting) this._set(r, { status: 'queued', torrents: [], hash: null, note: `searched again (try ${r.addRetries || 1})` });
+        if (waiting.length) setImmediate(() => this._pump());
         for (const r of downloading) {
+            if (RequestService._addsAllFailed(r)) {  // nothing was ever added (e.g. before the waiting status existed)
+                const spares = this.spares.get(r.id) || [];
+                if (spares.length) await this._addCandidate(r, spares.shift());
+                else this._wait(r);
+                continue;
+            }
             const mine = torrents.filter(x => (r.hash && x.hash === r.hash) || tagsOf(x).includes(`vmreq-${r.id}`));
             for (const e of r.torrents || []) {
                 if (e.hash) continue;
