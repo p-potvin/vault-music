@@ -5,9 +5,9 @@
     const panel = () => el('queue-panel');
     const artOf = (it) => (it.artFile ? fileUrl(it.artFile) : (it.coverUrl || null));
 
-    function row(item, { now = false, queued = null, upcoming = false } = {}) {
+    function row(item, { now = false, queued = null, upcoming = false, previous = false } = {}) {
         const r = document.createElement('div');
-        r.className = 'q-row' + (now ? ' is-now' : '');
+        r.className = 'q-row' + (now ? ' is-now' : '') + (previous ? ' is-previous' : '');
         const art = artOf(item);
         r.innerHTML = `<div class="q-row__art">${art ? `<img src="${escapeHtml(art)}" alt="">` : ''}</div>
             <div class="q-row__text"><span>${escapeHtml(window.musicTitleOf ? musicTitleOf(item) : item.title)}</span>
@@ -29,6 +29,7 @@
             r.addEventListener('dblclick', () => Player.playQueuedNow(queued));
         }
         if (upcoming) r.addEventListener('dblclick', () => Player.playUpcoming(item));
+        if (previous) r.addEventListener('dblclick', () => Player.playPrevious(item));
         r.addEventListener('contextmenu', (e) => window.Tracks && Tracks.showSongMenu(item, [item], e));
         return r;
     }
@@ -39,16 +40,21 @@
         const now = window.getCurrentAudioItem ? getCurrentAudioItem() : null;
         const queued = Player.queue();
         const upcoming = Player.upcoming(40);
+        const previous = Player.previous ? Player.previous(50) : [];
         p.innerHTML = `<div class="queue-panel__head"><h3>Up Next</h3>
             ${queued.length ? '<button class="btn btn-sm" id="q-clear">Clear</button>' : ''}
             <button class="icon-btn" id="q-close" title="Close">${icon('close', 15)}</button></div>
             <div class="queue-panel__list" id="q-list"></div>`;
         const list = el('q-list');
         const label = (t) => { const d = document.createElement('div'); d.className = 'queue-panel__label'; d.textContent = t; list.appendChild(d); };
-        if (now) { label('Playing'); list.appendChild(row(now, { now: true })); }
+        if (previous.length) { label('Played'); previous.forEach(it => list.appendChild(row(it, { previous: true }))); }
+        let nowLabel = null;
+        if (now) { label('Playing'); nowLabel = list.lastElementChild; list.appendChild(row(now, { now: true })); }
         if (queued.length) { label(`Queued · ${queued.length}`); queued.forEach((it, i) => list.appendChild(row(it, { queued: i }))); }
         if (upcoming.length) { label('Then, from the list'); upcoming.forEach(it => list.appendChild(row(it, { upcoming: true }))); }
         if (!now && !queued.length) list.innerHTML = '<div class="empty">Nothing is playing. Right-click a song: Play Next or Play Later.</div>';
+        // the song playing sits at the top; the ones played before it are there when scrolling up
+        if (nowLabel) list.scrollTop = nowLabel.offsetTop - list.offsetTop;
         el('q-close').onclick = () => QueuePanel.toggle(false);
         if (el('q-clear')) el('q-clear').onclick = () => Player.clearQueue();
     }
