@@ -1,8 +1,33 @@
+const fs = require('fs');
 const path = require('path');
 require('dotenv').config();
 
 const primaryMusicDir = process.env.MUSIC_DIR || 'G:\\Music';
 const secondaryMusicDir = process.env.SECONDARY_MUSIC_DIR || 'I:\\Music';
+const raggaeUrl = process.env.RAGGAE_URL || 'http://127.0.0.1:8750';
+
+/**
+ * Where the songs come from. 'local': the music folders on this machine (Clopeux-Desktop). 'remote': another tailnet
+ * device (the laptop) plays Clopeux-Desktop's library through vault-raggae (/v1/music/tracks, /v1/music/stream) and
+ * keeps its own playlists, history and taste: nothing it does is written to the PC's profile. MUSIC_LIBRARY=local|remote
+ * overrides; otherwise remote when none of the music folders exist here and vault-raggae is on another machine.
+ */
+function libraryMode(dirs, url) {
+    const forced = (process.env.MUSIC_LIBRARY || '').toLowerCase();
+    if (forced === 'local' || forced === 'remote') return forced;
+    let host = '';
+    try { host = new URL(url).hostname; } catch (_) { }
+    const loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host);
+    return !loopback && !dirs.some(d => hasSong(d)) ? 'remote' : 'local';
+}
+
+/** Whether a folder holds a song (stops at the first one): an empty C:\Music (AppleMusic_Backup only) is no library. */
+function hasSong(dir, depth = 4) {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return false; }
+    if (entries.some(e => e.isFile() && /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|alac|aiff?)$/i.test(e.name))) return true;
+    return depth > 0 && entries.some(e => e.isDirectory() && !e.name.startsWith('.') && hasSong(path.join(dir, e.name), depth - 1));
+}
 
 module.exports = {
     PORT: parseInt(process.env.PORT, 10) || 8733,
@@ -16,7 +41,10 @@ module.exports = {
     MAX_LIBRARY_SIZE_GB: parseFloat(process.env.MAX_LIBRARY_SIZE_GB) || 35.0,
 
     // vault-raggae's gateway: the MusicBrainz dump and the music catalog (src/musicbrainz/local-db.js).
-    RAGGAE_URL: process.env.RAGGAE_URL || 'http://127.0.0.1:8750',
+    RAGGAE_URL: raggaeUrl,
+    LIBRARY_MODE: libraryMode([primaryMusicDir, secondaryMusicDir].filter(Boolean), raggaeUrl),
+    // remote library: this device's own listening history (one JSON event a line), never sent to the PC
+    LOCAL_HISTORY_PATH: process.env.LOCAL_HISTORY_PATH || path.join(__dirname, '..', 'data', 'history-local.jsonl'),
     MUSICBRAINZ_HOST: process.env.MUSICBRAINZ_HOST || 'musicbrainz.org',
     MUSICBRAINZ_RPS: parseFloat(process.env.MUSICBRAINZ_RPS) || 1,
 

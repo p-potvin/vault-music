@@ -67,6 +67,17 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - Library-wide: `node scripts/compress-library.js` (dry run) / `--apply`.
 - The service runs from this checkout, so switching branches changes what the live service runs on restart.
 
+## Remote library (another tailnet device, Fri 04 Dec 2026)
+
+- `config.LIBRARY_MODE`: `remote` when no music folder here holds a song and `RAGGAE_URL` is not loopback (the
+  laptop: `RAGGAE_URL=http://100.71.101.21:8750`); `MUSIC_LIBRARY=local|remote` overrides. The tests run with
+  `local` (`tests/run_tests.js`).
+- Remote: the library is Clopeux-Desktop's songs from vault-raggae `GET /v1/music/tracks` (id = `vw_id`, dot folders
+  left out); `/api/v1/stream/:id`, `/download/:id` and `/art/:albumId` relay vault-raggae's `/v1/music/stream/{vw_id}`
+  (byte ranges) and `/v1/music/art/{vw_id}`. Only reads reach the PC: history is kept here
+  (`data/history-local.jsonl`), taste pages and Not for me are empty, tag edits and matching answer 409. Playlists
+  and profiles were already per device. vault-raggae refuses history / taste / tags-refresh writes from off the PC.
+
 ## Desktop app (desktop/)
 
 - Frameless window: the player is at the top and is the title bar (window buttons through IPC `window:*`); the

@@ -15,8 +15,19 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  */
 const PAGES = new Set(['for_you', 'discover', 'new_releases']);
 
-function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default' } = {}) {
+function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote' } = {}) {
     const router = express.Router();
+
+    if (remote) {
+        // remote library: Clopeux-Desktop's taste profile is its own; this device has none (yet)
+        router.get('/taste', tailnetOnly, (req, res) => res.json({ profile: null, remote: true }));
+        router.get('/taste/not-for-me', tailnetOnly, (req, res) => res.json({ marks: [], library_hidden: {}, remote: true }));
+        router.get('/taste/pages/:page', tailnetOnly, (req, res) => {
+            if (!PAGES.has(String(req.params.page || ''))) return res.status(404).json({ error: 'page: for_you, discover or new_releases' });
+            res.json({ page: req.params.page, items: [], remote: true });
+        });
+        return router;
+    }
 
     const relay = async (res, url) => {
         try {

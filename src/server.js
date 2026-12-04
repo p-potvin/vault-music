@@ -119,7 +119,9 @@ app.get('/health', (req, res) => {
             tracks: libraryService.tracks.length,
             albums: libraryService.albums.size,
             artists: libraryService.artists.size,
-            lastScan: libraryService.lastScanTime
+            lastScan: libraryService.lastScanTime,
+            mode: config.LIBRARY_MODE,
+            remoteError: libraryService.remoteError
         },
         metadata: {
             localDbAvailable: metadataService.localDb.isAvailable,
@@ -151,14 +153,21 @@ if (require.main === module) {
         console.log(` Port / Host      : http://${config.HOST}:${config.PORT}`);
         console.log(` Tailnet Gateway  : https://music.vaultwares.ca`);
         console.log(` OpenAPI / Docs   : http://${config.HOST}:${config.PORT}/docs`);
-        console.log(` Music Directory  : ${config.MUSIC_DIR}`);
+        console.log(` Music Library    : ${config.LIBRARY_MODE === 'remote' ? `remote (${config.RAGGAE_URL})` : config.MUSIC_DIR}`);
         console.log(` Local MB DB      : ${metadataService.localDb.isAvailable ? '✓ Available' : '✗ Offline'} (vault-raggae ${config.RAGGAE_URL})`);
         console.log('======================================================================\n');
 
         // Initial scan in background
-        console.log('Indexing music library in background...');
-        libraryService.scanLibrary();
-        console.log(`✓ Indexed ${libraryService.tracks.length} track(s) across ${libraryService.albums.size} album(s).\n`);
+        if (libraryService.remote) {
+            console.log(`Remote library: Clopeux-Desktop's songs through vault-raggae (${config.RAGGAE_URL}); playlists, history and taste stay on this device.`);
+            libraryService.scanRemote().then(r => console.log(r.error
+                ? `✗ Remote library unavailable: ${r.error}\n`
+                : `✓ ${libraryService.tracks.length} track(s) across ${libraryService.albums.size} album(s) from Clopeux-Desktop.\n`));
+        } else {
+            console.log('Indexing music library in background...');
+            libraryService.scanLibrary();
+            console.log(`✓ Indexed ${libraryService.tracks.length} track(s) across ${libraryService.albums.size} album(s).\n`);
+        }
     });
 
     process.on('SIGINT', () => {

@@ -16,6 +16,11 @@ function createTagsRouter({ libraryService, tagEditor, fetchImpl = globalThis.fe
     const trackOf = (req, res) => {
         const track = libraryService.getTrack(req.params.id);
         if (!track) { res.status(404).json({ error: 'Track not found' }); return null; }
+        if (track.remote) {
+            // the file is on Clopeux-Desktop: another device plays it, it does not edit it
+            res.status(409).json({ error: "Read-only: this song is in Clopeux-Desktop's library (remote library)", readOnly: true });
+            return null;
+        }
         return track;
     };
 

@@ -42,6 +42,7 @@ function createMetadataRouter(metadataService, libraryService) {
         if (trackId && !targetPath) {
             const track = libraryService.getTrack(trackId);
             if (!track) return res.status(404).json({ error: 'Track not found' });
+            if (track.remote) return res.status(409).json({ error: "Read-only: this song is in Clopeux-Desktop's library (remote library)", readOnly: true });
             targetPath = track.filePath;
         }
 
