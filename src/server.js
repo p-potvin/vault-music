@@ -132,12 +132,14 @@ app.get('/health', (req, res) => {
 // Serve Front-End Web Client
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Fallback to index.html for SPA
-app.get('*', (req, res, next) => {
+// Fallback to index.html for SPA. Read once at start (a deploy restarts the server), so the
+// fallback does no file access per request.
+const SPA_INDEX = require('fs').readFileSync(path.join(__dirname, 'public', 'index.html'));
+app.get('/{*splat}', (req, res, next) => {   // Express 5 wildcard syntax
     if (req.path.startsWith('/api') || req.path.startsWith('/docs') || req.path.startsWith('/openapi.json')) {
         return next();
     }
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+    res.type('html').send(SPA_INDEX);
 });
 
 // Start Server

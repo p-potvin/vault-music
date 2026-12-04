@@ -168,7 +168,7 @@ function createProfilesRouter(profileService, libraryService) {
     /**
      * Remove track from playlist (supports :trackId in URL or in JSON body).
      */
-    router.delete('/playlists/:id/tracks/:trackId?', (req, res) => {
+    router.delete('/playlists/:id/tracks{/:trackId}', (req, res) => {
         const trackId = req.params.trackId || req.body?.trackId;
         if (!trackId) return res.status(400).json({ error: 'trackId is required' });
 
