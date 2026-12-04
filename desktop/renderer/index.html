@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <!-- v0.11.0 -->
+  <!-- v0.12.0 -->
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self' file: data: blob: http:; img-src 'self' file: data: blob: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Vault Music</title>
@@ -14,10 +14,22 @@
   <div id="app">
     <aside id="nav">
       <div class="brand">
-        <img class="brand-logo" src="../../src/public/logo-64.png" alt="" width="24" height="24">
+        <img class="brand-logo" src="../assets/logo-64.png" alt="" width="24" height="24">
         <span>Vault Music</span>
         <button id="btn-settings" class="icon-btn" title="Settings" data-icon="settings"></button>
         <button id="btn-nav-toggle" class="icon-btn" title="Collapse the sidebar (Ctrl+B)" data-icon="sidebar"></button>
+      </div>
+      <!-- search the library or the whole catalog, by words, meaning or both (js/search.js) -->
+      <div class="nav-search">
+        <label class="nav-search__box"><span id="nav-search-icon" data-icon="search" data-size="14" title="Search"></span>
+          <input id="nav-search" type="search" placeholder="Search your library" autocomplete="off" spellcheck="false">
+          <small id="nav-search-hint"></small></label>
+        <div class="nav-search__opts">
+          <div class="nav-seg" id="nav-search-scope" role="group" aria-label="Where">
+            <button data-scope="library" title="The songs on this PC">Library</button><button data-scope="catalog" title="The whole music reference: releases you can request">Catalog</button></div>
+          <div class="nav-seg" id="nav-search-mode" role="group" aria-label="How">
+            <button data-mode="words" title="Titles, artists and albums">Words</button><button data-mode="meaning" title="What it is about or sounds like (semantic)">Meaning</button><button data-mode="hybrid" title="Words and meaning, fused">Hybrid</button></div>
+        </div>
       </div>
       <nav id="nav-items">
         <div class="nav-cluster" data-cluster="browse">
@@ -118,6 +130,7 @@
   <script src="js/notforme.js"></script>
   <script src="js/songinfo.js"></script>
   <script src="js/views.js"></script>
+  <script src="js/search.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -14,6 +14,21 @@ const path = require('path');
 const sidecarRecord = require('./src/sidecar-record');
 const { loadLibrary } = require('./src/library');
 
+// settings stay where the unpackaged app kept them: productName "Vault Music" (the installer's) would otherwise move
+// userData to a new, empty folder
+app.setPath('userData', process.env.VAULT_MUSIC_USER_DATA || path.join(app.getPath('appData'), 'vault-music-desktop'));   // env: a test profile
+
+// one window: a second launch (the pinned icon clicked again) brings the first forward
+const firstInstance = app.requestSingleInstanceLock();
+if (!firstInstance) app.quit();
+app.on('second-instance', () => {
+    const w = BrowserWindow.getAllWindows()[0];
+    if (!w) return;
+    if (w.isMinimized()) w.restore();
+    w.show();
+    w.focus();
+});
+
 const DEFAULT_SERVER = process.env.VAULT_MUSIC_URL || 'http://127.0.0.1:8733';
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -335,7 +350,7 @@ function createWindow() {
         minHeight: 600,
         backgroundColor: '#0e0b16',
         title: 'Vault Music',
-        icon: path.join(__dirname, '..', 'src', 'public', 'icon-512.png'),
+        icon: path.join(__dirname, 'assets', 'icon.ico'),   // rounded tile (assets/make_icons.py)
         autoHideMenuBar: true,
         // no title bar: the player at the top is the drag area and carries the window buttons (operator, Tue 01 Dec 2026)
         frame: false,
@@ -380,7 +395,12 @@ function createWindow() {
     win.on('closed', () => clearInterval(hoverTimer));
 }
 
+// one taskbar identity for the installed app and its pinned shortcut (electron-builder's appId); without it a pin
+// launches Electron's own icon and name
+app.setAppUserModelId('ca.vaultwares.music');
+
 app.whenReady().then(() => {
+    if (!firstInstance) return;
     registerIpc();
     createWindow();
     registerShortcuts();

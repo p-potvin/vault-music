@@ -1,15 +1,65 @@
 {
   "name": "vault-music-desktop",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Vault Music desktop app: the vault-explorer Music tab with vault-music's library, downloads and requests.",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win nsis",
+    "dist:dir": "electron-builder --win dir"
   },
   "author": "VaultWares",
   "license": "ISC",
   "devDependencies": {
-    "electron": "^42.11.16"
+    "electron": "^42.11.16",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Vault Music",
+  "build": {
+    "appId": "ca.vaultwares.music",
+    "productName": "Vault Music",
+    "copyright": "VaultWares",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**",
+      "renderer/**",
+      "assets/icon.ico",
+      "assets/icon-512.png",
+      "assets/logo-64.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "executableName": "Vault Music",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Vault Music",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Vault-Music-Setup-${version}.exe"
+    }
   }
 }

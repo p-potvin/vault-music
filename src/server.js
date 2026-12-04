@@ -37,6 +37,7 @@ const { createRequestsRouter } = require('./routes/requests');
 const { createHistoryRouter } = require('./routes/history');
 const { createTasteRouter } = require('./routes/taste');
 const { createTagsRouter } = require('./routes/tags');
+const { createSearchRouter } = require('./routes/search');
 const { TagEditor } = require('./services/tag-editor');
 
 // Services Initialization
@@ -92,6 +93,7 @@ const apiRouter = express.Router();
 apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression }));
 apiRouter.use('/', createHistoryRouter());
 apiRouter.use('/', createTasteRouter());
+apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor: new TagEditor() }));
 apiRouter.use('/', createLibraryRouter(libraryService));
 apiRouter.use('/', createStreamRouter(libraryService));

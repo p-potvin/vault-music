@@ -7,3 +7,4 @@ temp_music/
 data/
 *.pyc
 __pycache__/
+desktop/dist/
