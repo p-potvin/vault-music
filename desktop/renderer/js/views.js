@@ -599,56 +599,60 @@
             <div class="grid" id="nr-grid"></div>`;
         const grid = el('nr-grid');
         if (!items.length) grid.outerHTML = '<div class="empty">No release of the last 90 days fits yet.</div>';
-        for (const r of items) {
-            // the same album by the same (album) artist, compared whole: "The Beatles" must not match "The Who"
-            const inLib = LIB.items.filter(i => normKey(i.album) === normKey(r.title)
-                && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
-            const c = document.createElement('div');
-            c.className = 'card card--release';
-            // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
-            const src = r.cover_file ? fileUrl(r.cover_file) : r.cover;
-            c.innerHTML = `<div class="card__art">${src ? `<img src="${escapeHtml(src)}" alt="" loading="lazy">` : Tracks.coverHtml(null, [], r.title, true)}</div>
-                <div class="card__title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
-                <div class="card__sub">${escapeHtml(r.artist)}</div>
-                <div class="card__meta">${escapeHtml([r.type, r.date].filter(Boolean).join(' · '))}${r.known_artist ? ' · <span class="badge" title="An artist you listen to">★ your artist</span>' : ''}</div>
-                <div class="card__actions">${inLib.length ? '<button class="btn btn-sm" data-a="open">In the library</button>' : '<button class="btn btn-sm btn-primary" data-a="req">Request</button>'}
-                    <button class="btn btn-sm" data-a="mb" title="Open on musicbrainz.org">MB</button></div>`;
-            c.title = (r.genres || []).join(', ');
-            const img = c.querySelector('.card__art img');
-            // our copy unreadable: the Cover Art Archive's, then a generated cover
-            if (img) img.onerror = () => {
-                if (r.cover && img.dataset.tried !== 'caa' && img.getAttribute('src') !== r.cover) {
-                    img.dataset.tried = 'caa';
-                    img.src = r.cover;
-                } else {
-                    img.onerror = null;
-                    img.parentElement.innerHTML = Tracks.coverHtml(null, [], r.title, true);
-                }
-            };
-            // Not for me on a release: by its release-group MBID alone (no names leave the app)
-            c.addEventListener('contextmenu', (e) => {
-                e.preventDefault();
-                showMenu(e, [{ heading: r.title }, { label: 'Not for me', icon: 'eye-off', onClick: () => {
-                    if (window.logListeningEvent) window.logListeningEvent('not_for_me', { release_mbid: r.rg_mbid }, { target: 'album', context: 'new_releases' });
-                    c.classList.add('is-dimmed');
-                    showToast(`Not for me: "${r.title}" stays out of New Releases`);
-                } }]);
-            });
-            c.addEventListener('click', async (e) => {
-                const a = e.target.dataset && e.target.dataset.a;
-                if (a === 'mb') { window.open(`https://musicbrainz.org/release-group/${r.rg_mbid}`); return; }
-                if (a === 'open' || (!a && inLib.length)) { App.open(`album:${albumKeyOf(inLib[0])}`); return; }
-                if (a === 'req') {
-                    try {
-                        const out = await api('/api/v1/requests', { method: 'POST', body: { kind: 'album', artist: r.artist, album: r.title, mbid: r.rg_mbid, source: 'vault-music-desktop' } });
-                        showToast(out.duplicate ? `"${r.title}" is already requested` : `Requested "${r.title}"`, 'success');
-                        e.target.disabled = true;
-                        e.target.textContent = 'Requested';
-                    } catch (err) { showToast(`Request failed: ${err.message}`, 'error'); }
-                }
-            });
-            grid.appendChild(c);
-        }
+        for (const r of items) grid.appendChild(V.releaseCard(r));
+    };
+
+    /** A release as a card: Request (or In the library), MB, right-click Not for me. New Releases and the catalog
+     *  search; `r`: { title, artist, type, date, cover, cover_file, rg_mbid?, mbUrl?, genres, known_artist? }. */
+    V.releaseCard = function (r, { context = 'new_releases' } = {}) {
+        // the same album by the same (album) artist, compared whole: "The Beatles" must not match "The Who"
+        const inLib = LIB.items.filter(i => normKey(i.album) === normKey(r.title)
+            && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
+        const c = document.createElement('div');
+        c.className = 'card card--release';
+        // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
+        const src = r.cover_file ? fileUrl(r.cover_file) : r.cover;
+        c.innerHTML = `<div class="card__art">${src ? `<img src="${escapeHtml(src)}" alt="" loading="lazy">` : Tracks.coverHtml(null, [], r.title, true)}</div>
+            <div class="card__title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
+            <div class="card__sub">${escapeHtml(r.artist)}</div>
+            <div class="card__meta">${escapeHtml([r.type, r.date].filter(Boolean).join(' · '))}${r.known_artist ? ' · <span class="badge" title="An artist you listen to">★ your artist</span>' : ''}</div>
+            <div class="card__actions">${inLib.length ? '<button class="btn btn-sm" data-a="open">In the library</button>' : '<button class="btn btn-sm btn-primary" data-a="req">Request</button>'}
+                <button class="btn btn-sm" data-a="mb" title="Open on musicbrainz.org">MB</button></div>`;
+        c.title = (r.genres || []).join(', ');
+        const img = c.querySelector('.card__art img');
+        // our copy unreadable: the Cover Art Archive's, then a generated cover
+        if (img) img.onerror = () => {
+            if (r.cover && img.dataset.tried !== 'caa' && img.getAttribute('src') !== r.cover) {
+                img.dataset.tried = 'caa';
+                img.src = r.cover;
+            } else {
+                img.onerror = null;
+                img.parentElement.innerHTML = Tracks.coverHtml(null, [], r.title, true);
+            }
+        };
+        // Not for me on a release: by its release-group MBID alone (no names leave the app)
+        if (r.rg_mbid) c.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            showMenu(e, [{ heading: r.title }, { label: 'Not for me', icon: 'eye-off', onClick: () => {
+                if (window.logListeningEvent) window.logListeningEvent('not_for_me', { release_mbid: r.rg_mbid }, { target: 'album', context });
+                c.classList.add('is-dimmed');
+                showToast(`Not for me: "${r.title}" stays out of your generated pages`);
+            } }]);
+        });
+        c.addEventListener('click', async (e) => {
+            const a = e.target.dataset && e.target.dataset.a;
+            if (a === 'mb') { window.open(r.mbUrl || `https://musicbrainz.org/release-group/${r.rg_mbid}`); return; }
+            if (a === 'open' || (!a && inLib.length)) { App.open(`album:${albumKeyOf(inLib[0])}`); return; }
+            if (a === 'req') {
+                try {
+                    const out = await api('/api/v1/requests', { method: 'POST', body: { kind: 'album', artist: r.artist, album: r.title, ...(r.rg_mbid ? { mbid: r.rg_mbid } : {}), source: 'vault-music-desktop' } });
+                    showToast(out.duplicate ? `"${r.title}" is already requested` : `Requested "${r.title}"`, 'success');
+                    e.target.disabled = true;
+                    e.target.textContent = 'Requested';
+                } catch (err) { showToast(`Request failed: ${err.message}`, 'error'); }
+            }
+        });
+        return c;
     };
 
     window.Views = V;

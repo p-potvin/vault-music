@@ -287,9 +287,9 @@ body.visualizer-on.topbar-hover .lcd, body.visualizer-on .topbar:hover .lcd { ba
 /* ── Mon 30 Nov 2026: row artwork, centred favourite, links, collapsible sidebar (Ctrl+B) ── */
 .mt-cell--favorite { justify-content: center; }
 .mt-head--favorite { text-align: center; }
-.mt-cell--meter { height: 16px; display: flex; align-items: flex-end; justify-content: center; gap: 1px; overflow: visible; }
-.mt-cell--meter i { width: 2px; height: 100%; background: #fff; border-radius: 1px; opacity: 0.92; transform-origin: bottom; transform: scaleY(0.12); }
-.audio-track-row:not(.is-current) .mt-cell--meter i { display: none; }
+.mt-cell--meter { height: 18px; display: flex; align-items: center; justify-content: center; overflow: visible; }
+.mt-cell--meter canvas { width: 30px; height: 18px; display: block; }
+.audio-track-row:not(.is-current) .mt-cell--meter canvas { display: none; }
 .mt-cell--art { width: 32px; height: 32px; border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); }
 .mt-cell--art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mt-cell--art.is-empty::before { content: '♪'; color: var(--vault-slate); opacity: 0.5; font-size: 13px; }
@@ -432,3 +432,31 @@ body.nav-collapsed .mt-side { padding: 1px 4px; }
 .card.is-dimmed { opacity: .45; }
 .brand-logo { border-radius: 50%; flex: none; }
 body.nav-collapsed #nav { position: relative; z-index: 30; }   /* the flyouts paint over the page */
+
+/* Song Info for several songs: a mosaic of up to four covers in the head */
+.si-mosaic { width: 84px; height: 84px; border-radius: 6px; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; flex-shrink: 0; background: var(--vault-console-raised); }
+.si-head .si-mosaic img { width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+.si-mosaic--2 img { grid-row: 1 / -1; }
+.si-mosaic--3 img:first-child { grid-row: 1 / -1; }
+.dialog.dialog--batch { height: auto; max-height: 82vh; }
+.si-field .input::placeholder { color: var(--vault-slate); font-style: italic; }
+
+/* sidebar search: the box, then where (Library / Catalog) and how (Words / Meaning / Hybrid) */
+.nav-search { padding: 2px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+.nav-search__box { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: 6px;
+  background: rgba(0,0,0,0.3); border: 1px solid var(--vault-border); color: var(--vault-slate); }
+.nav-search__box:focus-within { border-color: var(--vault-accent); }
+.nav-search__box input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--vault-text); font: inherit; font-size: 12.5px; }
+.nav-search__box input::-webkit-search-cancel-button { filter: invert(0.7); }
+.nav-search__box small { font-size: 9.5px; font-family: var(--font-mono); color: var(--vault-slate); white-space: nowrap; }
+#nav-search-icon { display: inline-flex; cursor: pointer; }
+.nav-search__opts { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.nav-seg { display: flex; min-width: 0; border: 1px solid var(--vault-border); border-radius: 6px; overflow: hidden; }
+.nav-seg button { flex: 1 1 0; min-width: 0; background: none; border: 0; padding: 5px 10px; font-size: 10.5px; font-family: var(--font-mono);
+  color: var(--vault-slate); cursor: pointer; white-space: nowrap; letter-spacing: 0.02em; }
+.nav-seg button + button { border-left: 1px solid var(--vault-border); }
+.nav-seg button:hover { background: var(--vault-hover); color: var(--vault-text); }
+.nav-seg button.on { background: var(--vault-console-raised); color: var(--vault-text); }
+body.nav-collapsed .nav-search { padding: 0 6px 6px; align-items: center; }
+body.nav-collapsed .nav-search__box { width: 40px; justify-content: center; padding: 0; }
+body.nav-collapsed .nav-search__box input, body.nav-collapsed .nav-search__box small, body.nav-collapsed .nav-search__opts { display: none; }

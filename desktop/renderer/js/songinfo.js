@@ -44,8 +44,9 @@
         // A click outside the dialog closes it like Cancel (operator, Thu 03 Dec 2026). A drag that started inside
         // (selecting text) and ended outside does not count.
         let downInside = false;
-        st.back.addEventListener('mousedown', (e) => { downInside = e.target !== st.back; });
-        st.back.addEventListener('click', (e) => { if (e.target === st.back && !downInside) cancel(); });
+        const back = st.back;               // a click on Cancel bubbles here after st is gone
+        back.addEventListener('mousedown', (e) => { downInside = e.target !== back; });
+        back.addEventListener('click', (e) => { if (e.target === back && !downInside) cancel(); });
         load();
     }
 
@@ -409,7 +410,7 @@
     /** The new tags on the song the app shows (its list, the player) until the library reloads with them. */
     /** `sent`: the tags this save wrote. A tag sent empty was removed from the file, so it is absent from `tags`:
      *  the song shows it cleared too (not the old value) until the library reloads. */
-    function applyToItem(item, tags, sent = []) {
+    function applyToItem(item, tags, sent = [], reopen = true) {
         const lib = LIB.byPath.get(norm(item.path));
         const n = (v) => (parseInt(String(v || '').split('/')[0], 10) || null);
         const has = (k) => sent.includes(k);
@@ -425,11 +426,187 @@
             if (has('disc')) it.disc = n(val('disc'));
         }
         const cur = Tracks.current && Tracks.current();
-        if (cur && cur.key) App.open(cur.key, { keepFilter: true, replace: true });
+        if (reopen && cur && cur.key) App.open(cur.key, { keepFilter: true, replace: true });
         if (window.getCurrentAudioItem && getCurrentAudioItem() && norm(getCurrentAudioItem().path) === norm(item.path)) {
             window.dispatchEvent(new CustomEvent('vault-music-retag', { detail: { item } }));
         }
     }
 
-    window.SongInfo = { open };
+    // ── Several songs at once (operator, Thu 03 Dec 2026): the Details tab alone, with only the fields songs share
+    // (no title, no track number). A field every song has the same value in shows it; a field they differ in is
+    // empty with "Mixed" and is left alone unless typed into. OK writes the typed fields into every song's tags. ──
+    const BATCH_FIELDS = [
+        ['artist', 'artist'], ['album_artist', 'album artist'], ['album', 'album', 'wide'], ['composer', 'composer', 'wide'],
+        ['genre', 'genre'], ['date', 'year'], ['disc', 'disc'], ['disc_total', 'of'],
+        ['track_total', 'tracks on the album'], ['grouping', 'grouping'], ['copyright', 'copyright', 'wide'], ['comment', 'comment', 'wide'],
+    ];
+    let bt = null;          // { songs, tags: Map(id -> tags), read, failed, edits, back, saving }
+
+    function openBatch(songs) {
+        songs = (songs || []).filter(t => t && !t.missing);
+        if (songs.length < 2) { if (songs[0]) open(songs[0], songs); return; }
+        if (bt && bt.back && bt.back.isConnected) bt.back.remove();
+        bt = { songs, tags: new Map(), read: 0, failed: 0, edits: {}, saving: false };
+        bt.back = showHtmlDialog('<div class="si-wrap"></div>', 'dialog--info dialog--batch', { closeButton: false, dismissable: false });
+        bt.back.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') { e.stopPropagation(); closeBatch(); }
+            if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); batchOk(); }
+        });
+        let downInside = false;
+        const back = bt.back;
+        back.addEventListener('mousedown', (e) => { downInside = e.target !== back; });
+        back.addEventListener('click', (e) => { if (e.target === back && !downInside && bt && !bt.saving) closeBatch(); });
+        paintBatch();
+        readAll();
+    }
+
+    /** Every song's tags, six at a time (the server runs ffprobe for each). */
+    async function readAll() {
+        const mine = bt;
+        let next = 0;
+        const worker = async () => {
+            while (bt === mine && next < mine.songs.length) {
+                const it = mine.songs[next++];
+                try {
+                    const r = await api(`/api/v1/tracks/${encodeURIComponent(it.id)}/tags`, { timeout: 30000 });
+                    mine.tags.set(it.id, (r && r.tags) || {});
+                } catch (_) { mine.failed++; }
+                mine.read++;
+                if (bt === mine) progress();
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(6, mine.songs.length) }, worker));
+        if (bt === mine) paintBatch();
+    }
+
+    function tagOf(t, key) {
+        if (key === 'track_total') { const [, of] = split(t.track || t.tracknumber); return of || t.tracktotal || t.totaltracks || ''; }
+        if (key === 'disc' || key === 'disc_total') { const [n, of] = split(t.disc || t.discnumber); return key === 'disc' ? n : (of || t.disctotal || t.totaldiscs || ''); }
+        if (key === 'date') return String(t.date || t.year || '').slice(0, 10);
+        if (key === 'album_artist') return t.album_artist || t.albumartist || t['album artist'] || '';
+        if (key === 'compilation') return t.compilation === '1' ? '1' : '';
+        return t[key] || '';
+    }
+
+    /** The value every song shares, or null when they differ. */
+    function common(key) {
+        const vals = new Set(bt.songs.filter(s => bt.tags.has(s.id)).map(s => tagOf(bt.tags.get(s.id), key)));
+        return vals.size === 1 ? [...vals][0] : (vals.size ? null : '');
+    }
+
+    function progress() {
+        const s = bt.back.querySelector('#si-status');
+        if (s && bt.read < bt.songs.length) s.textContent = `Reading the tags… ${bt.read} / ${bt.songs.length}`;
+    }
+
+    function batchHead() {
+        const arts = [...new Set(bt.songs.map(artOf).filter(Boolean))].slice(0, 4);
+        const mosaic = arts.length > 1
+            ? `<div class="si-mosaic si-mosaic--${arts.length}">${arts.map(a => `<img src="${escapeHtml(a)}" alt="">`).join('')}</div>`
+            : arts.length ? `<img src="${escapeHtml(arts[0])}" alt="">` : '<div class="si-noart"></div>';
+        const names = (key) => [...new Set(bt.songs.map(s => s[key]).filter(Boolean))];
+        const sum = (list, one) => (list.length === 1 ? list[0] : list.length ? `${list.length} ${one}` : '');
+        const total = bt.songs.reduce((a, s) => a + (Number(s.duration) || 0), 0);
+        return `<div class="si-head">${mosaic}
+            <div><h3>${bt.songs.length} songs</h3>
+            <div class="muted">${escapeHtml(sum(names('artist'), 'artists'))}</div>
+            <div class="muted">${escapeHtml(sum(names('album'), 'albums'))}</div>
+            <div class="si-badges">${total ? escapeHtml(formatDuration(total)) : ''}</div></div>
+            <button class="icon-btn si-close" data-act="close" title="Close" aria-label="Close">${icon('close', 16)}</button></div>`;
+    }
+
+    function paintBatch() {
+        const wrap = bt.back.querySelector('.dialog');
+        const ready = bt.read >= bt.songs.length;
+        const field = ([key, label, wide]) => {
+            const c = ready ? common(key) : '';
+            const v = bt.edits[key] !== undefined ? bt.edits[key] : (c || '');
+            const small = ['track_total', 'disc', 'disc_total', 'date'].includes(key);
+            return `<div class="si-field${wide ? ' si-field--wide' : ''}"><label for="si-b-${key}">${label}</label>
+                <input class="input${bt.edits[key] !== undefined ? ' is-changed' : ''}" id="si-b-${key}" data-bfield="${key}" value="${escapeHtml(v)}"
+                ${c === null && bt.edits[key] === undefined ? 'placeholder="Mixed"' : ''}${small ? ' inputmode="numeric"' : ''} ${ready ? '' : 'disabled'}></div>`;
+        };
+        const comp = ready ? common('compilation') : '';
+        wrap.innerHTML = `${batchHead()}
+            <div class="si-tabs"><button class="si-tab active">Details</button></div>
+            <div class="si-body"><div class="si-grid">${BATCH_FIELDS.map(field).join('')}
+                <label class="si-check si-field--wide"><input type="checkbox" data-bfield="compilation" ${ready ? '' : 'disabled'}
+                ${(bt.edits.compilation !== undefined ? bt.edits.compilation : comp === '1') ? 'checked' : ''}> Album is a compilation</label></div>
+                ${bt.failed ? `<p class="muted">${bt.failed} song${bt.failed === 1 ? '' : 's'} could not be read: they are left out.</p>` : ''}</div>
+            <div class="si-foot">
+                <span class="grow muted" id="si-status"></span>
+                <button class="btn" data-act="cancel">Cancel</button>
+                <button class="btn btn-primary" data-act="ok" ${ready ? '' : 'disabled'}>OK</button>
+            </div>`;
+        wrap.querySelector('[data-act="cancel"]').onclick = closeBatch;
+        wrap.querySelector('[data-act="close"]').onclick = closeBatch;
+        wrap.querySelector('[data-act="ok"]').onclick = batchOk;
+        const cb = wrap.querySelector('input[type=checkbox][data-bfield]');
+        if (cb && ready && comp === null && bt.edits.compilation === undefined) cb.indeterminate = true;
+        wrap.querySelectorAll('[data-bfield]').forEach(inp => inp.addEventListener('input', () => {
+            bt.edits[inp.dataset.bfield] = inp.type === 'checkbox' ? inp.checked : inp.value;
+            inp.classList.add('is-changed');
+            inp.removeAttribute('placeholder');
+        }));
+        progress();
+        const first = wrap.querySelector('.si-body input:not([type=checkbox]):not([disabled])');
+        if (first) first.focus();
+    }
+
+    function closeBatch() {
+        if (bt && bt.back) bt.back.remove();
+        bt = null;
+    }
+
+    /** One song's tag changes: the typed fields; a total or disc keeps the song's own number beside it. */
+    function batchTags(t) {
+        const e = bt.edits;
+        const out = {};
+        for (const [k, v] of Object.entries(e)) {
+            if (['track_total', 'disc', 'disc_total', 'compilation'].includes(k)) continue;
+            if (v !== tagOf(t, k)) out[k] = v;
+        }
+        const pair = (n, of) => (n ? (of ? `${n}/${of}` : String(n)) : '');
+        if (e.track_total !== undefined) {
+            const [n] = split(t.track || t.tracknumber);
+            const v = pair(n, e.track_total);
+            if (n && v !== String(t.track || t.tracknumber || '')) out.track = v;
+        }
+        if (e.disc !== undefined || e.disc_total !== undefined) {
+            const disc = e.disc !== undefined ? e.disc : tagOf(t, 'disc');
+            const v = pair(disc, e.disc_total !== undefined ? e.disc_total : tagOf(t, 'disc_total'));
+            if (v !== String(t.disc || t.discnumber || '')) out.disc = v;
+        }
+        if (e.compilation !== undefined && (e.compilation ? '1' : '') !== tagOf(t, 'compilation')) out.compilation = e.compilation ? '1' : '';
+        return out;
+    }
+
+    async function batchOk() {
+        if (!bt || bt.saving) return;
+        const mine = bt;
+        const todo = mine.songs.filter(s => mine.tags.has(s.id)).map(s => [s, batchTags(mine.tags.get(s.id))]).filter(([, t]) => Object.keys(t).length);
+        if (!todo.length) { closeBatch(); return; }
+        mine.saving = true;
+        mine.back.querySelectorAll('button, input').forEach(b => { if (b.dataset.act !== 'cancel') b.disabled = true; });
+        const status = mine.back.querySelector('#si-status');
+        let done = 0, failed = 0, next = 0;
+        const worker = async () => {
+            while (next < todo.length && bt === mine) {
+                const [item, tags] = todo[next++];
+                try {
+                    const out = await api(`/api/v1/tracks/${encodeURIComponent(item.id)}/tags`, { method: 'PUT', body: { tags }, timeout: 120000 });
+                    applyToItem(item, out.tags || {}, Object.keys(tags), false);
+                } catch (e) { failed++; console.warn('[songinfo] batch', item.path, e.message); }
+                done++;
+                if (status) status.textContent = `Writing the tags… ${done} / ${todo.length}`;
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(3, todo.length) }, worker));
+        const cur = Tracks.current && Tracks.current();
+        if (cur && cur.key) App.open(cur.key, { keepFilter: true, replace: true });
+        showToast(failed ? `Saved ${done - failed} of ${todo.length} songs (${failed} failed)` : `Saved ${todo.length} songs`, failed ? 'error' : 'success');
+        if (bt === mine) closeBatch();
+    }
+
+    window.SongInfo = { open, openBatch };
 })();

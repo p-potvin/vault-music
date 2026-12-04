@@ -163,7 +163,7 @@
             const missing = [];
             const all = [];                  // the ranked order, songs not in the library in their place
             for (const r of d.raw || []) {
-                const it = r.vw_id && LIB.byVw.get(r.vw_id);
+                const it = (r.vw_id && LIB.byVw.get(r.vw_id)) || (r.path && LIB.byPath.get(norm(r.path)));   // the sidebar search: by path
                 const row = it || (r.title ? { title: r.title, artist: r.artist, album: r.album, missing: true, path: `missing:${r.key || r.vw_id || r.title}` } : null);
                 if (!row) continue;
                 (it ? items : missing).push(row);
@@ -329,6 +329,7 @@
                 } },
             );
             if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
+            items.push('sep', { label: `Song Info (${have.length} songs)`, icon: 'info', onClick: () => SongInfo.openBatch(have) });
         }
         if (missing.length) items.push('sep', { label: `Request ${missing.length} missing song${missing.length === 1 ? '' : 's'}`, icon: 'download', onClick: async () => { for (const t of missing) await requestTrack(t); } });
         items.push('sep', { label: 'Clear the selection', icon: 'x-circle', onClick: () => setSelection([]) });
@@ -451,7 +452,7 @@
     // ── Columns ──
     const COLUMN_DEFS = [
         { key: 'index', label: '#', width: '36px', fixed: true },
-        { key: 'meter', label: '', width: '16px', fixed: true },
+        { key: 'meter', label: '', width: '30px', fixed: true },
         { key: 'art', label: '', width: '40px', fixed: true },
         { key: 'title', label: 'Title', width: 'minmax(180px, 2.2fr)', sortable: true, text: true },
         { key: 'artist', label: 'Artist', width: 'minmax(110px, 1fr)', sortable: true, text: true, link: 'artist' },
@@ -681,35 +682,118 @@
         return name ? { key: `artist:${name}`, title: `Go to ${name}` } : null;
     }
 
-    // ── The playing song's level meter (operator, Wed 02 Dec 2026): thin white strips between # and the cover, one
-    // per frequency band, their height the band's level in decibels (the visualizer's analyser, read as dB) ──
-    const METER_BANDS = [[1, 3], [3, 8], [8, 20], [20, 50], [50, 120]];   // FFT bins (512-point: ~90 Hz each)
-    const METER_FLOOR_DB = -88, METER_RANGE_DB = 58;                       // -88 dB = rest, -30 dB = full
+    // ── The playing song's wave (operator, Thu 03 Dec 2026; was five dB strips): three layered spline waves, Siri-like,
+    // between # and the cover. Keyed on more than the level:
+    //   bands     five frequency bands' level (dB)        the wave's shape along its length
+    //   flux      the spectrum's rise frame to frame      onsets (drums, attacks): a swell, and the phase jumps ahead
+    //   centroid  where the energy sits (brightness)      more ripples and faster drift for bright passages
+    //   RMS       the waveform's loudness                 overall height
+    // Control points through quadratic midpoint curves (no sharp peaks), both ends pinned to the baseline (the wave
+    // rises out of a flat line and tapers back), each layer with its own phase, speed and damping. ──
+    const WAVE_BANDS = [[1, 3], [3, 8], [8, 20], [20, 50], [50, 120]];   // FFT bins (512-point: ~90 Hz each)
+    const WAVE_FLOOR_DB = -88, WAVE_RANGE_DB = 58;                       // -88 dB = rest, -30 dB = full
+    const WAVE_POINTS = 13;                                              // the two ends included
+    const WAVE_W = 30, WAVE_H = 18;
+    const WAVE_LAYERS = [                                                // back to front
+        { color: 'rgba(77, 238, 234, 0.55)', phase: 2.1, speed: 0.55, cycles: 1.3, rise: 0.22, fall: 0.05, scale: 1.0 },
+        { color: 'rgba(176, 124, 255, 0.65)', phase: 1.0, speed: 0.85, cycles: 1.9, rise: 0.38, fall: 0.09, scale: 0.9 },
+        { color: 'rgba(255, 255, 255, 0.7)', phase: 0.0, speed: 1.25, cycles: 2.5, rise: 0.6, fall: 0.16, scale: 0.62 },
+    ];
     function meterCell() {
         const cell = document.createElement('span');
         cell.className = 'mt-cell mt-cell--meter';
-        cell.innerHTML = METER_BANDS.map(() => '<i></i>').join('');
+        const c = document.createElement('canvas');
+        const dpr = window.devicePixelRatio || 1;
+        c.width = Math.round(WAVE_W * dpr);
+        c.height = Math.round(WAVE_H * dpr);
+        cell.appendChild(c);
         return cell;
     }
-    (function runMeter() {
-        let db = null;
-        const levels = new Float32Array(METER_BANDS.length);
-        const frame = () => {
+    /** A closed lens: the curve through `top` (left to right), then its mirror back, both through midpoints. */
+    function waveLens(ctx, xs, ys, mid) {
+        const n = xs.length;
+        ctx.beginPath();
+        ctx.moveTo(xs[0], mid - ys[0]);
+        for (let i = 1; i < n - 1; i++) ctx.quadraticCurveTo(xs[i], mid - ys[i], (xs[i] + xs[i + 1]) / 2, mid - (ys[i] + ys[i + 1]) / 2);
+        ctx.lineTo(xs[n - 1], mid - ys[n - 1]);
+        for (let i = n - 2; i > 0; i--) ctx.quadraticCurveTo(xs[i], mid + ys[i], (xs[i] + xs[i - 1]) / 2, mid + (ys[i] + ys[i - 1]) / 2);
+        ctx.lineTo(xs[0], mid + ys[0]);
+        ctx.closePath();
+    }
+    (function runWave() {
+        let db = null, prev = null, td = null;
+        const levels = WAVE_LAYERS.map(() => new Float32Array(WAVE_BANDS.length));
+        const target = new Float32Array(WAVE_BANDS.length);
+        let kick = 0, bright = 0, loud = 0, phase = 0, last = performance.now();
+        const xs = new Float32Array(WAVE_POINTS), ys = new Float32Array(WAVE_POINTS);
+        const frame = (now) => {
             requestAnimationFrame(frame);
-            const cell = document.querySelector('.audio-track-row.is-current .mt-cell--meter');
-            if (!cell) return;
+            const dt = Math.min(0.1, (now - last) / 1000);
+            last = now;
+            const canvas = document.querySelector('.audio-track-row.is-current .mt-cell--meter canvas');
+            if (!canvas) return;
             const an = window.getAudioAnalyser ? window.getAudioAnalyser() : null;
-            if (an && (!db || db.length !== an.frequencyBinCount)) db = new Float32Array(an.frequencyBinCount);
-            if (an) an.getFloatFrequencyData(db);
-            const bars = cell.children;
-            METER_BANDS.forEach(([lo, hi], i) => {
+            if (an && (!db || db.length !== an.frequencyBinCount)) {
+                db = new Float32Array(an.frequencyBinCount);
+                prev = new Float32Array(an.frequencyBinCount).fill(WAVE_FLOOR_DB);
+                td = new Float32Array(an.fftSize);
+            }
+            let flux = 0, wsum = 0, csum = 0, rms = 0;
+            if (an) {
+                an.getFloatFrequencyData(db);
+                an.getFloatTimeDomainData(td);
+                for (let k = 1; k < 120 && k < db.length; k++) {
+                    const v = Number.isFinite(db[k]) ? db[k] : WAVE_FLOOR_DB;
+                    flux += Math.max(0, v - prev[k]);
+                    prev[k] = v;
+                    const lin = Math.pow(10, v / 20);
+                    wsum += lin;
+                    csum += lin * k;
+                }
+                for (let k = 0; k < td.length; k++) rms += td[k] * td[k];
+                rms = Math.sqrt(rms / td.length);
+            }
+            WAVE_BANDS.forEach(([lo, hi], i) => {
                 let sum = 0, n = 0;
                 if (db) for (let k = lo; k < hi && k < db.length; k++) { if (Number.isFinite(db[k])) { sum += db[k]; n++; } }
-                const target = n ? Math.min(1, Math.max(0, (sum / n - METER_FLOOR_DB) / METER_RANGE_DB)) : 0;
-                // quick to rise, slower to fall, like a level meter
-                levels[i] = target > levels[i] ? levels[i] + (target - levels[i]) * 0.6 : levels[i] + (target - levels[i]) * 0.18;
-                if (bars[i]) bars[i].style.transform = `scaleY(${Math.max(0.12, levels[i]).toFixed(3)})`;
+                target[i] = n ? Math.min(1, Math.max(0, (sum / n - WAVE_FLOOR_DB) / WAVE_RANGE_DB)) : 0;
             });
+            kick = Math.max(kick * Math.pow(0.02, dt), Math.min(1, flux / 260));        // an onset decays in ~1 s
+            bright += ((wsum > 1e-6 ? Math.min(1, csum / wsum / 40) : 0) - bright) * Math.min(1, dt * 3);
+            loud += (Math.min(1, rms * 5) - loud) * Math.min(1, dt * 8);
+            phase += dt * (2.2 + 5 * kick + 2.5 * bright);
+
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height, mid = H / 2;
+            ctx.clearRect(0, 0, W, H);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';            // the line the wave grows out of
+            ctx.fillRect(0, mid - 0.5, W, 1);
+            ctx.globalCompositeOperation = 'lighter';               // overlapping layers add up, like light
+            const gain = (0.35 + 0.65 * loud) * (1 + 0.55 * kick) * (H / 2 - 0.5);
+            let any = false;
+            WAVE_LAYERS.forEach((L, li) => {
+                const lv = levels[li];
+                for (let i = 0; i < lv.length; i++) lv[i] += (target[i] - lv[i]) * (target[i] > lv[i] ? L.rise : L.fall);
+                for (let j = 0; j < WAVE_POINTS; j++) {
+                    const u = j / (WAVE_POINTS - 1);
+                    xs[j] = u * W;
+                    // the bands spread along the inner points; ends pinned (taper)
+                    const f = u * (lv.length - 1), i0 = Math.floor(f), i1 = Math.min(lv.length - 1, i0 + 1);
+                    const band = lv[i0] + (lv[i1] - lv[i0]) * (f - i0);
+                    const taper = Math.pow(Math.sin(Math.PI * u), 1.6);
+                    const ripple = Math.sin(phase * L.speed + L.phase + u * Math.PI * 2 * L.cycles * (1 + bright));
+                    ys[j] = j === 0 || j === WAVE_POINTS - 1 ? 0 : Math.abs(band * taper * ripple) * gain * L.scale;
+                    if (ys[j] > 0.6) any = true;
+                }
+                ctx.fillStyle = L.color;
+                waveLens(ctx, xs, ys, mid);
+                ctx.fill();
+            });
+            ctx.globalCompositeOperation = 'source-over';
+            if (!any) {                                 // paused or silent: the line alone, a little brighter
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                ctx.fillRect(0, mid - 0.5, W, 1);
+            }
         };
         requestAnimationFrame(frame);
     })();

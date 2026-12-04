@@ -330,6 +330,7 @@
         window.SETTINGS = await window.vm.getSettings();
         window.SERVER = SETTINGS.serverUrl;
         document.body.classList.toggle('nav-collapsed', Boolean(SETTINGS.navCollapsed));
+        Find.init();
         // Library / Tools / Playlists fold on a click of their heading (operator, Tue 01 Dec 2026; remembered)
         const applyFolds = () => document.querySelectorAll('.nav-section').forEach(h => {
             const folded = Boolean((SETTINGS.navFolded || {})[h.dataset.section]);
