@@ -131,7 +131,7 @@ app.get('/health', (req, res) => {
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Fallback to index.html for SPA
-app.get('*', (req, res, next) => {
+app.get('/{*splat}', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/docs') || req.path.startsWith('/openapi.json')) {
         return next();
     }
