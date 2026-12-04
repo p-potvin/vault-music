@@ -1,20 +1,19 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
-const { TagReader } = require('../musicbrainz/tag-reader');
-const { MusicBrainzClient } = require('../musicbrainz/client');
-const { LocalMusicBrainzDb } = require('../musicbrainz/local-db');
-const { NfoGenerator } = require('../musicbrainz/nfo-generator');
+const { MetadataService } = require('./metadata-service');
 
+/**
+ * MusicBrainz data for newly imported songs (the finish hook) through the library's own tagger
+ * (metadata-service populateLibrary: album.json, album.nfo / artist.nfo, cover.jpg). It used to call a TagReader and
+ * a track .nfo writer that never existed, so every finished download failed this step (operator, Fri 04 Dec 2026).
+ */
 class PostDownloadProcessor {
     constructor(options = {}) {
         this.downloadsDir = options.downloadsDir || config.DOWNLOADS_DIR;
         this.libraryService = options.libraryService || null;
-        this.mbClient = new MusicBrainzClient({
-            host: config.MUSICBRAINZ_HOST,
-            rps: config.MUSICBRAINZ_RPS
-        });
-        this.localMbDb = new LocalMusicBrainzDb(config.RAGGAE_URL);
+        this.metadata = options.metadataService || new MetadataService();
+        this.localMbDb = this.metadata.localDb;
     }
 
     /**
@@ -45,61 +44,24 @@ class PostDownloadProcessor {
         return this.processFiles(audioFiles);
     }
 
-    /** MusicBrainz tags (.nfo) for the given audio files, then a library rescan when any was tagged. */
-    async processFiles(audioFiles) {
-        const results = [];
-        for (const filePath of audioFiles) {
-            try {
-                const nfoPath = filePath.replace(/\.[^.]+$/, '.nfo');
-                // Skip if already processed with .nfo
-                if (fs.existsSync(nfoPath)) continue;
-
-                const tags = await TagReader.readTags(filePath);
-                const title = tags.effectiveTitle || path.basename(filePath, path.extname(filePath));
-                const artist = tags.effectiveArtist || '';
-                const album = tags.effectiveAlbum || '';
-
-                // MusicBrainz through vault-raggae first
-                let mbData = await this.localMbDb.searchRecording({ title, artist, album, track: tags.embeddedTrack });
-
-                // If not found locally, query live MusicBrainz
-                if (!mbData) {
-                    const liveResults = await this.mbClient.searchRecordings({ title, artist, album, limit: 1 });
-                    if (liveResults && liveResults.length > 0) {
-                        mbData = liveResults[0];
-                    }
-                }
-
-                if (mbData) {
-                    const enriched = {
-                        filePath,
-                        filename: path.basename(filePath),
-                        title: mbData.title || title,
-                        artist: mbData.artist || artist,
-                        album: mbData.album || album,
-                        musicbrainzId: mbData.recordingMbid || null,
-                        year: mbData.releaseYear || tags.embeddedYear || null,
-                        genres: (mbData.genres && mbData.genres.length) ? mbData.genres : (tags.embeddedGenre ? [tags.embeddedGenre] : [])
-                    };
-
-                    // Write .nfo sidecar
-                    NfoGenerator.generateTrackNfo(enriched, nfoPath);
-                    results.push(enriched);
-                }
-            } catch (err) {
-                console.warn(`Failed to process download ${filePath}:`, err.message);
-            }
+    /**
+     * MusicBrainz data for the given audio files (metadata-service populateLibrary), waited for; then a library
+     * rescan when any matched. `options` go to populateLibrary (downloadArt, writeNfo, writeJson, force).
+     */
+    async processFiles(audioFiles, options = {}) {
+        const files = (audioFiles || []).filter(Boolean);
+        if (!files.length) return { processedCount: 0, tracks: [] };
+        const tracks = files.map(filePath => ({ filePath, artist: '', title: path.basename(filePath, path.extname(filePath)) }));
+        const run = await this.metadata.populateLibrary(tracks, options);
+        if (run.error) {
+            // another tagging run is going: these files are left for the next one
+            console.warn(`[post-download] ${run.error}: ${files.length} file(s) not tagged now`);
+            return { processedCount: 0, tracks: [], error: run.error };
         }
-
-        // Trigger library re-index if library service is attached
-        if (this.libraryService && results.length > 0) {
-            this.libraryService.scanLibrary();
-        }
-
-        return {
-            processedCount: results.length,
-            tracks: results
-        };
+        await this.metadata.running;
+        const { matched, unmatched, coversDownloaded, nfosWritten } = this.metadata.status;
+        if (this.libraryService && matched > 0) this.libraryService.scanLibrary();
+        return { processedCount: matched, unmatched, coversDownloaded, nfosWritten, tracks: files };
     }
 }
 

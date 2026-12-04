@@ -21,7 +21,8 @@ const testSuites = [
     { name: 'Search Relay', script: 'tests/search_relay_test.js' },
     { name: 'Song Info Tag Edits', script: 'tests/tag_editor_test.js' },
     { name: 'Apple Music Plays & Favorites', script: 'tests/apple_musicdb_stats_test.js' },
-    { name: 'Tagging Skips Linked Songs', script: 'tests/metadata_linked_test.js' }
+    { name: 'Tagging Skips Linked Songs', script: 'tests/metadata_linked_test.js' },
+    { name: 'Finished Downloads Get MusicBrainz Data', script: 'tests/post_download_nfo_test.js' }
 ];
 
 console.log('===============================================================');

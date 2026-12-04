@@ -162,8 +162,8 @@ class MetadataService {
         const albumTracksMap = new Map();
         const sidecars = new Map();
 
-        // Run processing asynchronously
-        (async () => {
+        // Run processing asynchronously (`running`: awaited by post-download-processor)
+        this.running = (async () => {
             try {
                 for (const track of tracks) {
                     this.status.currentTrack = `${track.artist} - ${track.title}`;
