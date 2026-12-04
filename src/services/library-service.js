@@ -22,7 +22,11 @@ function probeDuration(file, ffprobe = config.FFPROBE_PATH) {
 }
 
 class LibraryService {
-    constructor(musicDir = config.MUSIC_DIR, additionalDirs = config.MUSIC_DIRS, { probeDurations = false, durationsPath = config.DURATIONS_PATH, probe = probeDuration } = {}) {
+    constructor(musicDir = config.MUSIC_DIR, additionalDirs = config.MUSIC_DIRS, { probeDurations = false, durationsPath = config.DURATIONS_PATH, probe = probeDuration, remote = config.LIBRARY_MODE === 'remote', raggaeUrl = config.RAGGAE_URL, fetchImpl = globalThis.fetch } = {}) {
+        this.remote = remote;                 // Clopeux-Desktop's library through vault-raggae (scanRemote)
+        this.raggaeUrl = raggaeUrl;
+        this.fetchImpl = fetchImpl;
+        this.remoteError = null;
         this.musicDirs = Array.isArray(additionalDirs) && additionalDirs.length > 0 
             ? additionalDirs.map(d => path.resolve(d)) 
             : [path.resolve(musicDir)];
@@ -101,6 +105,10 @@ class LibraryService {
     }
 
     scanLibrary() {
+        if (this.remote) {
+            if (!this.isScanning) this.scanRemote().catch(() => {});
+            return { scanning: true, remote: true, count: this.tracks.length };
+        }
         if (this.isScanning) return { scanning: true, count: this.tracks.length };
         this.isScanning = true;
 
@@ -260,6 +268,102 @@ class LibraryService {
             totalArtists: this.artists.size,
             lastScanTime: this.lastScanTime
         };
+    }
+
+    /**
+     * Remote library (config.LIBRARY_MODE 'remote'): Clopeux-Desktop's songs as vault-raggae read their tags
+     * (GET /v1/music/tracks). A track's id is its vw_id; its audio and picture are fetched through this server from
+     * vault-raggae (routes/stream.js), so the browser and the desktop app only ever talk to this server.
+     */
+    async scanRemote() {
+        if (this.isScanning) return { scanning: true, remote: true, count: this.tracks.length };
+        this.isScanning = true;
+        try {
+            const r = await this.fetchImpl(`${this.raggaeUrl}/v1/music/tracks?limit=50000`, {
+                headers: { 'X-Raggae-Project': 'vault-music' }, signal: AbortSignal.timeout(120000),
+            });
+            if (!r.ok) throw new Error(`vault-raggae /v1/music/tracks: HTTP ${r.status}`);
+            const { items = [] } = await r.json();
+            this._loadRemote(items);
+            this.remoteError = null;
+            return { totalTracks: this.tracks.length, totalAlbums: this.albums.size, totalArtists: this.artists.size, lastScanTime: this.lastScanTime, remote: true };
+        } catch (err) {
+            this.remoteError = err.message;
+            console.warn(`[library] remote library unavailable: ${err.message}`);
+            return { error: err.message, remote: true, count: this.tracks.length };
+        } finally {
+            this.isScanning = false;
+        }
+    }
+
+    _loadRemote(items) {
+        const tracks = [];
+        const byId = new Map();
+        const albums = new Map();
+        const artists = new Map();
+        for (const it of items) {
+            if (!it || !/^[0-9A-Za-z]{10,40}$/.test(it.vw_id || '')) continue;
+            if (/[\\/]\.[^\\/]/.test(String(it.path || ''))) continue;     // dot folders (.downloads) are not the library, as in scanLibrary
+            const fileName = String(it.path || '').split(/[\\/]/).pop() || '';
+            const artistName = it.artist || it.album_artist || 'Unknown Artist';
+            const albumArtist = it.album_artist || artistName;
+            const albumTitle = it.album || 'Unknown Album';
+            const albumId = this.generateId(`remote::${albumTitle.toLowerCase()}::${albumArtist.toLowerCase()}`);
+            const t = {
+                id: it.vw_id,
+                vw_id: it.vw_id,
+                title: it.title || fileName.replace(/\.[^.]+$/, '') || 'Unknown Title',
+                artist: artistName,
+                album: albumTitle,
+                albumId,
+                year: it.year || null,
+                trackNumber: it.track || null,
+                genre: it.genre || null,
+                duration: it.duration || null,
+                filePath: null,                  // the file is on Clopeux-Desktop
+                fileName,
+                fileSize: null,
+                lastModified: null,
+                isDownloaded: false,
+                remote: true,
+                coverPath: null,
+                streamUrl: `/api/v1/stream/${it.vw_id}`,
+                coverUrl: it.art ? `/api/v1/art/${albumId}` : null,
+            };
+            tracks.push(t);
+            byId.set(t.id, t);
+            if (!albums.has(albumId)) {
+                albums.set(albumId, { id: albumId, title: albumTitle, artist: albumArtist, albumDir: null, year: t.year, genre: t.genre, coverPath: null, coverUrl: null, artVwId: null, trackCount: 0, tracks: [] });
+            }
+            const a = albums.get(albumId);
+            a.trackCount++;
+            a.tracks.push(t);
+            if (!a.artVwId && it.art) { a.artVwId = it.vw_id; a.coverUrl = `/api/v1/art/${albumId}`; }
+            if (!a.year && t.year) a.year = t.year;
+            for (const name of new Set([artistName, albumArtist])) {
+                if (!artists.has(name)) artists.set(name, { name, trackCount: 0, albumCount: 0, albums: new Set() });
+                const ar = artists.get(name);
+                ar.trackCount++;
+                ar.albums.add(albumId);
+            }
+        }
+        for (const a of albums.values()) {
+            a.tracks.sort((x, y) => {
+                const nx = parseInt(x.trackNumber, 10);
+                const ny = parseInt(y.trackNumber, 10);
+                if (!isNaN(nx) && !isNaN(ny)) return nx - ny;
+                return (x.title || '').localeCompare(y.title || '');
+            });
+        }
+        for (const ar of artists.values()) {
+            ar.albumCount = ar.albums.size;
+            ar.albums = Array.from(ar.albums);
+        }
+        this.tracks = tracks;
+        this.tracksById = byId;
+        this.albums = albums;
+        this.artists = artists;
+        this.lastScanTime = Date.now();
     }
 
     getTrack(id) {

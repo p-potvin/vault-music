@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const config = require('../config');
 const { tailnetOnly } = require('../middleware/tailnet-only');
 
@@ -10,12 +12,22 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *   POST /api/v1/history   { events: [ { at, kind, vw_id, listened_s, length_s, context, shuffle, repeat, device,
  *                                       session, source }, ... ] }
  */
-function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL } = {}) {
+function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, remote = config.LIBRARY_MODE === 'remote', localPath = config.LOCAL_HISTORY_PATH } = {}) {
     const router = express.Router();
 
     router.post('/history', tailnetOnly, async (req, res) => {
         const events = req.body && req.body.events;
         if (!Array.isArray(events) || !events.length) return res.status(400).json({ error: 'events: a non-empty list' });
+        if (remote) {
+            // remote library: this device's own history, kept here; Clopeux-Desktop's history and taste never see it
+            try {
+                fs.mkdirSync(path.dirname(localPath), { recursive: true });
+                fs.appendFileSync(localPath, events.map(e => JSON.stringify(e)).join('\n') + '\n');
+                return res.json({ recorded: events.length, local: true });
+            } catch (err) {
+                return res.status(500).json({ error: err.message });
+            }
+        }
         try {
             const r = await fetchImpl(`${raggaeUrl}/v1/history/events`, {
                 method: 'POST',

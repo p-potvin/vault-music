@@ -16,6 +16,7 @@ const testSuites = [
     { name: 'Apple Music Reconstructor & Jackett Pipeline', script: 'tests/apple_music_reconstructor_test.js' },
     { name: 'Requests, Tailnet Guard & Compression', script: 'tests/requests_compression_test.js' },
     { name: 'Listening History Relay', script: 'tests/history_relay_test.js' },
+    { name: 'Remote Library (another tailnet device)', script: 'tests/remote_library_test.js' },
     { name: 'Taste Profile Relay', script: 'tests/taste_relay_test.js' },
     { name: 'Search Relay', script: 'tests/search_relay_test.js' },
     { name: 'Song Info Tag Edits', script: 'tests/tag_editor_test.js' },
@@ -37,7 +38,9 @@ for (let i = 0; i < testSuites.length; i++) {
         const out = execFileSync('node', [path.resolve(__dirname, '..', suite.script)], {
             cwd: path.resolve(__dirname, '..'),
             encoding: 'utf8',
-            timeout: 60000
+            timeout: 60000,
+            // the suites test the local library unless they ask otherwise (a laptop would pick 'remote')
+            env: { ...process.env, MUSIC_LIBRARY: process.env.MUSIC_LIBRARY || 'local' }
         });
         console.log(out.trim());
         console.log(`✓ [PASS] ${suite.name}\n`);
