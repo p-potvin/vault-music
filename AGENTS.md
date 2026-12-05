@@ -68,18 +68,21 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - The service runs from this checkout, so switching branches changes what the live service runs on restart.
 - Every finished import (poll and hook alike) is one JSON line in `data/finish-outcomes.jsonl` (live server only). The
   hook's own log (`data/torrent-finished.log`) misses the poll's imports: the hook's call then says "already being
-  handled".
+  handled". The record is best-effort: a failed append is dropped (it never fails the import), so a missing line is
+  a strong hint, not proof, that a winner was never imported.
 
 ## Music Triage (docs/PLAN-20261203-PIPELINE-TRIAGE.md, Sat 05 Dec 2026)
 
 - `node scripts/triage.js` (dry run, the only mode for now; `--apply` is refused until the operator has read a week of
   dry runs, plan step 5). Read-only qBittorrent calls (`torrents/info`, `torrents/files` for complete torrents nothing
   imported), `data/requests.json`, both finish logs, and listings of `G:\Music\.incomplete` / `.downloads`.
-- Writes `data/triage/<YYYY-MM-DD>.json`: counts per kind, kinds grown two days in a row, recyclable GB, findings with
+- Writes `data/triage/<YYYY-MM-DD>.json`: counts per kind, kinds grown two days in a row (needs
+  the reports of both previous calendar days; a gap flags nothing), recyclable GB, findings with
   the action each would take. Classification is in `src/services/triage-service.js` (pure; `tests/triage_test.js`).
 - Part 1 kinds: `lost-race`, `unclaimed`, `winner-not-imported` (mostly imports that ended with file errors, so never
   tagged `vm-imported`), `no-audio`, `hand-added`, `fresh`, `stalled-request` (48 h, nothing moving),
-  `winner-gone` (reopen; only once `finish-outcomes.jsonl` covers the request) / `winner-gone-unknown` (report).
+  `winner-gone` (reopen; only once `finish-outcomes.jsonl` covers the request; check the library before acting, the
+  record is best-effort) / `winner-gone-unknown` (report).
 - Part 2 kinds: `orphan` (no torrent owns it, untouched 24 h), `orphan-too-new`, `empty-folder`, `orphan-parts`.
   Ownership counts every category's torrents (the instance is shared with vault-streaming).
 - Not scheduled yet (to become the "Music Triage" runnable, daily 07:45). Parts 3 and 4 (embeddings, covers) wait for

@@ -29,7 +29,8 @@ const tagsOf = (t) => String((t && t.tags) || '').split(',').map(s => s.trim()).
  * What is known of each hash's imports. `logText`: the finish hook's log (service/on-torrent-finished.ps1), one line
  * per call, "<date> <hash> <json | ERROR ...>"; it misses the imports the request poll ran (the hook's own call then
  * logs "already being handled"). `outcomesText`: data/finish-outcomes.jsonl (finish-service.js), every import whoever
- * called; `recordedSince` is when it starts, so a winner finished after that and absent from it was never imported.
+ * called; `recordedSince` is when it starts, so a winner finished after that and absent
+ * from it was most likely never imported (best-effort: a failed append is dropped, so the library is checked first).
  */
 function parseFinishLog(logText, outcomesText = '') {
     const byHash = new Map();
@@ -152,7 +153,7 @@ function classifyRequests({ requests = [], torrents = [], finishLog = { byHash: 
             const evidence = logged ? `the finish hook's last word: ${logged.last}` : 'no line in the finish hook\'s log';
             if (recorded) {
                 out.push(finding(1, 'winner-gone', { ...base, hash: winner, action: 'reopen request (queued)',
-                    reason: `winner gone from qBittorrent and never imported (${evidence})` }));
+                    reason: `winner gone from qBittorrent, no import recorded (${evidence}); check the library before reopening` }));
             } else {
                 // before finish-outcomes.jsonl, the request poll's imports left no trace: maybe imported, maybe not
                 out.push(finding(1, 'winner-gone-unknown', { ...base, hash: winner, action: 'report',

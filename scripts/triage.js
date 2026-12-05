@@ -66,11 +66,19 @@ function listEntries(dir) {
     });
 }
 
-/** Earlier reports' counts, oldest first (for "grew two days in a row"). */
-function history(today) {
-    let names = [];
-    try { names = fs.readdirSync(REPORT_DIR).filter(n => /^\d{4}-\d{2}-\d{2}\.json$/.test(n) && n !== `${today}.json`).sort(); } catch (_) { }
-    return names.slice(-2).map(n => (readJson(path.join(REPORT_DIR, n), {}).counts) || {});
+/**
+ * The counts of the reports of the two calendar days before `day`, oldest first (for "grew two days in a row"). A
+ * missing day gives a shorter list, so nothing is flagged: reports days apart are not consecutive days.
+ */
+function history(day) {
+    const out = [];
+    for (const back of [2, 1]) {
+        const d = new Date(day.getFullYear(), day.getMonth(), day.getDate() - back);
+        const report = readJson(path.join(REPORT_DIR, `${localDate(d)}.json`), null);
+        if (!report) return [];
+        out.push(report.counts || {});
+    }
+    return out;
 }
 
 async function main() {
@@ -96,7 +104,7 @@ async function main() {
         ...triage.classifyFiles({ entries, torrents }),
     ];
     const today = localDate(started);
-    const { counts, growing } = triage.summarize(findings, history(today));
+    const { counts, growing } = triage.summarize(findings, history(started));
     const orphanBytes = findings.filter(f => f.part === 2 && f.action !== 'none').reduce((s, f) => s + (f.bytes || 0), 0);
 
     const report = {
