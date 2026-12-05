@@ -21,6 +21,7 @@
  * service/on-torrent-finished.ps1 -> POST /api/v1/downloads/finished). A hash already being handled is skipped.
  */
 
+const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const { isComplete } = require('./qbit-client');
@@ -37,7 +38,7 @@ function limitsReached(t) {
 }
 
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null } = {}) {
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, outcomesPath = null } = {}) {
         this.qbit = qbit;
         this.claim = claim;               // (torrent) => Promise<boolean>: false skips the import (a lost race)
         this.select = select;             // (torrent, files) => { keep, extras } | null (null: import everything)
@@ -47,6 +48,9 @@ class FinishService {
         this.libraryRoot = libraryRoot;
         // song vectors (CLaMP 3, through vault-raggae): a fetch to use, or false; the live server passes globalThis.fetch
         this.songVectors = songVectors;
+        // every import, whoever called (the request poll leaves no line in the hook's log): one JSON line each, read by
+        // the daily triage (scripts/triage.js) to tell an imported winner from one that never was
+        this.outcomesPath = outcomesPath;
         this.inFlight = new Set();
         this.recent = [];
         if (autoCleanup) {
@@ -106,10 +110,20 @@ class FinishService {
             outcome.finishedAt = new Date().toISOString();
             this.recent.unshift(outcome);
             this.recent.length = Math.min(this.recent.length, 50);
+            this._record(outcome);
             return outcome;
         } finally {
             this.inFlight.delete(key);
         }
+    }
+
+    _record(outcome) {
+        if (!this.outcomesPath) return;
+        try {
+            fs.mkdirSync(path.dirname(this.outcomesPath), { recursive: true });
+            fs.appendFileSync(this.outcomesPath, `${JSON.stringify(outcome)}
+`);
+        } catch (_) { /* a record that fails never fails the import */ }
     }
 
     /**

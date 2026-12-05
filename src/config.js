@@ -72,6 +72,8 @@ module.exports = {
 
     // Download requests from other apps (POST /api/v1/requests); loopback and tailnet callers only.
     DURATIONS_PATH: process.env.DURATIONS_PATH || path.join(__dirname, '..', 'data', 'durations.json'),
+    // one JSON line per finished import (finish-service.js), poll and hook alike; read by scripts/triage.js
+    FINISH_OUTCOMES_PATH: process.env.FINISH_OUTCOMES_PATH || path.join(__dirname, '..', 'data', 'finish-outcomes.jsonl'),
     REQUESTS_PATH: process.env.REQUESTS_PATH || path.join(__dirname, '..', 'data', 'requests.json'),
     REQUESTS_MAX_ARTIST_ALBUMS: parseInt(process.env.REQUESTS_MAX_ARTIST_ALBUMS, 10) || 15,
 
