@@ -61,5 +61,10 @@
       "deleteAppDataOnUninstall": false,
       "artifactName": "Vault-Music-Setup-${version}.exe"
     }
+  },
+  "overrides": {
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8",
+    "tar": "^8.0.2"
   }
 }
