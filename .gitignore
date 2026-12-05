@@ -8,3 +8,5 @@ data/
 *.pyc
 __pycache__/
 desktop/dist/
+.vscode/
+*.bak
