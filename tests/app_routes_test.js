@@ -136,6 +136,14 @@ async function serve(router) {
     assert.ok(!shell.includes('/app/js/sw-app.js') && !shell.includes('/app/index.html'));
     assert.ok(/^self\.SHELL_VERSION = '[0-9a-f]{12}';$/m.test(sw));
     assert.ok(sw.includes("addEventListener('fetch'"));
+    // step 5: / is the web app; the old web UI's service worker retires itself
+    r = await fetch(`${base}/`, { redirect: 'manual' });
+    assert.strictEqual(r.status, 302);
+    assert.strictEqual(r.headers.get('location'), '/app/');
+    const versions = html.match(/<!-- v\d+\.\d+\.\d+ -->/g);
+    assert.deepStrictEqual(versions, [`<!-- v${require('../package.json').version} -->`], "the server's version in <head>, not the desktop's");
+    const old = await (await fetch(`${base}/sw.js`)).text();
+    assert.ok(old.includes('unregister()') && old.includes("startsWith('vault-music-shell-')") && !old.includes("addEventListener('fetch'"));
     s.close();
     console.log('✓ web app: the renderer at /app with vm-web.js in front of it');
 })().catch((err) => { console.error(err); process.exit(1); });

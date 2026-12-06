@@ -1,17 +1,12 @@
 #!/usr/bin/env node
 /**
- * The search box's query language (src/public/search-query.js, phase 7): a table of queries -> what they mean, and
+ * The search box's query language (desktop/renderer/js/search-query.js, phase 7): a table of queries -> what they mean, and
  * which songs of a small library they find. No network.
  */
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const Q = require('../src/public/search-query');
-
-// the desktop's copy is the same file
-const a = fs.readFileSync(path.join(__dirname, '..', 'src', 'public', 'search-query.js'), 'utf8').replace(/\r\n/g, '\n');
-const b = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'renderer', 'js', 'search-query.js'), 'utf8').replace(/\r\n/g, '\n');
-assert.strictEqual(a, b, 'desktop/renderer/js/search-query.js must be a copy of src/public/search-query.js');
+const Q = require('../desktop/renderer/js/search-query');
 
 const NOW = new Date(2026, 11, 6, 12, 0, 0).getTime();
 const DAY = 86400000;

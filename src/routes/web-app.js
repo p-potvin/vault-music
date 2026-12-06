@@ -6,14 +6,33 @@ const path = require('path');
 
 /**
  * The web app (docs/PLAN-20261206-WEB-REDESIGN.md, step 2): the desktop app's renderer, served at /app, with
- * js/vm-web.js standing in for Electron's preload (it calls /api/v1/app/*). The old web UI stays at / until step 5.
+ * js/vm-web.js standing in for Electron's preload (it calls /api/v1/app/*). Since step 5 it is the only web UI: /
+ * sends there, and /sw.js retires the old web UI's service worker.
  *
  * index.html is the desktop's own, with the browser's scripts and a viewport put in front of the renderer's; every
  * other file is served as it is.
  */
 const RENDERER = path.join(__dirname, '..', '..', 'desktop', 'renderer');
+const { version: VERSION } = require('../../package.json');
+
+/**
+ * The old web UI's service worker (scope /) is still installed on the phones that used it. A browser looks for a new
+ * /sw.js on each visit: this one deletes the old UI's cache (only that one: the web app's caches and the songs saved
+ * in IndexedDB stay), unregisters itself and reloads the pages it had, which then land on /app/.
+ */
+const RETIRED_SW = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+    event.waitUntil((async () => {
+        for (const k of await caches.keys()) if (k.startsWith('vault-music-shell-')) await caches.delete(k);
+        await self.registration.unregister();
+        for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate('/app/').catch(() => {});
+    })());
+});
+`;
 
 const WEB_HEAD = [
+    `<!-- v${VERSION} -->`,
+    '<link rel="icon" href="/favicon.png">',
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
     '<meta name="theme-color" content="#0e0b16">',
     // installable (step 4): the home screen's icon and name, full screen on iOS
@@ -35,7 +54,8 @@ const WEB_TAIL = [
 
 function webIndex(html) {
     if (!html.includes('</title>') || !html.includes('</head>')) throw new Error('desktop/renderer/index.html: no </title> or </head> to put the web scripts at');
-    return html.replace('</title>', () => `</title>\n  ${WEB_HEAD}`).replace('</head>', () => `  ${WEB_TAIL}\n</head>`);
+    // the desktop app's version comment out: the page carries the server's (WEB_HEAD)
+    return html.replace(/[ \t]*<!-- v\d+\.\d+\.\d+ -->\r?\n?/, '').replace('</title>', () => `</title>\n  ${WEB_HEAD}`).replace('</head>', () => `  ${WEB_TAIL}\n</head>`);
 }
 
 const MANIFEST = {
@@ -87,6 +107,8 @@ function createWebAppRouter({ rendererDir = RENDERER } = {}) {
     };
     // Express matches '/app' and '/app/' alike: the bare one moves to '/app/' so the page's relative URLs resolve
     router.get(['/app', '/app/index.html'], (req, res) => (req.originalUrl.split('?')[0] === '/app' ? res.redirect(301, '/app/') : index(req, res)));
+    router.get('/', (req, res) => res.redirect(302, '/app/'));
+    router.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.type('text/javascript').send(RETIRED_SW); });
     router.get('/app/manifest.webmanifest', (req, res) => res.type('application/manifest+json').send(JSON.stringify(MANIFEST)));
     // the service worker (step 4): js/sw-app.js with the files to keep in front; scope /app/
     router.get('/app/sw.js', (req, res) => {
@@ -107,4 +129,4 @@ ${body}`);
     return router;
 }
 
-module.exports = { createWebAppRouter, webIndex, shellOf, MANIFEST };
+module.exports = { createWebAppRouter, webIndex, shellOf, MANIFEST, RETIRED_SW };
