@@ -310,6 +310,11 @@
             { label: 'Match with MusicBrainz', icon: 'database', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
             ...(window.vm.showInFolder ? [{ label: 'Show in Explorer', icon: 'folder-open', onClick: () => window.vm.showInFolder(item.path) }] : []),
         );
+        // the web app: keep the song on this device, to play while the PC is out of reach
+        const off = window.vm.offline;
+        if (off) items.push('sep', off.has(item)
+            ? { label: 'Remove from this device', icon: 'trash', onClick: () => off.remove([item]) }
+            : { label: 'Save on this device', icon: 'download', onClick: () => off.save([item]) });
         showMenu(ev, items);
     }
 
@@ -374,6 +379,12 @@
         if (pl.apple) items.push({ label: 'Copy to an editable playlist', onClick: () => createPlaylist(pl.name, pl.items) });
         if (pl.user || pl.apple) items.push({ label: isPinned(pl.key) ? 'Unpin' : 'Pin to the top', icon: 'pin', onClick: () => togglePin(pl.key) });
         if (pl.user) items.push('sep', { label: 'Delete Playlist', danger: true, onClick: () => deletePlaylist(pl.plId, pl.name) });
+        const off = window.vm.offline;
+        if (off && songs.length) {
+            const kept = songs.filter(s => off.has(s)).length;
+            items.push('sep', { label: kept === songs.length ? 'All on this device' : `Save on this device (${songs.length - kept} song${songs.length - kept === 1 ? '' : 's'})`, icon: 'download', onClick: () => off.save(songs) });
+            if (kept) items.push({ label: `Remove from this device (${kept})`, icon: 'trash', onClick: () => off.remove(songs) });
+        }
         showMenu(ev, items, 'playlist-ctx-menu');
     }
 
