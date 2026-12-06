@@ -28,23 +28,31 @@ async function runTests() {
         maxLibrarySizeGb: 35.0
     });
 
-    // Test 1: Safe Snapshot Cloner
-    console.log('[Test 1] Testing Safe Cloner (C:\\Users\\... -> G:\\Music\\AppleMusic_Backup)...');
-    const snapshotRes = await appleService.createSafeSnapshot();
-    assert.strictEqual(snapshotRes.success, true, 'Snapshot should succeed');
-    assert.ok(fs.existsSync(config.APPLE_MUSIC_BACKUP_DIR), 'Backup directory must exist');
-    assert.ok(fs.existsSync(path.join(config.APPLE_MUSIC_BACKUP_DIR, 'snapshot_manifest.json')), 'Manifest must be generated');
-    console.log(`✓ [PASS] Safe snapshot verified: ${snapshotRes.manifest.fileCount} files (${snapshotRes.manifest.formattedSize}) copied into backup.\n`);
+    // Tests 1, 2 and 9 read the machine's own Apple Music library (config.APPLE_MUSIC_SOURCE_DIR: its playlists and
+    // their gaps); a machine without one skips them, the rest still runs.
+    const hasAppleMusic = fs.existsSync(config.APPLE_MUSIC_SOURCE_DIR);
+    let playlistsRes = null;
+    if (!hasAppleMusic) {
+        console.log(`[Tests 1, 2, 9] SKIPPED: no Apple Music library at ${config.APPLE_MUSIC_SOURCE_DIR}\n`);
+    } else {
+        // Test 1: Safe Snapshot Cloner
+        console.log('[Test 1] Testing Safe Cloner (C:\\Users\\... -> G:\\Music\\AppleMusic_Backup)...');
+        const snapshotRes = await appleService.createSafeSnapshot();
+        assert.strictEqual(snapshotRes.success, true, 'Snapshot should succeed');
+        assert.ok(fs.existsSync(config.APPLE_MUSIC_BACKUP_DIR), 'Backup directory must exist');
+        assert.ok(fs.existsSync(path.join(config.APPLE_MUSIC_BACKUP_DIR, 'snapshot_manifest.json')), 'Manifest must be generated');
+        console.log(`✓ [PASS] Safe snapshot verified: ${snapshotRes.manifest.fileCount} files (${snapshotRes.manifest.formattedSize}) copied into backup.\n`);
 
-    // Test 2: Playlist Scanner from Local Snapshot
-    console.log('[Test 2] Testing Playlist Discovery from Snapshot...');
-    const playlistsRes = await appleService.scanSnapshotPlaylists();
-    assert.strictEqual(playlistsRes.success, true);
-    assert.ok(Array.isArray(playlistsRes.playlists) && playlistsRes.playlists.length > 0, 'Should find at least 1 playlist');
-    const samplePl = playlistsRes.playlists[0];
-    console.log(`Found playlist: "${samplePl.name}" (${samplePl.trackCount} tracks)`);
-    assert.ok(samplePl.tracks.length > 0, 'Playlist must contain tracks');
-    console.log(`✓ [PASS] Snapshot playlist extraction verified.\n`);
+        // Test 2: Playlist Scanner from Local Snapshot
+        console.log('[Test 2] Testing Playlist Discovery from Snapshot...');
+        playlistsRes = await appleService.scanSnapshotPlaylists();
+        assert.strictEqual(playlistsRes.success, true);
+        assert.ok(Array.isArray(playlistsRes.playlists) && playlistsRes.playlists.length > 0, 'Should find at least 1 playlist');
+        const samplePl = playlistsRes.playlists[0];
+        console.log(`Found playlist: "${samplePl.name}" (${samplePl.trackCount} tracks)`);
+        assert.ok(samplePl.tracks.length > 0, 'Playlist must contain tracks');
+        console.log(`✓ [PASS] Snapshot playlist extraction verified.\n`);
+    }
 
     // Test 3: Storage Usage & 35 GB Hard Cap Guardrail
     console.log('[Test 3] Testing 35 GB Storage Guardrail Calculation...');
@@ -131,29 +139,31 @@ async function runTests() {
     assert.deepStrictEqual(bogus, [], 'An unknown tag must resolve to no indexers');
     console.log(`✓ [PASS] "music" tag resolves to ${tagged.length} indexer(s): ${tagged.join(', ')}\n`);
 
-    // Test 9: Missing-album suggestions
-    console.log('[Test 9] Testing missing-album suggestions...');
-    const { LibraryService } = require('../src/services/library-service');
-    const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS);
-    libraryService.scanLibrary();
-    const suggestionSource = playlistsRes.playlists.find(p => p.trackCount > 0);
-    const suggestions = reconstructor.buildSuggestions(suggestionSource, libraryService.tracks, { maxAlbums: 5 });
+    if (hasAppleMusic) {
+        // Test 9: Missing-album suggestions
+        console.log('[Test 9] Testing missing-album suggestions...');
+        const { LibraryService } = require('../src/services/library-service');
+        const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS);
+        libraryService.scanLibrary();
+        const suggestionSource = playlistsRes.playlists.find(p => p.trackCount > 0);
+        const suggestions = reconstructor.buildSuggestions(suggestionSource, libraryService.tracks, { maxAlbums: 5 });
 
-    assert.strictEqual(suggestions.playlistName, suggestionSource.name);
-    assert.ok(suggestions.totalAlbums > 0, 'A real playlist should have albums with gaps');
-    assert.ok(suggestions.albums.length <= 5, 'maxAlbums must be respected');
-    const firstAlbum = suggestions.albums[0];
-    assert.ok(firstAlbum.missingCount >= 1, 'Suggested albums must have missing tracks');
-    assert.strictEqual(
-        firstAlbum.tracks.filter(t => t.owned).length,
-        firstAlbum.ownedCount,
-        'Owned count must match the owned track flags'
-    );
-    assert.ok(
-        firstAlbum.tracks.filter(t => !t.owned).length === firstAlbum.missingCount,
-        'Missing count must match the unowned track flags'
-    );
-    console.log(`✓ [PASS] ${suggestions.totalAlbums} album(s) with gaps; top: "${firstAlbum.artist} - ${firstAlbum.album}" (${firstAlbum.missingCount}/${firstAlbum.totalTracks} missing)\n`);
+        assert.strictEqual(suggestions.playlistName, suggestionSource.name);
+        assert.ok(suggestions.totalAlbums > 0, 'A real playlist should have albums with gaps');
+        assert.ok(suggestions.albums.length <= 5, 'maxAlbums must be respected');
+        const firstAlbum = suggestions.albums[0];
+        assert.ok(firstAlbum.missingCount >= 1, 'Suggested albums must have missing tracks');
+        assert.strictEqual(
+            firstAlbum.tracks.filter(t => t.owned).length,
+            firstAlbum.ownedCount,
+            'Owned count must match the owned track flags'
+        );
+        assert.ok(
+            firstAlbum.tracks.filter(t => !t.owned).length === firstAlbum.missingCount,
+            'Missing count must match the unowned track flags'
+        );
+        console.log(`✓ [PASS] ${suggestions.totalAlbums} album(s) with gaps; top: "${firstAlbum.artist} - ${firstAlbum.album}" (${firstAlbum.missingCount}/${firstAlbum.totalTracks} missing)\n`);
+    }
 
     // Test 10: Album match filtering and seeder thresholds
     console.log('[Test 10] Testing album match filtering and seeder thresholds...');
