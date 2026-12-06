@@ -92,7 +92,8 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - Part 2: `orphan` / `orphan-parts` (recycle bin, operator), `empty-folder` (removed), `orphan-too-new` (reported).
   Ownership counts every category's torrents (the instance is shared with vault-streaming).
 - Part 3: `extras-not-embedded` (posted again to `/v1/songs/ingest`), `extras-unknown`, `ingest-failure` (vault-raggae
-  `GET /v1/songs/failures`, reported). `cleanup()` itself keeps an imported torrent until its extras are embedded
+  `GET /v1/songs/failures`, reported), and counts `songs-not-embedded` / `lyrics-unchecked` from `GET /v1/songs/backlog`
+  (library files only; flagged when growing two days in a row). `cleanup()` itself keeps an imported torrent until its extras are embedded
   (`POST /v1/songs/embedded`), posts the missing ones again once a day, and deletes it anyway 4 days after completion.
 - Part 4 (operator: embedded **and** `cover.jpg`): `cover-not-embedded` (folder picture embedded, audio copied),
   `cover-kept` (vault-raggae's kept cover, `?fetch=false`, written as `cover.jpg`, embedded), `cover-file-missing`

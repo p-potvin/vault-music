@@ -112,6 +112,16 @@ async function main() {
         const list = await finish.extrasOf(t).catch(() => []);
         if (list.length) extras.push({ torrent: t, missing: await finish.missingExtras(list) });
     }
+    // Part 3: vault-raggae's backlog for the library (songs not embedded yet, lyrics never looked up): counts only
+    const backlog = {};
+    try {
+        const r = await fetch(`${config.RAGGAE_URL}/v1/songs/backlog`, { signal: AbortSignal.timeout(120000) });
+        if (r.ok) {
+            const b = await r.json();
+            backlog['songs-not-embedded'] = b.not_embedded;
+            backlog['lyrics-unchecked'] = b.lyrics_unchecked;
+        }
+    } catch (_) { /* gateway down: not counted today */ }
     let failures = [];
     try {
         const r = await fetch(`${config.RAGGAE_URL}/v1/songs/failures?limit=500`, { signal: AbortSignal.timeout(30000) });
@@ -144,7 +154,7 @@ async function main() {
         }
     }
     const today = localDate(started);
-    const { counts, growing } = triage.summarize(findings, history(started));
+    const { counts, growing } = triage.summarize(findings, history(started), backlog);
     const orphanBytes = findings.filter(f => f.part === 2 && f.action !== 'none').reduce((s, f) => s + (f.bytes || 0), 0);
 
     const report = {
