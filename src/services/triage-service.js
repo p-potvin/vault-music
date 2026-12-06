@@ -211,6 +211,24 @@ function classifyFiles({ entries = [], torrents = [], now = Date.now() } = {}) {
     return out;
 }
 
+/**
+ * Part 3: imported torrents whose extras are not in vault-raggae's song store yet (`items`: [{ torrent, missing }],
+ * `missing` null when the gateway could not tell), and the files vault-raggae could not embed (GET /v1/songs/failures).
+ */
+function extrasFindings(items = []) {
+    const out = [];
+    for (const { torrent, missing } of items) {
+        const base = { hash: torrent.hash, name: torrent.name };
+        if (missing === null) out.push(finding(3, 'extras-unknown', { ...base, action: 'none', reason: 'vault-raggae could not say which extras are embedded' }));
+        else if (missing.length) out.push(finding(3, 'extras-not-embedded', { ...base, missing, action: `post ${missing.length} extra(s) to /v1/songs/ingest again`, reason: `${missing.length} extra(s) not embedded; cleanup keeps the torrent meanwhile` }));
+    }
+    return out;
+}
+
+function failureFindings(rows = []) {
+    return rows.map(r => finding(3, 'ingest-failure', { path: r.path, action: 'report', reason: `${r.kind} song not embedded (${r.at}): ${String(r.error || '').slice(0, 160)}` }));
+}
+
 /** Counts per kind, and the kinds whose count grew two days in a row (`history`: earlier counts, oldest first). */
 function summarize(findings, history = []) {
     const counts = {};
@@ -226,6 +244,7 @@ function summarize(findings, history = []) {
 }
 
 module.exports = {
-    parseFinishLog, requestOf, classifyTorrents, classifyRequests, classifyFiles, summarize, ownedPaths, isOwned,
+    parseFinishLog, requestOf, classifyTorrents, classifyRequests, classifyFiles, extrasFindings, failureFindings, summarize,
+    ownedPaths, isOwned,
     AUDIO, IMPORTED_TAG, STALLED_REQUEST_MS, ORPHAN_AGE_MS, FRESH_MS,
 };

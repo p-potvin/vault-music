@@ -10,6 +10,9 @@ const path = require('path');
 
 const triage = require('../src/services/triage-service');
 const { FinishService } = require('../src/services/finish-service');
+const { RequestService } = require('../src/services/request-service');
+const { TriageActions } = require('../src/services/triage-actions');
+const { CoverService } = require('../src/services/cover-service');
 
 const H = (c) => c.repeat(40);
 const NOW = Date.parse('2026-12-05T12:00:00Z');
@@ -136,6 +139,144 @@ async function main() {
     assert.ok(triage.parseFinishLog('', fs.readFileSync(record, 'utf8')).byHash.get(H('1')).imported);
     fs.rmSync(dir, { recursive: true, force: true });
     console.log('✓ finish service: every import is one line in finish-outcomes.jsonl, read back by the triage');
+
+    // ── cleanup waits for a torrent's extras to be embedded (Part 3) ──
+    const seeded = (hash, daysAgo) => done(hash, { tags: 'vm-imported', max_ratio: 2, ratio: 2.1, completion_on: (NOW - daysAgo * 86400e3) / 1000 });
+    const pool = [seeded(H('1'), 1), seeded(H('2'), 1), seeded(H('3'), 5)];
+    const removed = [];
+    const posts = [];
+    const cq = { torrents: async () => pool, remove: async (hashes) => removed.push(...hashes) };
+    const fetchStub = async (url, opts) => {
+        const body = JSON.parse(opts.body);
+        posts.push([url.replace(/^.*\/v1/, '/v1'), body]);
+        if (url.endsWith('/v1/songs/embedded')) return { ok: true, json: async () => ({ missing: body.paths.filter(p => p.includes('missing')) }) };
+        return { ok: true, json: async () => ({ accepted: (body.extras || []).length }) };
+    };
+    const extrasBy = { [H('1')]: ['G:\\x\\missing.flac', 'G:\\x\\ok.flac'], [H('2')]: ['G:\\y\\ok.flac'], [H('3')]: ['G:\\z\\missing.flac'] };
+    const cs = new FinishService({ qbit: cq, compression, songVectors: fetchStub });
+    cs.extrasOf = async (t) => extrasBy[t.hash];
+    await cs.cleanup(NOW);
+    assert.deepStrictEqual(removed.sort(), [H('2'), H('3')].sort(), 'all embedded, or past the 4 days: deleted');
+    const reposted = posts.filter(([u]) => u === '/v1/songs/ingest');
+    assert.deepStrictEqual(reposted.map(([, b]) => b.extras), [['G:\\x\\missing.flac']], 'the missing extra is posted again');
+    await cs.cleanup(NOW + 600e3);                                     // 10 min later: still waiting, not posted again
+    assert.strictEqual(posts.filter(([u]) => u === '/v1/songs/ingest').length, 1);
+    assert.strictEqual(cs.waiting.get(H('1')).missing, 1);
+    const off = new FinishService({ qbit: { torrents: async () => [seeded(H('4'), 1)], remove: async (h) => removed.push(...h) } });
+    await off.cleanup(NOW);
+    assert.ok(removed.includes(H('4')), 'without song vectors nothing waits');
+    const down = new FinishService({ qbit: { torrents: async () => [seeded(H('5'), 1)], remove: async (h) => removed.push(...h) },
+        songVectors: async () => { throw new Error('gateway down'); } });
+    down.extrasOf = async () => ['G:\\q\\a.flac'];
+    await down.cleanup(NOW);
+    assert.ok(!removed.includes(H('5')), 'a gateway that cannot answer: the torrent waits');
+    console.log('✓ cleanup: a torrent waits for its extras (posted again once a day), deleted anyway after 4 days');
+
+    // ── Part 3 findings ──
+    const p3 = triage.extrasFindings([
+        { torrent: { hash: H('1'), name: 'a' }, missing: ['x.flac', 'y.flac'] },
+        { torrent: { hash: H('2'), name: 'b' }, missing: [] },
+        { torrent: { hash: H('3'), name: 'c' }, missing: null },
+    ]);
+    assert.deepStrictEqual(p3.map(f => f.kind), ['extras-not-embedded', 'extras-unknown']);
+    assert.deepStrictEqual(p3[0].missing, ['x.flac', 'y.flac']);
+    const p3f = triage.failureFindings([{ path: 'G:\\a.flac', kind: 'extra', error: 'bad', at: '2026-12-05T10:00:00Z' }]);
+    assert.strictEqual(p3f[0].kind, 'ingest-failure');
+    console.log('✓ part 3: extras not embedded, gateway unsure, ingest failures');
+
+    // ── the request triage route's service side: fail, requeue, reject (release kept out of the next search) ──
+    const store = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vm-req-')), 'requests.json');
+    const rq = { removed: [], remove: async (h) => rq.removed.push(...h) };
+    const rs = new RequestService({ qbit: rq, storePath: store, autoStart: false });
+    rs._pump = async () => {};
+    const base = { kind: 'track', artist: 'Nirvana', title: 'Where Did You Sleep Last Night', status: 'completed', children: [] };
+    rs.requests.push({ ...base, id: 'aaaaaaa1', hash: H('5'), winner: H('5'), torrents: [{ hash: H('5'), title: 'Nirvana.2160p.HDR' }] },
+        { ...base, id: 'aaaaaaa2', status: 'downloading' }, { ...base, id: 'aaaaaaa3', winner: H('6'), hash: H('6') });
+    await rs.triage('aaaaaaa1', { action: 'reject', reason: 'no audio', hash: H('5') });
+    const rj = rs.get('aaaaaaa1');
+    assert.strictEqual(rj.status, 'queued');
+    assert.deepStrictEqual(rj.excluded, ['Nirvana.2160p.HDR']);
+    assert.deepStrictEqual(rq.removed, [H('5')]);
+    assert.strictEqual(rj.winner, null);
+    await rs.triage('aaaaaaa2', { action: 'fail', reason: 'stalled' });
+    assert.strictEqual(rs.get('aaaaaaa2').status, 'failed');
+    await rs.triage('aaaaaaa3', { action: 'requeue', reason: 'winner gone' });
+    assert.strictEqual(rs.get('aaaaaaa3').status, 'queued');
+    assert.strictEqual(await rs.triage('nope', { action: 'fail' }), null);
+    await assert.rejects(rs.triage('aaaaaaa2', { action: 'explode' }));
+    const grabbed = [];
+    rs._addCandidate = async (r, x) => grabbed.push(x.title);
+    await rs._grab(rj, [{ title: 'Nirvana.2160p.HDR', magnetUrl: 'm1', seeders: 9 }, { title: 'Nirvana - Unplugged FLAC', magnetUrl: 'm2', seeders: 3 }]);
+    assert.deepStrictEqual(grabbed, ['Nirvana - Unplugged FLAC'], 'a rejected release is not taken again');
+    console.log('✓ requests: the triage fails, requeues, or rejects a release and searches again without it');
+
+    // ── actions: each finding to one call ──
+    const calls = [];
+    const afetch = async (url, opts) => {
+        calls.push([url.replace(/^https?:\/\/[^/]+/, ''), JSON.parse(opts.body)]);
+        const out = url.endsWith('/downloads/finished') ? { imported: { scanned: 3, errors: 0 } } : url.endsWith('/ingest') ? { accepted: 2 } : { request: {} };
+        return { ok: true, status: 200, text: async () => JSON.stringify(out) };
+    };
+    const recycled = [];
+    const aq = { removed: [], remove: async (h, o) => aq.removed.push([h[0], o.deleteFiles]) };
+    const coverCalls = [];
+    const actions = new TriageActions({ qbit: aq, fetchImpl: afetch, recycleImpl: async (p) => recycled.push(p),
+        covers: { apply: async (f) => { coverCalls.push(f.kind); return { done: 4, errors: [] }; } } });
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-empty-'));
+    const results = {};
+    for (const f of [
+        { kind: 'unclaimed', hash: H('1') }, { kind: 'hand-added', hash: H('2') }, { kind: 'lost-race', hash: H('3') },
+        { kind: 'no-audio', hash: H('4'), requestId: 'r1', reason: 'video' }, { kind: 'no-audio', hash: H('4') },
+        { kind: 'stalled-request', requestId: 'r2', reason: 's' }, { kind: 'winner-gone', requestId: 'r3', reason: 'g' },
+        { kind: 'orphan', path: 'G:\\o' }, { kind: 'orphan-parts', path: 'G:\\p.parts' }, { kind: 'empty-folder', path: emptyDir },
+        { kind: 'extras-not-embedded', missing: ['G:\\x.flac'] }, { kind: 'cover-kept', path: 'G:\\Music\\A' },
+        { kind: 'winner-gone-unknown' }, { kind: 'orphan-too-new', path: 'G:\\n' }, { kind: 'cover-miss' },
+    ]) results[`${f.kind}${f.requestId ? '+r' : ''}`] = await actions.apply(f);
+    assert.strictEqual(results.unclaimed, 'imported 3 file(s), 0 error(s)');
+    assert.deepStrictEqual(aq.removed, [[H('3'), true]]);
+    assert.deepStrictEqual(calls.filter(([u]) => u.includes('/triage')).map(([u, b]) => [u, b.action]),
+        [['/api/v1/requests/r1/triage', 'reject'], ['/api/v1/requests/r2/triage', 'fail'], ['/api/v1/requests/r3/triage', 'requeue']]);
+    assert.strictEqual(results['no-audio'], null, 'no request: reported only');
+    assert.deepStrictEqual(recycled, ['G:\\o', 'G:\\p.parts'], 'orphans go to the recycle bin');
+    assert.ok(!fs.existsSync(emptyDir));
+    assert.deepStrictEqual(calls.find(([u]) => u === '/v1/songs/ingest')[1], { extras: ['G:\\x.flac'] });
+    assert.deepStrictEqual(coverCalls, ['cover-kept']);
+    for (const k of ['winner-gone-unknown', 'orphan-too-new', 'cover-miss']) assert.strictEqual(results[k], null, `${k}: report only`);
+    console.log('✓ actions: finish hook, deletions, request changes, recycle bin, extras re-posted, covers; reports left alone');
+
+    // ── covers: what each album folder needs, and applying it ──
+    const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-lib-'));
+    const mk = (rel, body = 'x') => { const p = path.join(lib, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, body); return p; };
+    mk('A\\Folder Pic\\01.m4a'); mk('A\\Folder Pic\\cover.jpg', 'jpg');
+    mk('A\\Kept\\01.m4a'); mk('A\\Kept\\02.mp3'); mk('A\\Kept\\album.json', JSON.stringify({ musicbrainz: { releaseMbid: 'rel-kept' } }));
+    mk('A\\Miss\\01.flac'); mk('A\\Miss\\album.json', JSON.stringify({ tracks: [{ releaseMbid: 'rel-miss' }] }));
+    mk('A\\Nothing\\01.m4a');
+    mk('A\\Done\\01.m4a'); mk('A\\Done\\cover.jpg', 'jpg');
+    mk('A\\Embedded Only\\01.m4a');
+    mk('A\\Opus\\01.opus');
+    mk('.downloads\\T\\01.m4a');
+    const pics = new Set([path.join(lib, 'A\\Done\\01.m4a'), path.join(lib, 'A\\Embedded Only\\01.m4a')]);
+    const cfetch = async (url) => (url.includes('rel-kept') && url.includes('fetch=false')
+        ? { ok: true, arrayBuffer: async () => Buffer.from('JPEGDATA') } : { ok: false, status: 404 });
+    const cs2 = new CoverService({ roots: [lib], exclude: [], fetchImpl: cfetch, raggaeUrl: 'http://raggae' });
+    cs2.hasPicture = async (f) => { cs2.cache[f] = [0, 0, pics.has(f)]; return pics.has(f); };
+    const embedded = [];
+    cs2.embed = async (f, pic) => { embedded.push([path.relative(lib, f), path.basename(pic)]); pics.add(f); };
+    const cf = await cs2.inspect();
+    const byDir = Object.fromEntries(cf.map(f => [path.relative(lib, f.path), f.kind]));
+    assert.deepStrictEqual(byDir, {
+        'A\\Folder Pic': 'cover-not-embedded', 'A\\Kept': 'cover-kept', 'A\\Miss': 'cover-miss',
+        'A\\Nothing': 'cover-no-release', 'A\\Embedded Only': 'cover-file-missing',
+    }, 'Done is whole, Opus cannot carry a picture, dot folders are not the library');
+    const keptF = cf.find(f => f.kind === 'cover-kept');
+    assert.strictEqual(keptF.files, 2);
+    const res = await cs2.apply(keptF);
+    assert.strictEqual(res.done, 2);
+    assert.strictEqual(fs.readFileSync(path.join(lib, 'A\\Kept\\cover.jpg'), 'utf8'), 'JPEGDATA');
+    await cs2.apply(cf.find(f => f.kind === 'cover-not-embedded'));
+    assert.deepStrictEqual(embedded.sort(), [['A\\Folder Pic\\01.m4a', 'cover.jpg'], ['A\\Kept\\01.m4a', 'cover.jpg'], ['A\\Kept\\02.mp3', 'cover.jpg']]);
+    fs.rmSync(lib, { recursive: true, force: true });
+    console.log('✓ covers: folder picture embedded, kept cover written then embedded, misses and no release reported');
 }
 
 main().catch((err) => {

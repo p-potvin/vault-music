@@ -163,6 +163,35 @@ class RequestService {
         return r;
     }
 
+    /**
+     * What the daily triage (scripts/triage.js --apply) does to a request it found stuck (plan
+     * PLAN-20261203-PIPELINE-TRIAGE, Part 1): `fail` (downloading for 48 h with nothing moving), `requeue` (its winner
+     * is gone and was never imported), `reject` (the winning release holds no audio: deleted with its files, kept out
+     * of the next search, the request searched again). Returns the request, or null when there is none.
+     */
+    async triage(id, { action, reason = '', hash = null } = {}) {
+        const r = this.get(id);
+        if (!r) return null;
+        const note = `triage: ${reason || action}`.slice(0, 300);
+        if (action === 'fail') {
+            this.spares.delete(r.id);
+            this._set(r, { status: 'failed', note });
+        } else if (action === 'requeue' || action === 'reject') {
+            if (action === 'reject') {
+                const entry = (r.torrents || []).find(e => e.hash === hash);
+                const title = (entry && entry.title) || (r.release && r.hash === hash && r.release.title) || null;
+                if (title) r.excluded = [...new Set([...(r.excluded || []), title])];
+                if (hash) await this.qbit.remove([hash], { deleteFiles: true });
+            }
+            this.spares.delete(r.id);
+            this._set(r, { status: 'queued', note, torrents: [], hash: null, winner: null, release: null });
+            setImmediate(() => this._pump());
+        } else {
+            throw new Error('action must be fail, requeue or reject');
+        }
+        return r;
+    }
+
     _key(v) {
         return (v || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
     }
@@ -273,7 +302,9 @@ class RequestService {
      * others wait as spares. With `onlyTitle`, each keeps only the matching files.
      */
     async _grab(r, releases, { onlyTitle = null, note = null } = {}) {
-        const pool = [].concat(releases).filter(linkOf);
+        // releases the triage rejected for this request (no audio in them) are not taken again
+        const excluded = new Set((r.excluded || []).map(t => this._key(t)));
+        const pool = [].concat(releases).filter(linkOf).filter(x => !excluded.has(this._key(x.title)));
         if (!pool.length) return this._set(r, { status: 'not-found', note: 'No release with a link' });
         this.spares.set(r.id, pool.slice(RACE_SIZE));
         this._set(r, { status: 'downloading', release: RequestService._summary(pool[0]), note, onlyTitle: onlyTitle || null, torrents: [] });
