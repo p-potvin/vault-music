@@ -19,6 +19,7 @@ const testSuites = [
     { name: 'Remote Library (another tailnet device)', script: 'tests/remote_library_test.js' },
     { name: 'Taste Profile Relay', script: 'tests/taste_relay_test.js' },
     { name: 'Search Relay', script: 'tests/search_relay_test.js' },
+    { name: 'Web App Routes', script: 'tests/app_routes_test.js' },
     { name: 'Song Info Tag Edits', script: 'tests/tag_editor_test.js' },
     { name: 'Apple Music Plays & Favorites', script: 'tests/apple_musicdb_stats_test.js' },
     { name: 'Tagging Skips Linked Songs', script: 'tests/metadata_linked_test.js' },

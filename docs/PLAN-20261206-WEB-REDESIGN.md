@@ -57,5 +57,14 @@ the like stay per device.
    IndexedDB), the Offline view, playing offline songs when the PC is unreachable.
 5. **Switch over:** `/` serves the new app, `src/public`'s old app is removed, docs updated.
 
+## Status
+
+- **Step 1 (Sun 06 Dec 2026, vault-music 1.24.0, desktop 0.19.1):** `/api/v1/app/*` (src/routes/app.js) with tests.
+  The desktop's plays / Song Info / playback code moved to desktop/src/song-store.js and its library merge to
+  `mergeLibrary`, both shared with the routes. Shared settings as proposed (operator: "sounds great").
+- Found on the way (PR #56, 1.23.1): offline saving never worked in the old web app (`window.VaultOfflineDB` was never
+  set, the service worker never registered). Step 4 keeps that store; Safari keeps saved songs reliably only when the
+  app is on the home screen.
+
 Steps 1 and 2 bring no visible change on a phone yet (the desktop layout in a browser); step 3 is where it becomes
 usable there.

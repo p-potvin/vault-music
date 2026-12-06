@@ -39,6 +39,7 @@ const { createHistoryRouter } = require('./routes/history');
 const { createTasteRouter } = require('./routes/taste');
 const { createTagsRouter } = require('./routes/tags');
 const { createSearchRouter } = require('./routes/search');
+const { createAppRouter } = require('./routes/app');
 const { createCatalogRouter } = require('./routes/catalog');
 const { CatalogJobs } = require('./services/catalog-jobs');
 const { CoverService } = require('./services/cover-service');
@@ -104,6 +105,8 @@ apiRouter.use('/', createCatalogRouter(catalogJobs));
 apiRouter.use('/', createHistoryRouter());
 apiRouter.use('/', createTasteRouter());
 apiRouter.use('/', createSearchRouter());
+// the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)
+apiRouter.use('/', createAppRouter({ libraryService }));
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor: new TagEditor() }));
 apiRouter.use('/', createLibraryRouter(libraryService));
 apiRouter.use('/', createStreamRouter(libraryService));

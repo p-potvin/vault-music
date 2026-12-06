@@ -233,6 +233,19 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   - Macros: a bare `name:` saved in `SETTINGS.searchMacros` (`{ name: text }`) is parsed in place (a macro holds no
     macro; a name that is already a key, scope or mode is refused). Saved and deleted from the pill's menu.
 
+## The web app's routes for the desktop renderer (docs/PLAN-20261206-WEB-REDESIGN.md, step 1, 1.24.0)
+
+- `/api/v1/app/*` (src/routes/app.js, tailnet only) do on the server what the desktop's main process does through
+  `window.vm`: `GET library` (desktop/src/library.js `mergeLibrary` with `browser: true`: never `local`, the song's
+  picture as `/api/v1/app/art/<vw_id>`), `POST listening {paths}`, `POST plays {path, kind: play|skip}`,
+  `GET info?path=`, `PUT playback {path, playback}`, `GET/PUT settings`.
+- Plays, skips, playback options and Song Info live in one module, desktop/src/song-store.js, used by main.js and
+  these routes alike (the same sidecar rules as vault-explorer).
+- A path must be a song of the library (matched case-insensitively against the scan): nothing else is read or written.
+- Shared settings (`data/shared-settings.json`, `SHARED_SETTINGS_PATH`): `favorites`, `appleFavoritesImported`,
+  `playlistCovers`, `pinnedPlaylists`, `searchMacros`, `notForMePrompt`. Other keys are per device and ignored;
+  `null` removes a key.
+
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
 - Some taggers write ID3v2.3 UTF-16 text big-endian behind a little-endian byte-order mark, so every reader (ffmpeg,

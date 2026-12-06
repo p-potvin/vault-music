@@ -58,11 +58,21 @@ async function loadLibrary(serverUrl) {
     const data = await getJson(`${base}/api/v1/tracks?limit=100000&sort=title`);
     const tracks = data.tracks || [];
     const meta = await raggaeTracks(rootsOf(tracks));
+    return { items: mergeLibrary(tracks, meta, { base }), raggae: meta.size > 0, server: base };
+}
 
-    const items = tracks.map((t) => {
+/**
+ * vault-music's tracks with vault-raggae's `meta` (by path) laid over them: the items the renderer plays.
+ *   base      prefixed to the stream and cover URLs ('' in the browser: the page's own server)
+ *   browser   the web app (/api/v1/app/library): never `local`, and the song's picture as a URL, not a file
+ *   artDir    vault-raggae's music-art folder (the songs' pictures, <vw_id>.jpg)
+ */
+function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_DIR } = {}) {
+    return tracks.map((t) => {
         const m = meta.get(norm(t.filePath)) || {};
-        const local = fs.existsSync(t.filePath);
-        const artFile = m.vw_id && m.art ? path.join(ART_DIR, `${m.vw_id}.jpg`) : null;
+        const local = !browser && fs.existsSync(t.filePath);
+        const art = m.vw_id && m.art ? path.join(artDir, `${m.vw_id}.jpg`) : null;
+        const artFile = art && fs.existsSync(art) ? art : null;
         return {
             id: t.id,
             path: t.filePath,
@@ -89,13 +99,12 @@ async function loadLibrary(serverUrl) {
             instrumental: !!t.instrumental,           // no lyrics to look for (phase 5)
             lyrics: t.lyrics || null,                 // the pipeline record's lyrics status (search has:lyrics)
             embedded: !!t.embedded,                   // CLaMP 3 vectors made (search has:embedding)
-            artFile: artFile && fs.existsSync(artFile) ? artFile : null,
-            coverUrl: t.coverUrl ? `${base}${t.coverUrl}` : null,
+            artFile: browser ? null : artFile,
+            coverUrl: browser && artFile ? `${base}/api/v1/app/art/${m.vw_id}` : (t.coverUrl ? `${base}${t.coverUrl}` : null),
             local,
             src: local ? null : `${base}${t.streamUrl}`,
         };
     });
-    return { items, raggae: meta.size > 0, server: base };
 }
 
-module.exports = { loadLibrary, norm };
+module.exports = { loadLibrary, mergeLibrary, raggaeTracks, rootsOf, norm, ART_DIR };

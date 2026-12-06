@@ -11,8 +11,8 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, globalShortcut, nativeImage, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const sidecarRecord = require('./src/sidecar-record');
 const { loadLibrary } = require('./src/library');
+const { bump, listeningMany, setPlayback, songInfo } = require('./src/song-store');
 
 // settings stay where the unpackaged app kept them: productName "Vault Music" (the installer's) would otherwise move
 // userData to a new, empty folder
@@ -50,63 +50,7 @@ function serverUrl() {
     return (readSettings().serverUrl || DEFAULT_SERVER).replace(/\/$/, '');
 }
 
-// ── Plays / skips (same rules and record as vault-explorer's src/ipc/music.ipc.js) ──
-function listeningOf(mediaPath) {
-    const rec = sidecarRecord.read(mediaPath).record;
-    const l = rec && rec.listening;
-    return (l && typeof l === 'object') ? l : null;
-}
-
-function bump(mediaPath, kind) {
-    if (typeof mediaPath !== 'string' || !fs.existsSync(mediaPath)) return null;
-    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const cur = listeningOf(mediaPath) || {};
-    const next = { ...cur };
-    if (kind === 'skip') {
-        next.skips = (cur.skips || 0) + 1;
-        next.last_skipped = now;
-    } else {
-        next.plays = (cur.plays || 0) + 1;
-        next.last_played = now;
-    }
-    return sidecarRecord.update(mediaPath, { listening: next }) ? next : null;
-}
-
-// ── Song Info (operator, Tue 01 Dec 2026): what is on disk about a song ──
-// The file itself, its sidecar (the shared v2 record) and what the MusicBrainz match wrote next to it: album.json /
-// album.nfo in the album folder, artist.nfo in the artist folder (src/services/metadata-service.js).
-function nfoFields(file) {
-    try {
-        const xml = fs.readFileSync(file, 'utf8');
-        const out = {};
-        for (const m of xml.matchAll(/<([a-z_]+)>([^<]*)<\/\1>/g)) {
-            const v = m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-            if (out[m[1]] === undefined) out[m[1]] = v;
-            else out[m[1]] = [].concat(out[m[1]], v);
-        }
-        return out;
-    } catch (_) {
-        return null;
-    }
-}
-
-function songInfo(mediaPath) {
-    if (typeof mediaPath !== 'string' || !fs.existsSync(mediaPath)) return { local: false };
-    const st = fs.statSync(mediaPath);
-    const albumDir = path.dirname(mediaPath);
-    const artistDir = path.dirname(albumDir);
-    let albumJson = null;
-    try { albumJson = JSON.parse(fs.readFileSync(path.join(albumDir, 'album.json'), 'utf8')); } catch (_) {}
-    const { record, file: sidecarFile } = sidecarRecord.read(mediaPath);
-    return {
-        local: true,
-        file: { size: st.size, created: st.birthtime.toISOString(), modified: st.mtime.toISOString() },
-        sidecar: record && Object.keys(record).length ? { file: sidecarFile || null, vw: record.vw || null, listening: record.listening || null, master: record.master || null } : null,
-        albumJson,
-        albumNfo: nfoFields(path.join(albumDir, 'album.nfo')),
-        artistNfo: nfoFields(path.join(artistDir, 'artist.nfo')),
-    };
-}
+// ── Plays / skips, Song Info, playback options: src/song-store.js (shared with vault-music's /api/v1/app routes) ──
 
 // ── Listening history (Tue 01 Dec 2026, vault-raggae PLAN-20261201-MUSIC-TASTE step 5) ──
 // Every event goes to vault-music (POST /api/v1/history), which hands it to vault-raggae's gateway on this PC.
@@ -300,32 +244,12 @@ function registerIpc() {
             return { success: false, error: err.message, items: [], server: serverUrl() };
         }
     });
-    ipcMain.handle('music:listening', async (_e, paths) => {
-        const out = {};
-        let n = 0;
-        for (const p of Array.isArray(paths) ? paths : []) {
-            if (typeof p !== 'string') continue;
-            const rec = sidecarRecord.read(p).record || {};
-            const l = (rec.listening && typeof rec.listening === 'object') ? rec.listening : null;
-            const pb = (rec.playback && typeof rec.playback === 'object') ? rec.playback : null;
-            if (l || pb) out[p] = { ...(l || {}), ...(pb ? { playback: pb } : {}) };
-            if (++n % 50 === 0) await new Promise(resolve => setImmediate(resolve));
-        }
-        return out;
-    });
+    ipcMain.handle('music:listening', (_e, paths) => listeningMany(paths));
     ipcMain.handle('music:record-play', (_e, p) => bump(p, 'play'));
     ipcMain.handle('music:record-skip', (_e, p) => bump(p, 'skip'));
     ipcMain.handle('music:info', (_e, p) => songInfo(p));
     // Song Info > Options: start / stop at, skip when shuffling, volume adjust, in the song's sidecar (operator, Tue 01 Dec 2026)
-    ipcMain.handle('music:set-playback', (_e, p, playback) => {
-        if (typeof p !== 'string' || !fs.existsSync(p) || !playback || typeof playback !== 'object') return null;
-        const clean = {};
-        for (const k of ['startAt', 'stopAt']) if (Number(playback[k]) > 0) clean[k] = Math.round(Number(playback[k]) * 1000) / 1000;
-        if (playback.skipShuffle) clean.skipShuffle = true;
-        const v = Number(playback.volumeAdjust);
-        if (v && Math.abs(v) <= 1) clean.volumeAdjust = Math.round(v * 100) / 100;
-        return sidecarRecord.update(p, { playback: Object.keys(clean).length ? clean : undefined }) ? clean : null;   // nothing set: the key goes
-    });
+    ipcMain.handle('music:set-playback', (_e, p, playback) => setPlayback(p, playback));
     ipcMain.handle('shell:show', (_e, p) => { if (typeof p === 'string' && fs.existsSync(p)) shell.showItemInFolder(p); });
     // Song Info > Artwork: a picture chosen on this PC, as base64 for PUT /api/v1/tracks/:id/tags
     ipcMain.handle('dialog:image-data', async () => {
