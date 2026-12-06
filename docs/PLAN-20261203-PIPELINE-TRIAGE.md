@@ -92,9 +92,21 @@ A count that grows two days in a row is flagged.
 4. Part 4, covers: copy and embed from `G:\Catalogs\covers`, queue the misses.
 5. Part 1 and Part 2 actions switched on, after the operator has read the dry runs.
 
-## Status (Sat 05 Dec 2026 16:20)
+## Status (Sat 05 Dec 2026 19:30)
 
 - Step 1 (#27): done.
+- Step 2: the "Music Triage" runnable (76) runs the dry run daily at 07:45 from Sun 06 Dec (#36, #37).
+- Step 3: vault-raggae 0.52.0 (#206) answers `POST /v1/songs/embedded` and keeps ingest failures
+  (`GET /v1/songs/failures`); vault-music 1.15.0's `cleanup()` waits for a torrent's extras (4 days at most).
+- Step 4: covers in the triage (Part 4); Music Drop's new covers step asks the Cover Art Archive for the misses
+  (no cap: operator, CAA has no rate limit). First dry run on the PC: 334 album folders (1,501 songs) have a
+  picture beside them but not in them, 30 lack `cover.jpg`, 31 releases have no kept cover yet, 5 no release,
+  81 "Unknown Album" folders left alone.
+- Step 5: the actions are built (`--apply`, tested on copies on the PC: m4a / mp3 embedding, recycle bin). The
+  runnable stays dry until the operator says go after reading the reports; then add `-Apply` to runnable 76.
+
+Earlier notes:
+
 - Step 2 started: `node scripts/triage.js` (vault-music 1.14.0) runs Parts 1 and 2 as a dry run and writes
   `data/triage/<date>.json`. Scheduled as the "Music Triage" runnable (daily 07:45, `service/run-triage.ps1`, dry)
   from vault-music 1.14.1. Every finished import is now recorded in `data/finish-outcomes.jsonl`:
