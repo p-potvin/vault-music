@@ -59,9 +59,16 @@
         return audioEl;
     }
 
+    /**
+     * The web app on a phone or tablet plays from the element alone: iOS suspends an AudioContext when the screen
+     * locks or the app goes to the background, and a song routed through one goes silent with it. No visualizer and
+     * no per-song volume adjust there.
+     */
+    const NO_GRAPH = Boolean(window.vm && window.vm.isWeb && window.matchMedia && matchMedia('(pointer: coarse)').matches);
+
     /** The audio graph (element -> gain -> analyser -> speakers): the visualizer and the per-song volume adjust. */
     function ensureGraph() {
-        if (audioCtx || !window.AudioContext) return;
+        if (audioCtx || !window.AudioContext || NO_GRAPH) return;
         try {
             const a = getAudio();
             audioCtx = new AudioContext();
