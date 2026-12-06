@@ -1,6 +1,6 @@
 {
   "name": "vault-music",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "description": "VaultWares Music Streaming, Local Metadata Server, and Download Manager",
   "main": "src/server.js",
   "scripts": {
@@ -8,7 +8,8 @@
     "dev": "node --watch src/server.js",
     "test": "node tests/run_tests.js",
     "desktop": "npm --prefix desktop start",
-    "desktop:install": "npm --prefix desktop install"
+    "desktop:install": "npm --prefix desktop install",
+    "desktop:dist": "npm --prefix desktop run dist"
   },
   "keywords": [
     "music",

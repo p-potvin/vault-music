@@ -465,3 +465,5 @@ body.nav-collapsed .nav-search__box input, body.nav-collapsed .nav-search__box s
 .cm-log { max-height: 60vh; overflow: auto; }
 .cm-log .table td.clip { max-width: 320px; }
 .cm-log tr.cm-bad td, .chip.cm-bad { color: var(--vault-danger); }
+.cm-log tr.cm-warn td, .chip.cm-warn { color: #f0b429; }
+.cm-api { font-size: 11px; align-self: center; }

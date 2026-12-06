@@ -12,8 +12,13 @@
  *   compress    no `pipeline.compressed` (AAC 128k, the compression service's rules)
  *   embed       no `pipeline.embedded` (CLaMP 3 through vault-raggae), or one still queued / failed
  *
- * A job emits `row` (one per song: what each step did), `totals` and `end`; the route relays them as server-sent
- * events (routes/catalog.js) and keeps the rows of the last job for a page opened later.
+ * A job emits `row` (one per song: what each step did, and its `issues`: not found, no cover, no lyrics), `totals`,
+ * `active` (the folders in hand and what each waits on) and `end`; the route relays them as server-sent events
+ * (routes/catalog.js) and keeps the rows of the last job for a page opened later.
+ *
+ * Folders are worked on FOLDERS_AT_ONCE at a time (operator, Sun 06 Dec 2026: the log stalled for up to a minute):
+ * a song the local MusicBrainz copy cannot settle asks musicbrainz.org, one request a second (3.5-5 s a song), and
+ * a folder's rows come once its cover and lyrics are known, so one folder of such songs held every other one back.
  */
 
 const EventEmitter = require('events');
@@ -23,6 +28,7 @@ const config = require('../config');
 const record = require('./pipeline-record');
 
 const LYRICS_RETRY_DAYS = 30;                 // vault-raggae's LRCLIB_RETRY_DAYS
+const FOLDERS_AT_ONCE = 3;
 const FOLDER_PICTURE = /^(cover|folder|front)\.(jpe?g|png)$/i;
 
 const JOBS = {
@@ -87,8 +93,15 @@ class CatalogJobs extends EventEmitter {
     /** The current (or last) job without its rows, or null. */
     summary() {
         if (!this.job) return null;
-        const { rows, ...rest } = this.job;
-        return { ...rest, rows: rows.length };
+        const { rows, active, mbStart, ...rest } = this.job;
+        return { ...rest, rows: rows.length, active: Object.values(active) };
+    }
+
+    /** Marks what a folder is waiting on (null: done with it). */
+    _active(job, dir, text) {
+        if (text) job.active[dir] = `${path.basename(dir)}: ${text}`;
+        else delete job.active[dir];
+        this.emit('active', Object.values(job.active));
     }
 
     /** Library songs on this PC (a remote library's songs are read-only). */
@@ -112,8 +125,14 @@ class CatalogJobs extends EventEmitter {
         this.job = {
             id: Date.now().toString(36), type, label: JOBS[type].label, steps: JOBS[type].steps,
             startedAt: new Date().toISOString(), finishedAt: null, cancelled: false,
-            totals: { songs: all.length, todo: todo.length, done: 0, skipped: all.length - todo.length, failed: 0, apiCalls: 0 },
+            totals: {
+                songs: all.length, todo: todo.length, done: 0, skipped: all.length - todo.length, failed: 0,
+                notFound: 0, noCover: 0, noLyrics: 0,                          // done, but something is missing
+                apiCalls: 0, musicbrainz: 0, lrclib: 0, covers: 0,             // musicbrainz.org requests, LRCLIB lookups, cover downloads
+            },
             rows: [],
+            active: {},
+            mbStart: this.metadata && this.metadata.client ? this.metadata.client.requests || 0 : 0,
         };
         const job = this.job;
         this.emit('totals', job.totals);
@@ -133,27 +152,43 @@ class CatalogJobs extends EventEmitter {
     }
 
     _row(job, file, steps, error = null) {
-        const row = { n: job.rows.length + 1, path: file, name: path.basename(file), steps, error };
+        const issues = [];
+        if (steps.entry && steps.entry.error === 'not found') issues.push('not found');
+        if (steps.cover && !steps.cover.ok) issues.push('no cover');
+        if (steps.lyrics && ['missing', 'untagged', 'unknown', 'error'].includes(steps.lyrics.status)) issues.push('no lyrics');
+        const real = error && error !== 'not found' ? error : null;
+        const row = { n: job.rows.length + 1, path: file, name: path.basename(file), steps, error: real, issues };
         job.rows.push(row);
-        if (error) job.totals.failed += 1;
-        else job.totals.done += 1;
+        const t = job.totals;
+        if (real) t.failed += 1;
+        else t.done += 1;
+        if (issues.includes('not found')) t.notFound += 1;
+        if (issues.includes('no cover')) t.noCover += 1;
+        if (issues.includes('no lyrics')) t.noLyrics += 1;
+        if (this.metadata && this.metadata.client) t.musicbrainz = (this.metadata.client.requests || 0) - job.mbStart;
+        t.apiCalls = t.musicbrainz + t.lrclib + t.covers;
         this.emit('row', row);
-        this.emit('totals', job.totals);
+        this.emit('totals', t);
     }
 
     async _run(job, todo) {
         if (job.type === 'compress') return this._compress(job, todo);
         if (job.type === 'embed') return this._embed(job, todo);
-        for (const [dir, files] of groupByFolder(todo)) {
-            if (job.cancelled) return;
-            try {
-                if (job.type === 'lyrics') await this._lyricsOnly(job, files);
-                else if (job.type === 'covers') await this._coversOnly(job, dir, files);
-                else await this._tag(job, dir, files);
-            } catch (err) {
-                for (const f of files) this._row(job, f, {}, err.message.slice(0, 300));
+        const groups = [...groupByFolder(todo)];
+        const worker = async () => {
+            while (groups.length && !job.cancelled) {
+                const [dir, files] = groups.shift();
+                try {
+                    if (job.type === 'lyrics') await this._lyricsOnly(job, dir, files);
+                    else if (job.type === 'covers') await this._coversOnly(job, dir, files);
+                    else await this._tag(job, dir, files);
+                } catch (err) {
+                    for (const f of files) this._row(job, f, {}, err.message.slice(0, 300));
+                }
+                this._active(job, dir, null);
             }
-        }
+        };
+        await Promise.all(Array.from({ length: FOLDERS_AT_ONCE }, worker));
     }
 
     // ── catalog entry, cover, lyrics ──
@@ -163,10 +198,12 @@ class CatalogJobs extends EventEmitter {
         const sidecars = new Map();
         const matches = [];
         const entry = new Map();
+        let k = 0;
         for (const f of files) {
             if (job.cancelled) return;
-            const before = this.metadata.client.requests || 0;
+            k += 1;
             let m = force ? null : this.metadata.linkedEntry(f, sidecars);
+            if (!m) this._active(job, dir, `matching ${k} of ${files.length} (${path.basename(f)})`);
             let source = 'linked';
             let error = null;
             if (!m) {
@@ -178,20 +215,22 @@ class CatalogJobs extends EventEmitter {
                     error = err.message;
                 }
             }
-            const calls = (this.metadata.client.requests || 0) - before;
-            job.totals.apiCalls += calls;
+            // matchSingleTrack asks musicbrainz.org whenever the local copy has no match with a release
+            const api = source === 'api' || (!error && source === 'none');
             if (m && m.metadata) {
                 matches.push(m);
-                entry.set(f, { source, mbid: m.metadata.recordingMbid || null, error: null, api: calls > 0 });
+                entry.set(f, { source, mbid: m.metadata.recordingMbid || null, error: null, api });
             } else {
-                entry.set(f, { source: calls > 0 ? 'api' : 'local', mbid: null, error: error || 'not found', api: calls > 0 });
+                entry.set(f, { source: 'api', mbid: null, error: error || 'not found', api: true });
             }
         }
+        this._active(job, dir, 'cover art');
         const album = matches.length ? await this.metadata.writeAlbum(dir, matches) : { cover: null };
+        if (album.cover) job.totals.covers += 1;
         const cover = await this._coverState(dir, files, album.cover);
-        if (cover.source === 'caa') job.totals.apiCalls += 1;
+        this._active(job, dir, `lyrics for ${files.length} song(s)`);
         const lyrics = await this._lyrics(files, force);
-        for (const r of lyrics.values()) if (r.source === 'api') job.totals.apiCalls += 1;
+        for (const r of lyrics.values()) if (r.source === 'api') job.totals.lrclib += 1;
         for (const f of files) {
             const e = entry.get(f);
             const l = lyrics.get(f);
@@ -224,8 +263,9 @@ class CatalogJobs extends EventEmitter {
             const album = this._albumRelease(dir);
             if (album.release || album.group) {
                 let got;
+                this._active(job, dir, 'downloading the cover');
                 try { got = await this.metadata.fetchCover(album.release, album.group, path.join(dir, 'cover.jpg')); } catch (err) { got = { success: false, error: err.message }; }
-                if (got.source === 'caa') job.totals.apiCalls += 1;
+                job.totals.covers += 1;
                 cover = got.success ? { ok: true, source: got.source || 'gateway', error: null }
                     : { ok: false, source: got.source || null, error: got.error || `no cover for this release (${got.status || 'none'})` };
             } else {
@@ -268,11 +308,12 @@ class CatalogJobs extends EventEmitter {
         return out;
     }
 
-    async _lyricsOnly(job, files) {
+    async _lyricsOnly(job, dir, files) {
+        this._active(job, dir, `lyrics for ${files.length} song(s)`);
         const lyrics = await this._lyrics(files);
         for (const f of files) {
             const l = lyrics.get(f) || { status: 'error', source: 'none', error: 'no answer' };
-            if (l.source === 'api') job.totals.apiCalls += 1;
+            if (l.source === 'api') job.totals.lrclib += 1;
             if (l.status !== 'unknown') this.pipeline.set(f, 'lyrics', l);
             const error = l.status === 'error' ? l.error : l.status === 'unknown' ? 'not in the media index yet' : null;
             this._row(job, f, { lyrics: l }, error);
@@ -328,4 +369,4 @@ class CatalogJobs extends EventEmitter {
     }
 }
 
-module.exports = { CatalogJobs, needs, JOBS, LYRICS_RETRY_DAYS };
+module.exports = { CatalogJobs, needs, JOBS, LYRICS_RETRY_DAYS, FOLDERS_AT_ONCE };
