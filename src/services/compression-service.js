@@ -20,6 +20,8 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const config = require('../config');
+const { fixTags } = require('./tag-text');
+const { TagEditor } = require('./tag-editor');
 
 const LOSSLESS_CODECS = new Set(['flac', 'alac', 'ape', 'wavpack', 'tta', 'mlp', 'truehd']);
 const AUDIO_EXT = new Set(['.mp3', '.flac', '.m4a', '.wav', '.ogg', '.aac', '.opus', '.wma', '.aiff', '.aif', '.ape', '.wv']);
@@ -66,7 +68,8 @@ class CompressionService {
         let kbps = parseInt((audio && audio.bit_rate) || 0, 10) / 1000;
         if (!kbps && duration > 0) kbps = ((size - coverBytes) * 8) / duration / 1000;
         // tag names differ by container (ID3 TPE2 -> album_artist, Vorbis ALBUMARTIST); compare lower-cased
-        const raw = { ...((audio && audio.tags) || {}), ...((data.format && data.format.tags) || {}) };
+        // text a tagger wrote in the wrong UTF-16 byte order is put right (tag-text.js); `fixedTags` lists it
+        const { tags: raw, changed: fixedTags } = fixTags({ ...((audio && audio.tags) || {}), ...((data.format && data.format.tags) || {}) });
         const tags = {};
         for (const [k, v] of Object.entries(raw)) tags[k.toLowerCase().replace(/[^a-z]/g, '')] = v;
         return {
@@ -75,6 +78,7 @@ class CompressionService {
             duration,
             size,
             hasCover: Boolean(cover),
+            fixedTags,
             tags: {
                 artist: tags.artist || null,
                 albumArtist: tags.albumartist || null,
@@ -109,14 +113,16 @@ class CompressionService {
         try {
             if (!decision.compress) {
                 fs.copyFileSync(file, output);
+                // the copy, not the seeding original, gets its tags put right
+                if (Object.keys(info.fixedTags || {}).length) await new TagEditor({ ffmpeg: this.ffmpeg, ffprobe: this.ffprobe }).write(output, { tags: info.fixedTags });
             } else {
                 const tmp = path.join(destDir, `.${stem}.vwtmp.m4a`);
                 try {
                     try {
-                        await run(this.ffmpeg, this._encodeArgs(file, tmp, info.hasCover));
+                        await run(this.ffmpeg, this._encodeArgs(file, tmp, info.hasCover, info.fixedTags));
                     } catch (err) {
                         if (!info.hasCover) throw err;
-                        await run(this.ffmpeg, this._encodeArgs(file, tmp, false));
+                        await run(this.ffmpeg, this._encodeArgs(file, tmp, false, info.fixedTags));
                     }
                     const out = await this.probe(tmp);
                     if (Math.abs(out.duration - info.duration) > Math.max(1, info.duration * 0.01)) {
@@ -182,10 +188,12 @@ class CompressionService {
         };
     }
 
-    _encodeArgs(input, output, withCover) {
+    _encodeArgs(input, output, withCover, fixedTags = {}) {
         const args = ['-v', 'error', '-y', '-i', input, '-map', '0:a:0'];
         if (withCover) args.push('-map', '0:v:0?', '-c:v', 'copy', '-disposition:v:0', 'attached_pic');
-        args.push('-c:a', 'aac', '-b:a', `${this.bitrateKbps}k`, '-map_metadata', '0', '-movflags', '+faststart', output);
+        args.push('-c:a', 'aac', '-b:a', `${this.bitrateKbps}k`, '-map_metadata', '0');
+        for (const [k, v] of Object.entries(fixedTags || {})) args.push('-metadata', `${k}=${v}`);
+        args.push('-movflags', '+faststart', output);
         return args;
     }
 
