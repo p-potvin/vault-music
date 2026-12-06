@@ -100,6 +100,13 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   (embedded picture written out as `cover.jpg`), `cover-miss` (no kept cover: Music Drop's covers step asks CAA),
   `cover-no-release`, `cover-mixed-folder` ("Unknown Album": several albums, one picture would be wrong) reported.
   Ogg / Opus / WAV never get one.
+- Part 6 (operator, Sat 05 Dec 2026: imported songs checked against MusicBrainz; `--no-tags` skips it):
+  `src/services/tag-check-service.js` compares each album.json track's file (ffprobe title / artist tags, duration)
+  with its `recordingMbid` in vault-raggae's MusicBrainz store (`POST /v1/sql/musicbrainz`, 200 MBIDs a read).
+  `tag-mismatch` (title or artist differ once folded, duration more than 5 s apart) and `tag-recording-unknown` (MBID
+  merged or removed) are reported only. Cached in `data/triage/tag-cache.json` (files by size and mtime, recordings by
+  MBID); the gateway down leaves `inputs.tagCheck` "not checked" and the run goes on. First run on the PC (Sat 05 Dec
+  2026): 4,906 songs in 3.5 min (1 s cached), 701 mismatches (427 duration only), 18 unknown recordings.
 
 ## Remote library (another tailnet device, Fri 04 Dec 2026)
 

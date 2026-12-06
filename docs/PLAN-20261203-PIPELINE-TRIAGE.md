@@ -108,6 +108,7 @@ A count that grows two days in a row is flagged.
   deleted downloads.
 - Part 5: the daily summary is `data/triage/<date>.json` (and the runnable's log). The line in vault-raggae's STATE.md
   is left out: a daily job committing to a tracked doc would churn the repo; the report is the record.
+- Part 6 (operator's Q4): imported songs' tags and duration checked against their MusicBrainz recording, reported.
 - Step 5: the actions are built (`--apply`, tested on copies on the PC: m4a / mp3 embedding, recycle bin). The
   runnable stays dry until the operator says go after reading the reports; then add `-Apply` to runnable 76.
 
@@ -140,6 +141,13 @@ Earlier notes:
 3. Covers are **embedded into every song file** (audio stream copied) **and** written as `cover.jpg` beside them.
 4. Actions are **built now, the daily job stays dry** until the operator says go after reading the reports.
 
-Still open: should the triage check the imported songs' tags against the requested MusicBrainz recording (title,
-artist, duration ±5 s) and flag mismatches? ("Matched against the catalog" today means the request's words in the
-file names.)
+5. Imported songs **are checked against MusicBrainz** (title, artist, duration ±5 s), mismatches reported: Part 6.
+
+### Part 6: imported songs against MusicBrainz (vault-music 1.16.0)
+
+Each song an album.json lists is compared with its `recordingMbid` in vault-raggae's MusicBrainz store: its title and
+artist tags (folded: accents, case, punctuation, "&" / "and", a featured artist in the title) and its duration, more
+than 5 s apart flagged. Report only: a mismatch is a wrong match (Max Richter's *Solo Piano Music* tagged with
+Jeroen van Veen's recordings), another version (a remaster, a live take, a radio edit) or a file from a video. First
+run on the PC (Sat 05 Dec 2026 23:00): 4,906 songs, 701 `tag-mismatch` (427 duration only, 113 title only, 19 artist
+only, the rest several), 18 `tag-recording-unknown`, in 288 folders.
