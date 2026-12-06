@@ -6,10 +6,12 @@
  *   node scripts/triage.js              # dry run: lists what it would do, changes nothing
  *   node scripts/triage.js --apply      # does it (src/services/triage-actions.js)
  *   node scripts/triage.js --quiet      # summary only;  --no-covers: skip Part 4 (it probes every library song once)
+ *   node scripts/triage.js --no-tags    # skip Part 6 (imported songs against MusicBrainz)
  *
  * Part 1: qBittorrent vs the request store; Part 2: files in .incomplete / .downloads no torrent owns; Part 3: imported
  * torrents' extras not embedded yet and vault-raggae's ingest failures; Part 4: album folders without a cover in their
- * songs or beside them. Reads qBittorrent (8082), data/requests.json, data/torrent-finished.log,
+ * songs or beside them; Part 6: imported songs' tags and duration against their MusicBrainz recording (report only).
+ * Reads qBittorrent (8082), data/requests.json, data/torrent-finished.log,
  * data/finish-outcomes.jsonl, vault-raggae (/v1/songs/embedded, /v1/songs/failures, kept covers only) and the library.
  * The "Music Triage" runnable runs it dry until the operator says go (plan step 5), then with -Apply.
  */
@@ -22,11 +24,13 @@ const { FinishService } = require('../src/services/finish-service');
 const { RequestService } = require('../src/services/request-service');
 const { CoverService } = require('../src/services/cover-service');
 const { TriageActions } = require('../src/services/triage-actions');
+const { TagCheckService } = require('../src/services/tag-check-service');
 
 const args = process.argv.slice(2);
 const quiet = args.includes('--quiet');
 const apply = args.includes('--apply');
 const withCovers = !args.includes('--no-covers');
+const withTags = !args.includes('--no-tags');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const REPORT_DIR = path.join(DATA_DIR, 'triage');
@@ -132,6 +136,17 @@ async function main() {
     const covers = new CoverService({ cachePath: path.join(REPORT_DIR, 'art-cache.json') });
     const coverFindings = withCovers ? await covers.inspect() : [];
 
+    // Part 6: imported songs against the MusicBrainz recording they were matched to (report only)
+    let tagFindings = [];
+    let tagCheck = withTags ? 'done' : 'skipped';
+    if (withTags) {
+        try {
+            tagFindings = await new TagCheckService({ cachePath: path.join(REPORT_DIR, 'tag-cache.json') }).inspect();
+        } catch (err) {
+            tagCheck = `not checked: ${err.message.slice(0, 160)}`;      // gateway down: tomorrow
+        }
+    }
+
     const findings = [
         ...triage.classifyTorrents({ torrents, requests, audio, finishLog }),
         ...triage.classifyRequests({ requests, torrents, finishLog }),
@@ -139,6 +154,7 @@ async function main() {
         ...triage.extrasFindings(extras),
         ...triage.failureFindings(failures),
         ...coverFindings,
+        ...tagFindings,
     ];
 
     // --apply: one action per finding, in turn; a failure is recorded and the run goes on
@@ -166,6 +182,7 @@ async function main() {
             finishLogFrom: finishLog.firstLine,
             outcomesRecordedSince: finishLog.recordedSince ? stamp(new Date(finishLog.recordedSince)) : null,
             folders: [INCOMPLETE_DIR, config.DOWNLOADS_DIR],
+            tagCheck,
         },
         counts,
         growing,

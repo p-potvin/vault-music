@@ -13,6 +13,7 @@ const { FinishService } = require('../src/services/finish-service');
 const { RequestService } = require('../src/services/request-service');
 const { TriageActions } = require('../src/services/triage-actions');
 const { CoverService } = require('../src/services/cover-service');
+const { TagCheckService, compareTrack, sameTitle } = require('../src/services/tag-check-service');
 
 const H = (c) => c.repeat(40);
 const NOW = Date.parse('2026-12-05T12:00:00Z');
@@ -281,6 +282,56 @@ async function main() {
     assert.deepStrictEqual(embedded.sort(), [['A\\Folder Pic\\01.m4a', 'cover.jpg'], ['A\\Kept\\01.m4a', 'cover.jpg'], ['A\\Kept\\02.mp3', 'cover.jpg']]);
     fs.rmSync(lib, { recursive: true, force: true });
     console.log('✓ covers: folder picture embedded, kept cover written then embedded, misses and no release reported');
+
+    // ── Part 6: imported songs against their MusicBrainz recording ──
+    const rec = { name: 'Who I’ll Never Be', length: 200000, artist: 'Sam & Dave' };
+    assert.deepStrictEqual(compareTrack({ title: "Who I'll never be", artist: 'Sam & Dave', duration: 204 }, rec), [], 'folded titles, 4 s apart');
+    assert.deepStrictEqual(compareTrack({ title: 'Who I’ll Never Be (Remastered 2011)', artist: 'Sam', duration: 196 }, rec), [], 'a suffix, the first name');
+    assert.deepStrictEqual(compareTrack({ title: 'Other Song', artist: 'Someone Else', duration: 260 }, rec),
+        ['title "Other Song" vs "Who I’ll Never Be"', 'artist "Someone Else" vs "Sam & Dave"', 'duration 4:20 vs 3:20']);
+    assert.strictEqual(sameTitle('One', 'One More Time'), false, 'a prefix is not the same song');
+    assert.strictEqual(sameTitle('Face the Wall (Dark-Side Mix)', 'Face the Wall (Bright‐Side mix)'), false, 'two versions');
+    assert.strictEqual(sameTitle('Song - Radio Edit', 'Song'), true);
+    assert.strictEqual(sameTitle('Cool (Jayda G Remix) [Mixed]', 'Cool (Jayda G remix)'), true, 'one suffix more');
+    assert.strictEqual(sameTitle('XO / The Host (Album Version (Explicit))', 'XO / The Host'), true, 'nested brackets');
+    assert.strictEqual(sameTitle('ROCKSTAR (feat. Roddy Ricch) - BLM REMIX', 'ROCKSTAR (BLM REMIX)'), true);
+    assert.deepStrictEqual(compareTrack({ title: '', artist: '', duration: 500 }, { name: 'X', length: null, artist: 'Y' }), [], 'nothing to compare');
+
+    const tlib = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-tags-'));
+    const M = (c) => `${c.repeat(8)}-${c.repeat(4)}-${c.repeat(4)}-${c.repeat(4)}-${c.repeat(12)}`;
+    const album = (dir, tracks) => {
+        fs.mkdirSync(path.join(tlib, dir), { recursive: true });
+        for (const t of tracks) if (t.file && !t.gone) fs.writeFileSync(path.join(tlib, dir, t.file), 'audio');
+        fs.writeFileSync(path.join(tlib, dir, 'album.json'), JSON.stringify({ tracks }));
+    };
+    album('A\\Good', [{ file: '01.m4a', recordingMbid: M('a') }, { file: '02.m4a', recordingMbid: M('b') }, { file: '03.m4a', recordingMbid: M('c'), gone: true }]);
+    album('A\\.hidden', [{ file: '01.m4a', recordingMbid: M('d') }]);
+    album('A\\No Mbid', [{ file: '01.m4a', recordingMbid: 'not-an-mbid' }]);
+    const queried = [];
+    const sqlFetch = async (url, init) => {
+        const { params } = JSON.parse(init.body);
+        queried.push(...params);
+        const rows = { [M('a')]: [M('a'), 'Song A', 180000, 'Artist'] };
+        return { ok: true, json: async () => ({ columns: ['gid', 'name', 'length', 'artist'], rows: params.filter(p => rows[p]).map(p => rows[p]) }) };
+    };
+    const probes = { '01.m4a': { title: 'Song A', artist: 'Artist', duration: 240 } };
+    const tcache = path.join(tlib, 'tag-cache.json');
+    const tc = new TagCheckService({ roots: [tlib], exclude: [], fetchImpl: sqlFetch, raggaeUrl: 'http://raggae', cachePath: tcache, probeImpl: async (f) => probes[path.basename(f)] });
+    const tf = await tc.inspect();
+    assert.deepStrictEqual(tf.map(f => [path.relative(tlib, f.path), f.kind, f.reason]), [
+        ['A\\Good\\01.m4a', 'tag-mismatch', 'duration 4:00 vs 3:00'],
+        ['A\\Good\\02.m4a', 'tag-recording-unknown', 'the matched recording is not in MusicBrainz (merged or removed since)'],
+    ], 'missing files, dot folders and bad MBIDs left out');
+    assert.deepStrictEqual(queried.sort(), [M('a'), M('b')]);
+    queried.length = 0;
+    const tc2 = new TagCheckService({ roots: [tlib], exclude: [], fetchImpl: sqlFetch, raggaeUrl: 'http://raggae', cachePath: tcache, probeImpl: async () => { throw new Error('probed again'); } });
+    assert.strictEqual((await tc2.inspect()).length, 2, 'the cache answers the second run');
+    assert.deepStrictEqual(queried, [], 'recordings cached by MBID');
+    const tdown = new TagCheckService({ roots: [tlib], exclude: [], raggaeUrl: 'http://raggae', fetchImpl: async () => ({ ok: false, status: 503 }) });
+    await assert.rejects(tdown.inspect(), /HTTP 503/, 'gateway down: nothing checked');
+    assert.strictEqual(await new TriageActions({}).apply(tf[0]), null, 'report only');
+    fs.rmSync(tlib, { recursive: true, force: true });
+    console.log('✓ tags: imported songs compared with their recording (title, artist, ±5 s), cached, report only');
 }
 
 main().catch((err) => {
