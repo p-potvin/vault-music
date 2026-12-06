@@ -405,66 +405,157 @@
     };
 
     // ── Requests ──
+    // Newest first, 50 at a time as the page scrolls (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 3); a not-found
+    // or failed request has Retry: kind and request edited, same request id, the earlier attempt kept in its history.
+    const RQ_PAGE = 50;
+    const RQ_RETRY = new Set(['not-found', 'failed', 'cancelled']);
+    let rqMore = null;
     V.requests = function () {
         const view = el('view');
         view.innerHTML = `<div class="row"><h1 class="view-title grow">Requests</h1>
             <span class="muted">From this app, the web UI and other apps (vault-raggae's catalog): POST /api/v1/requests</span></div>
-            <div class="panel"><div id="rq-list" class="muted">Loading…</div></div>`;
-        const draw = async () => {
-            let data;
-            try { data = await api('/api/v1/requests?limit=300'); } catch (e) { el('rq-list').textContent = `Requests unavailable: ${e.message}`; return; }
-            const list = data.requests || [];
-            if (!list.length) { el('rq-list').innerHTML = 'No request yet. Ask for an album, song or artist in Search &amp; Download.'; return; }
-            el('rq-list').innerHTML = `<table class="table"><thead><tr><th>Status</th><th>Kind</th><th>Request</th><th>Release</th><th>Note</th><th>From</th><th>When</th><th></th></tr></thead><tbody>
+            <div class="panel"><div id="rq-list" class="muted">Loading…</div><div id="rq-foot" class="muted"></div></div>`;
+        let shown = RQ_PAGE;
+        let total = 0;
+        let list = [];
+        let loading = false;
+        const what = (r) => `${escapeHtml(r.artist)}${r.album ? ` — ${escapeHtml(r.album)}` : ''}${r.title ? ` — “${escapeHtml(r.title)}”` : ''}`;
+        const render = () => {
+            if (!list.length) { el('rq-list').innerHTML = 'No request yet. Ask for an album, song or artist in Search &amp; Download.'; el('rq-foot').textContent = ''; return; }
+            el('rq-list').classList.remove('muted');
+            el('rq-list').innerHTML = `<table class="table rq-table"><colgroup><col style="width:96px"><col style="width:56px"><col><col style="width:24%"><col style="width:18%"><col style="width:84px"><col style="width:96px"><col style="width:72px"></colgroup>
+                <thead><tr><th>Status</th><th>Kind</th><th>Request</th><th>Release</th><th>Note</th><th>From</th><th>When</th><th></th></tr></thead><tbody>
                 ${list.map(r => `<tr>
                     <td><span class="status status--${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></td>
                     <td class="muted">${escapeHtml(r.kind)}</td>
-                    <td>${escapeHtml(r.artist)}${r.album ? ` — ${escapeHtml(r.album)}` : ''}${r.title ? ` — “${escapeHtml(r.title)}”` : ''}</td>
-                    <td class="clip muted" title="${escapeHtml(r.release ? r.release.title : '')}">${r.release ? `${escapeHtml(r.release.title)} · ${r.release.seeders} seeders` : ''}</td>
-                    <td class="clip muted" title="${escapeHtml(r.note || '')}">${escapeHtml(r.note || '')}</td>
-                    <td class="muted">${escapeHtml(r.source || '')}</td>
-                    <td class="mono muted">${escapeHtml(new Date(r.createdAt).toLocaleString())}</td>
-                    <td>${r.status === 'queued' ? `<button class="btn btn-sm btn-danger" data-cancel="${escapeHtml(r.id)}">Cancel</button>` : ''}</td>
+                    <td class="wrap">${what(r)}${(r.history || []).length ? ` <small class="muted" title="${escapeHtml(r.history.map(h => `${h.kind}: ${[h.artist, h.album, h.title].filter(Boolean).join(' — ')} (${h.status})`).join('\n'))}">· retried ${r.history.length}×</small>` : ''}</td>
+                    <td class="wrap muted">${r.release ? `${escapeHtml(r.release.title)} · ${r.release.seeders} seeders` : ''}</td>
+                    <td class="wrap muted">${escapeHtml(r.note || '')}</td>
+                    <td class="wrap muted">${escapeHtml(r.source || '')}</td>
+                    <td class="mono muted" title="${escapeHtml(new Date(r.createdAt).toLocaleString())}">${escapeHtml(new Date(r.createdAt).toLocaleDateString())}<br>${escapeHtml(new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</td>
+                    <td>${r.status === 'queued' ? `<button class="btn btn-sm btn-danger" data-cancel="${escapeHtml(r.id)}">Cancel</button>` : RQ_RETRY.has(r.status) ? `<button class="btn btn-sm" data-retry="${escapeHtml(r.id)}">Retry</button>` : ''}</td>
                 </tr>`).join('')}</tbody></table>`;
+            el('rq-foot').textContent = list.length < total ? `${list.length} of ${total} · scroll for more` : `${total} request${total === 1 ? '' : 's'}`;
             el('rq-list').querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
                 await api(`/api/v1/requests/${b.dataset.cancel}`, { method: 'DELETE' });
                 draw();
             }));
+            el('rq-list').querySelectorAll('[data-retry]').forEach(b => b.addEventListener('click', () => retry(list.find(r => r.id === b.dataset.retry))));
+        };
+        // the poll refreshes every row loaded so far (new requests come in at the top)
+        const draw = async () => {
+            if (loading || !el('rq-list')) return;
+            loading = true;
+            try {
+                const data = await api(`/api/v1/requests?limit=${shown}&offset=0`);
+                list = data.requests || [];
+                total = data.total != null ? data.total : list.length;
+                render();
+            } catch (e) { el('rq-list').textContent = `Requests unavailable: ${e.message}`; }
+            loading = false;
+        };
+        rqMore = () => { if (!loading && list.length < total) { shown += RQ_PAGE; draw(); } };
+        const retry = (r) => {
+            if (!r) return;
+            const dlg = document.createElement('dialog');
+            dlg.className = 'rq-dialog';
+            dlg.innerHTML = `<form method="dialog"><h3>Retry request</h3>
+                <p class="muted">${escapeHtml(r.status)}${r.note ? `: ${escapeHtml(r.note)}` : ''}</p>
+                <label>Kind <select name="kind">${['album', 'track', 'artist'].map(k => `<option ${k === r.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+                <label>Artist <input name="artist" value="${escapeHtml(r.artist || '')}" required></label>
+                <label data-for="album">Album <input name="album" value="${escapeHtml(r.album || '')}"></label>
+                <label data-for="track">Song <input name="title" value="${escapeHtml(r.title || '')}"></label>
+                <div class="muted" id="rq-err"></div>
+                <div class="row"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn btn-primary" value="retry">Retry</button></div></form>`;
+            document.body.appendChild(dlg);
+            const f = dlg.querySelector('form');
+            const sync = () => {
+                const k = f.kind.value;
+                dlg.querySelector('[data-for="album"]').hidden = k === 'artist';
+                dlg.querySelector('[data-for="track"]').hidden = k !== 'track';
+            };
+            f.kind.addEventListener('change', sync);
+            sync();
+            f.addEventListener('submit', async (e) => {
+                if (e.submitter && e.submitter.value === 'cancel') return;
+                e.preventDefault();
+                const k = f.kind.value;
+                const body = { kind: k, artist: f.artist.value.trim(), album: k === 'artist' ? '' : f.album.value.trim(), title: k === 'track' ? f.title.value.trim() : '' };
+                try {
+                    await api(`/api/v1/requests/${r.id}/retry`, { method: 'POST', body });
+                    dlg.close();
+                    showToast('Searching again', 'success');
+                    draw();
+                } catch (err) { el('rq-err').textContent = err.message; el('rq-err').className = 'cm-bad'; }
+            });
+            dlg.addEventListener('close', () => dlg.remove());
+            dlg.showModal();
         };
         poll(draw, 5000);
     };
+    document.addEventListener('DOMContentLoaded', () => {
+        const main = el('audio-main');
+        main.addEventListener('scroll', () => {
+            if (el('rq-list') && rqMore && main.scrollTop + main.clientHeight >= main.scrollHeight - 300) rqMore();
+        });
+    });
 
     // ── Downloads ──
+    // "Clean up torrents" (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2; src/services/torrent-cleanup.js): a dry run
+    // lists what each part would do, Apply does it. Finished imports are listed in Catalog Matching.
+    const CU_PARTS = {
+        finished: ['Finished torrents', 'imported if they were not, then removed from qBittorrent; files kept'],
+        incomplete: ['.incomplete', 'complete entries no torrent claims are imported; partial ones are left'],
+        stuck: ['Stuck downloads', 'stalled 1 h or under 100 % after 2 h: removed with their partial files, searched again'],
+    };
     V.downloads = function () {
         const view = el('view');
         view.innerHTML = `<h1 class="view-title">Downloads</h1>
-            <div class="panel"><div class="section-title">qBittorrent (8082) <small>category music</small></div><div id="dl-queue" class="muted">Loading…</div></div>
-            <div class="panel"><div class="section-title">Finished <small>removed from qBittorrent, compressed, tagged</small></div><div id="dl-finished" class="muted">…</div>
-                <div class="row"><button class="btn" id="dl-post">Tag new downloads now (MusicBrainz)</button></div></div>
-`;
+            <div class="panel"><div class="row"><div class="section-title grow">Clean up torrents <small>category music only · nothing is done without being listed first</small></div>
+                    <button class="btn btn-primary" id="cu-preview">Preview clean-up</button>
+                    <button class="btn btn-danger" id="cu-apply" disabled title="Run the preview first">Apply</button></div>
+                <div id="cu-out" class="muted">Preview lists what each part would do; Apply does it and lists what was done.</div></div>
+            <details class="panel" id="dl-panel"><summary class="section-title">qBittorrent (8082) <small id="dl-count">category music</small></summary><div id="dl-queue" class="muted">Loading…</div></details>`;
         const draw = async () => {
             try {
                 const q = await api('/api/v1/downloads/queue?category=music');
                 const items = q.items || [];
+                el('dl-count').textContent = `${items.length} torrent${items.length === 1 ? '' : 's'} · category music`;
                 el('dl-queue').innerHTML = items.length ? `<table class="table"><thead><tr><th>Name</th><th>State</th><th>Progress</th><th class="num">Size</th><th class="num">Speed</th></tr></thead><tbody>
                     ${items.map(t => { const name = String(t.name || '').replace(/&amp;/g, '&'); return `<tr><td class="clip" title="${escapeHtml(name)}">${escapeHtml(name)}</td><td class="muted">${escapeHtml(t.state)}</td>
                     <td><div class="row"><div class="bar grow"><div style="width:${t.progressPct || 0}%"></div></div><span class="mono">${escapeHtml(t.progress || '')}</span></div></td>
                     <td class="num">${escapeHtml(t.formattedSize || '')}</td><td class="num">${escapeHtml(t.downloadSpeed || '')}</td></tr>`; }).join('')}</tbody></table>` : 'Nothing downloading.';
             } catch (e) { el('dl-queue').textContent = `Queue unavailable: ${e.message}`; }
-            try {
-                const f = await api('/api/v1/downloads/finished');
-                const rec = f.recent || [];
-                el('dl-finished').innerHTML = rec.length ? `<table class="table"><tbody>${rec.map(r => `<tr><td class="clip">${escapeHtml(r.name || r.hash)}</td>
-                    <td class="muted">${r.skipped ? escapeHtml(r.skipped) : r.compression ? `${r.compression.compressed} compressed, ${formatBytes(r.compression.bytesSaved)} saved` : ''}</td>
-                    <td class="mono muted">${r.finishedAt ? escapeHtml(new Date(r.finishedAt).toLocaleString()) : ''}</td></tr>`).join('')}</tbody></table>` : 'None since the service started.';
-            } catch (e) { el('dl-finished').textContent = e.message; }
         };
         poll(draw, 4000);
-        el('dl-post').onclick = async () => {
-            el('dl-post').disabled = true;
-            try { const r = await api('/api/v1/downloads/post-process', { method: 'POST', timeout: 600000 }); showToast(`${r.processedCount} file(s) tagged`, 'success'); }
-            catch (e) { showToast(e.message, 'error'); }
-            el('dl-post').disabled = false;
+
+        const show = (r) => {
+            el('cu-out').classList.remove('muted');
+            el('cu-out').innerHTML = Object.entries(CU_PARTS).map(([k, [head, sub]]) => {
+                const items = r[k] || [];
+                const failed = items.filter(i => i.error).length;
+                return `<details class="cu-part" ${items.length && items.length <= 30 ? 'open' : ''}><summary><strong>${escapeHtml(head)}</strong> · ${items.length}${failed ? ` · <span class="cm-bad">${failed} failed</span>` : ''} <small class="muted">${escapeHtml(sub)}</small></summary>
+                    ${items.length ? `<table class="table"><tbody>${items.map(i => `<tr class="${i.error ? 'cm-bad' : ''}">
+                        <td class="clip" title="${escapeHtml(i.path || i.name || '')}">${escapeHtml(i.name || i.path || i.hash)}</td>
+                        <td class="muted">${escapeHtml(i.state || '')}${i.reason ? ` · ${escapeHtml(i.reason)}` : ''}${i.torrent ? ` · ${escapeHtml(i.torrent)}` : ''}</td>
+                        <td>${escapeHtml(i.error || i.result || i.action || '')}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Nothing.</div>'}</details>`;
+            }).join('') + `<div class="muted">${r.dryRun ? 'Preview: nothing was changed.' : `Applied ${new Date().toLocaleString()}.`}</div>`;
+        };
+        const run = async (dryRun) => {
+            el('cu-preview').disabled = el('cu-apply').disabled = true;
+            el('cu-out').innerHTML = `<div class="muted">${dryRun ? 'Looking at qBittorrent and .incomplete…' : 'Cleaning up…'}</div>`;
+            try {
+                const r = await api('/api/v1/downloads/cleanup', { method: 'POST', body: { dryRun }, timeout: 3600000 });
+                show(r);
+                el('cu-apply').disabled = !dryRun || !(r.counts && (r.counts.finished || r.counts.incomplete || r.counts.stuck));
+                if (!dryRun) draw();
+            } catch (e) { el('cu-out').innerHTML = `<div class="cm-bad">Clean-up failed: ${escapeHtml(e.message)}</div>`; }
+            el('cu-preview').disabled = false;
+        };
+        el('cu-preview').onclick = () => run(true);
+        el('cu-apply').onclick = () => {
+            if (!confirm('Apply the clean-up? Finished torrents leave qBittorrent (files kept); stuck ones are deleted with their partial files and searched again.')) return;
+            run(false);
         };
     };
 
@@ -503,7 +594,14 @@
                     <button class="btn btn-sm" id="cm-cancel" disabled>Cancel</button></div>
                 <div class="chips" id="cm-totals"></div>
                 <div class="muted mono" id="cm-active"></div>
-                <div id="cm-log" class="cm-log"><div class="muted">No job yet.</div></div></div>`;
+                <div id="cm-log" class="cm-log"><div class="muted">No job yet.</div></div></div>
+            <details class="panel" id="cm-finished-panel"><summary class="section-title">Finished downloads <small>imported from qBittorrent: compressed, tagged, embedded</small></summary><div id="cm-finished" class="muted">…</div></details>`;
+        api('/api/v1/downloads/finished').then(f => {
+            const rec = f.recent || [];
+            el('cm-finished').innerHTML = rec.length ? `<table class="table"><tbody>${rec.map(r => `<tr><td class="clip">${escapeHtml(r.name || r.hash)}</td>
+                <td class="muted">${r.skipped ? escapeHtml(r.skipped) : r.imported ? `${r.imported.scanned} file(s) · ${r.imported.compressed} compressed${r.imported.errors ? ` · ${r.imported.errors} error(s)` : ''}${r.loose ? ' · from .incomplete' : ''}` : ''}</td>
+                <td class="mono muted">${r.finishedAt ? escapeHtml(new Date(r.finishedAt).toLocaleString()) : ''}</td></tr>`).join('')}</tbody></table>` : 'None since the service started.';
+        }).catch(e => { el('cm-finished').textContent = e.message; });
         const status = async () => {
             try {
                 const s = await api('/api/v1/metadata/status');

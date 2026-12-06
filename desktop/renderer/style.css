@@ -467,3 +467,17 @@ body.nav-collapsed .nav-search__box input, body.nav-collapsed .nav-search__box s
 .cm-log tr.cm-bad td, .chip.cm-bad { color: var(--vault-danger); }
 .cm-log tr.cm-warn td, .chip.cm-warn { color: #f0b429; }
 .cm-api { font-size: 11px; align-self: center; }
+
+/* Requests (phase 3): no horizontal overflow, long names wrap */
+.rq-table { table-layout: fixed; }
+.rq-table td.wrap { white-space: normal; overflow-wrap: anywhere; }
+.rq-dialog { background: var(--vault-bg); color: inherit; border: 1px solid var(--vault-border); border-radius: 12px; padding: 20px; width: min(440px, 90vw); }
+.rq-dialog::backdrop { background: rgba(0,0,0,0.5); }
+.rq-dialog h3 { margin: 0 0 6px; }
+.rq-dialog label { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 12px; color: var(--vault-slate); }
+.rq-dialog input, .rq-dialog select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--vault-border); background: rgba(255,255,255,0.04); color: inherit; }
+/* Clean up torrents (phase 2) */
+details.panel > summary, .cu-part > summary { cursor: pointer; list-style: revert; }
+.cu-part { margin: 8px 0; }
+.cu-part > summary small { margin-left: 6px; }
+.cu-part tr.cm-bad td { color: var(--vault-danger); }

@@ -168,6 +168,31 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - The album folder writing (cover, album.nfo / artist.nfo, album.json) is `MetadataService.writeAlbum`, shared with
   `populateLibrary` (`POST /api/v1/metadata/populate`, kept for the web UI and the post-download tagging).
 
+## Clean up torrents and Requests (docs/PLAN-20261205-CATALOG-MATCHING.md, phases 2-3, Sun 06 Dec 2026)
+
+- `POST /api/v1/downloads/cleanup {dryRun}` (tailnet only; `src/services/torrent-cleanup.js`). A dry run (the default)
+  only lists; `{dryRun: false}` does it. Category `music` only (qBittorrent is shared with vault-streaming). One run
+  at a time (409).
+  - **finished:** a music torrent at 100 % is imported through `FinishService.finish` when it lacks `vm-imported`, then
+    removed from qBittorrent keeping its files. This includes torrents added by hand (no request): the plan
+    removes every finished one, and their files stay. One that lost its race is handed to `claimFinished`, which
+    *attempts* to remove it with its files: a removal qBittorrent refuses is not reported, so the next preview
+    lists it again. An import with errors stays in qBittorrent.
+  - **incomplete:** entries of `G:\Music\.incomplete` no torrent owns, whose audio all reads (ffprobe gives a
+    duration), go through `FinishService.importLoose` (the same pipeline, recorded with `loose: true`). An entry already
+    in `finish-outcomes.jsonl` without errors is never imported twice; partial ones are listed and left.
+  - **stuck:** stalled (or `metaDL`) for 1 h, or under 100 % 2 h after it was added. Removed with its partial files, and
+    its request searched again without that release (`triage reject`). After 2 stuck retries (`stuckRetries`) the
+    request fails instead. A request whose other release is downloading normally is left to it. A request that is
+    already done or failed: the torrent is removed with its partial files, and the request is left as it is. A *stuck* torrent no request owns (added by hand) is listed only; a finished
+    one goes through **finished** above.
+- The Downloads tab: "Preview clean-up", then "Apply" (asks first). The qBittorrent list is folded with its count. The
+  finished imports are listed at the bottom of Catalog Matching.
+- `GET /api/v1/requests?limit=50&offset=0`: newest first, with `total`. The Requests tab loads 50 more as it scrolls.
+  The table has fixed column widths, so long names wrap instead of overflowing.
+- `POST /api/v1/requests/:id/retry {kind, artist, album?, title?}`: a `not-found`, `failed` or `cancelled` request,
+  edited in the Retry dialog, is searched again under the same id. Its earlier attempt is kept in `history`.
+
 ## Taste pages
 
 - For You, Discover and New Releases come from vault-raggae's taste profile (`app/music/taste.py` there):

@@ -35,6 +35,7 @@ const KINDS = new Set(['album', 'track', 'artist']);
 // waiting: every release failed to be added (qBittorrent unreachable); searched again once qBittorrent answers
 const ACTIVE = new Set(['queued', 'searching', 'downloading', 'waiting']);
 const MAX_ADD_RETRIES = 3;
+const RETRYABLE = new Set(['not-found', 'failed', 'cancelled']);
 const POLL_MS = 30000;
 const METADATA_WAIT_MS = 20000;              // waited while adding; later, the poll trims the files when they come
 const RACE_SIZE = 2;
@@ -121,9 +122,36 @@ class RequestService {
         };
     }
 
-    list({ status = null, limit = 200 } = {}) {
+    list({ status = null, limit = 200, offset = 0 } = {}) {
         const items = status ? this.requests.filter(r => r.status === status) : this.requests;
-        return items.slice(-limit).reverse();
+        const end = items.length - Math.max(0, offset);
+        return end > 0 ? items.slice(Math.max(0, end - limit), end).reverse() : [];
+    }
+
+    count({ status = null } = {}) {
+        return status ? this.requests.filter(r => r.status === status).length : this.requests.length;
+    }
+
+    /**
+     * Retry a request that found nothing (or failed), with its kind and request edited (the Requests tab's Retry
+     * modal): same id, the earlier attempt kept in `history`, searched again. Returns { request } or { error }.
+     */
+    retry(id, body) {
+        const r = this.get(id);
+        if (!r) return { error: 'No such request', status: 404 };
+        if (!RETRYABLE.has(r.status)) return { error: `a ${r.status} request cannot be retried`, status: 409 };
+        const { error, value } = RequestService.validate({ ...body, source: r.source, mbid: r.kind === body.kind ? r.mbid : null });
+        if (error) return { error, status: 400 };
+        const before = { at: nowIso(), kind: r.kind, artist: r.artist, album: r.album, title: r.title, status: r.status, note: r.note };
+        this.spares.delete(r.id);
+        this._set(r, {
+            kind: value.kind, artist: value.artist, album: value.album, title: value.title, mbid: value.mbid,
+            trackCount: value.trackCount || (value.kind === r.kind ? r.trackCount : null),
+            history: [...(r.history || []), before],
+            status: 'queued', note: 'retried', torrents: [], hash: null, winner: null, release: null,
+        });
+        setImmediate(() => this._pump());
+        return { request: r };
     }
 
     get(id) {

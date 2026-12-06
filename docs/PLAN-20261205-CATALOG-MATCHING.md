@@ -111,6 +111,38 @@ names) and vault-raggae's resolver to find the case-sensitive step; then one sha
 `$`→`s` style symbols, "&"/"and") used by every artist / album / track comparison, with tests built from the real
 failures.
 
+## Phase 6b: Album names cut at 35 characters (reported Sun 06 Dec 2026)
+
+Something cuts album names at 35 characters, which breaks the MusicBrainz match and the cover art lookup for every
+album with a longer title.
+
+The operator's example is `G:\Music\Atmosphere\`. Read on Sun 06 Dec 2026, its album folders:
+
+| Folder (length) | Full title |
+|---|---|
+| `Sad Clown Bad Dub #12 (Sad Clown Ba` (35) | |
+| `Sad Clown Bad Dub #9 (Sad Clown Bad` (35) | |
+| `The Fun EP (Happy Clown Bad Dub Eig` (35) | |
+| `To All My Friends, Blood Makes The` (34: cut at 35, then the trailing space trimmed) | |
+| `When Life Gives You Lemons, You Pai` (35) | When Life Gives You Lemons, You Paint That Shit Gold (the songs' album tag) |
+| `You Can't Imagine How Much Fun We'r` (35) | |
+
+The songs' own album tag is whole (ffprobe on `07 Painting.m4a`), so **the folder name is what gets cut**, and anything
+that takes the album from the folder (the matcher's fallback, album.json, the cover lookup) gets the cut name.
+
+1. Find what wrote the folders. No `slice(0, 35)` or 35-character limit exists in vault-music's `src/` (grep, Sun 06
+   Dec 2026). Check:
+   - post-download folder naming (`post-download-processor`, the reconstructor);
+   - `scripts/`, `desktop/`;
+   - vault-raggae;
+   - the tool that made the folders before vault-music (the folders' dates say when).
+   Then check every place that reads the album from the folder instead of the tag.
+2. Fix it where it happens. Then add a fallback: when an album name is exactly 35 characters long, match by prefix,
+   so the names already cut still match.
+3. Count the library's album names that are exactly 35 characters long, and re-run Tag and Download Cover Art on those
+   songs only.
+4. Test with a real title over 35 characters.
+
 ## Phase 7: Search syntax (from the operator's Gemini plan)
 
 Agreed: `key:value` predicates compiled to filters, scope and mode tokens, quoted exact phrases, `-` negation, a
@@ -152,6 +184,15 @@ Suggestions on it:
   now run 3 at a time with a "Working on" line. Missing lyrics and songs not found are now flagged ("problems only",
   their own counts); API calls are split by service. The run's sidecars: 5,114 songs already linked, 473 matched
   locally, 89 through musicbrainz.org; 620 lyrics came from LRCLIB's API, 528 have none.
+- **Phases 2 and 3 (Sun 06 Dec 2026, vault-music 1.18.0, desktop 0.14.0):**
+  - "Clean up torrents" on the Downloads tab: preview first, then Apply, with each part's list.
+  - The qBittorrent list folded with its count. The finished imports moved to Catalog Matching.
+  - The Requests tab: pages of 50 as it scrolls, fixed column widths, and Retry with kind and request editable.
+  - Differences from the text above:
+    - A stuck torrent is not added again as the same release; it is kept out of the next search (`reject`). Same
+      release first would need its link, which is not kept: a Jackett link carries its API key.
+    - Of a request racing two releases, only the stuck one is removed while the other goes on.
+    - A torrent added by hand is only listed.
 
 ## Order and size
 
@@ -163,4 +204,5 @@ Suggestions on it:
 | 4 Request origins | medium | 1 (sidecar block), 2 |
 | 5 Instrumentals | medium | 1 (sidecar block); vault-raggae CLAP scoring |
 | 6 Case matching | small | none |
+| 6b Album names cut at 35 characters | small (once found) | none; can go with 6 (same comparison helper) |
 | 7 Search syntax | large, in 3 steps | none |
