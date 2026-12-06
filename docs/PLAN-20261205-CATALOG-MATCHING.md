@@ -171,7 +171,8 @@ Suggestions on it:
 The operator (Sun 06 Dec 2026): after step 3, a straight redesign of the web app rather than a catch-up, so phones and
 tablets can use it without fitting around the current frontend code. To scope with the operator first: which desktop
 views it must carry (library, search with the same grammar, player and queue, requests, catalog), touch and narrow
-layouts, and whether it stays one static bundle served by vault-music.
+layouts, and whether it stays one static bundle served by vault-music. Scoped (all of it, plain JS, offline kept, the
+desktop's look): docs/PLAN-20261206-WEB-REDESIGN.md.
 
 ## Status
 
