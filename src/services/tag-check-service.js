@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const config = require('../config');
+const { nameKey } = require('./names');
 
 const DURATION_SLACK_S = 5;
 const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,9 +29,7 @@ const CHUNK = 200;
 function norm(s, dropFeat = true) {
     let t = String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
     if (dropFeat) t = t.replace(/[([](?:feat|ft|featuring|with)\.?\s[^)\]]*[)\]]/g, ' ').replace(/\s(?:feat|ft|featuring)\.?\s.*$/, '');
-    return t.replace(/\s*&\s*|\s+[’'‘]?n[’'‘]?\s+/g, ' and ')
-        .replace(/\$/g, 's')
-        .replace(/[^\p{L}\p{N}]+/gu, '');
+    return nameKey(t).replace(/ /g, '');   // the shared comparison, spaces out too
 }
 
 /** The first name of a credit ("A feat. B", "A, B", "A & B" -> "A"). */

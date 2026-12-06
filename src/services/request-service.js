@@ -30,6 +30,7 @@ const path = require('path');
 const crypto = require('crypto');
 const config = require('../config');
 const { isComplete } = require('./qbit-client');
+const { nameKey } = require('./names');
 
 const KINDS = new Set(['album', 'track', 'artist']);
 // waiting: every release failed to be added (qBittorrent unreachable); searched again once qBittorrent answers
@@ -221,7 +222,7 @@ class RequestService {
     }
 
     _key(v) {
-        return (v || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        return nameKey(v);   // phase 6: the shared comparison (case, accents, $ as s, & as and, every script)
     }
 
     _set(r, fields) {

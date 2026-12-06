@@ -3,6 +3,7 @@ const path = require('path');
 const http = require('http');
 const { execFile } = require('child_process');
 const config = require('../config');
+const { nameKey } = require('./names');
 
 class LocalDownloadReconstructor {
     constructor(options = {}) {
@@ -284,12 +285,7 @@ class LocalDownloadReconstructor {
     }
 
     _normalizeKey(value) {
-        return (value || '')
-            .normalize('NFKD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, ' ')
-            .trim();
+        return nameKey(value);   // phase 6: the shared comparison
     }
 
     /**

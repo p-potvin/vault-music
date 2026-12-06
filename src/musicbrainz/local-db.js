@@ -19,6 +19,7 @@
  */
 
 const config = require('../config');
+const { nameKey } = require('../services/names');
 
 const TIMEOUT_MS = 8000;
 const RETRY_DELAY_MS = 2000;
@@ -28,11 +29,14 @@ const TRACK_ROWS = 500;  // tracks read for the candidates (Queen's "Bohemian Rh
 const ALBUM_ROWS = 3000; // tracks read for the releases named like the file's album
 const TYPE_RANK = { Album: 0, EP: 1, Single: 2 };
 
-/** Lower-case, accents and punctuation out, for comparing names. */
-function norm(s) {
-    return (s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-        .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
+/**
+ * Whether an album name may be one cut at 35 characters (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 6b): 35 long,
+ * or 34 when the cut left a trailing space that was trimmed.
+ */
+const looksCut = (name) => { const n = String(name || '').length; return n === 35 || n === 34; };
+
+/** Lower-case, accents and punctuation out, for comparing names (the shared src/services/names.js). */
+const norm = nameKey;
 
 /** A title without its featuring credit or upload noise: "Havana (Audio) ft. Young Thug" -> "Havana". */
 function cleanTitle(s) {
@@ -290,8 +294,7 @@ class LocalMusicBrainzDb {
      */
     async albumTrack({ album, artist, title, track }) {
         const names = [...new Set([album, album.replace(/'/g, '’'), album.replace(/’/g, "'")])];
-        const rows = await this.query(
-            `SELECT t.recording_id AS recordingId, t.number AS number, t.position AS position, t.name AS trackName,
+        const select = `SELECT t.recording_id AS recordingId, t.number AS number, t.position AS position, t.name AS trackName,
                     m.position AS disc, m.track_count AS trackCount, rl.gid AS releaseMbid, rl.name AS releaseName,
                     rl.date_year AS y, rl.date_month AS m, rl.date_day AS d, rl.country AS country, rl.status AS status,
                     rac.name AS releaseArtist, rg.gid AS rgMbid, rg.name AS rgName, rg.type AS rgType,
@@ -301,7 +304,14 @@ class LocalMusicBrainzDb {
              JOIN recordings r ON r.id = t.recording_id LEFT JOIN artist_credits ac ON ac.id = r.artist_credit_id
              LEFT JOIN artist_credits rac ON rac.id = rl.artist_credit_id
              LEFT JOIN release_groups rg ON rg.id = rl.release_group_id
-             WHERE rl.name COLLATE NOCASE IN (${names.map(() => '?').join(',')}) LIMIT ${ALBUM_ROWS}`, names);
+             WHERE `;
+        let rows = await this.query(`${select}rl.name COLLATE NOCASE IN (${names.map(() => '?').join(',')}) LIMIT ${ALBUM_ROWS}`, names);
+        // an album folder cut at 35 characters (phase 6b: the tool before vault-music, Mar 2026) and no song tag to
+        // give the whole name: the releases whose name starts with it
+        if (!rows.length && looksCut(album)) {
+            const esc = (v) => v.replace(/[!%_]/g, (m) => '!' + m);
+            rows = await this.query(`${select}rl.name LIKE ? ESCAPE '!' LIMIT ${ALBUM_ROWS}`, [`${esc(album)}%`]);
+        }
         if (!rows.length) return null;
         const ar = norm(artist);
         const want = new Set([norm(title), norm(cleanTitle(title))].filter(Boolean));
@@ -401,4 +411,4 @@ class LocalMusicBrainzDb {
     }
 }
 
-module.exports = { LocalMusicBrainzDb, norm, cleanTitle, rankTrack };
+module.exports = { looksCut, LocalMusicBrainzDb, norm, cleanTitle, rankTrack };
