@@ -9,7 +9,8 @@
  *     (GET /v1/music/cover/{mbid}?fetch=false: never asks the Cover Art Archive), written as cover.jpg, then embedded;
  *   - no kept cover: reported. Music Drop's covers pass (vault-raggae app.music.meta --covers) asks the Cover Art
  *     Archive for songs with no picture, so it is there the next day;
- *   - songs that all carry a picture but no cover.jpg: the embedded picture is written out as cover.jpg.
+ *   - songs that all carry a picture but no cover.jpg: the embedded picture is written out as cover.jpg;
+ *   - "Unknown Album" folders hold songs of several albums: reported only (one picture would be wrong for most).
  *
  * Embedding rewrites the file with the audio stream copied (`-c copy`, the tags kept), then replaces it. Ogg / Opus /
  * WAV files are left alone (ffmpeg cannot write a picture into them that players read).
@@ -23,6 +24,7 @@ const config = require('../config');
 const AUDIO = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff?|ape|wv|alac)$/i;
 const EMBEDDABLE = /\.(mp3|flac|m4a)$/i;
 const FOLDER_PICTURE = /^(cover|folder|front)\.(jpe?g|png)$/i;
+const MIXED_FOLDER = /^unknown album$/i;          // vault-music's folder for songs with no album tag
 
 function run(cmd, args, timeout = 120000) {
     return new Promise((resolve, reject) => {
@@ -106,6 +108,11 @@ class CoverService {
             const bare = [];
             for (const f of album.songs) if ((await this.hasPicture(f)) === false && EMBEDDABLE.test(f)) bare.push(f);
             const base = { part: 4, path: album.dir, files: bare.length };
+            if (MIXED_FOLDER.test(path.basename(album.dir))) {
+                // songs of different albums: one picture would be the wrong cover for most of them
+                if (bare.length) findings.push({ ...base, kind: 'cover-mixed-folder', action: 'report', reason: 'songs of several albums in one folder: no single cover' });
+                continue;
+            }
             if (album.picture) {
                 if (bare.length) findings.push({ ...base, kind: 'cover-not-embedded', picture: album.picture, action: `embed the folder picture into ${bare.length} file(s)`, reason: 'a picture beside the songs, not in them' });
                 continue;

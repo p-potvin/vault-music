@@ -254,6 +254,7 @@ async function main() {
     mk('A\\Done\\01.m4a'); mk('A\\Done\\cover.jpg', 'jpg');
     mk('A\\Embedded Only\\01.m4a');
     mk('A\\Opus\\01.opus');
+    mk('A\\Unknown Album\\01.m4a'); mk('A\\Unknown Album\\cover.jpg', 'jpg');
     mk('.downloads\\T\\01.m4a');
     const pics = new Set([path.join(lib, 'A\\Done\\01.m4a'), path.join(lib, 'A\\Embedded Only\\01.m4a')]);
     const cfetch = async (url) => (url.includes('rel-kept') && url.includes('fetch=false')
@@ -266,7 +267,7 @@ async function main() {
     const byDir = Object.fromEntries(cf.map(f => [path.relative(lib, f.path), f.kind]));
     assert.deepStrictEqual(byDir, {
         'A\\Folder Pic': 'cover-not-embedded', 'A\\Kept': 'cover-kept', 'A\\Miss': 'cover-miss',
-        'A\\Nothing': 'cover-no-release', 'A\\Embedded Only': 'cover-file-missing',
+        'A\\Nothing': 'cover-no-release', 'A\\Embedded Only': 'cover-file-missing', 'A\\Unknown Album': 'cover-mixed-folder',
     }, 'Done is whole, Opus cannot carry a picture, dot folders are not the library');
     const keptF = cf.find(f => f.kind === 'cover-kept');
     assert.strictEqual(keptF.files, 2);
