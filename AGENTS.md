@@ -263,6 +263,18 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   768-1100 px: the sidebar starts as icons. On a touch screen a tap on a song plays it (the desktop's double click)
   and a long press opens its menu (a synthetic `contextmenu`; Android's own one right after is dropped).
   The search field is 16 px on a phone (iOS zooms into smaller fields), its coloured layer too.
+- Step 4 (1.27.0): **installable and offline.** `/app/manifest.webmanifest` (start and scope `/app/`), iOS home-screen
+  tags, and `/app/sw.js` (js/sw-app.js with `self.SHELL`, the renderer's files, and `self.SHELL_VERSION`, a hash of
+  their sizes and times, put in front by web-app.js):
+  - `/api/v1/stream/<id>` is answered from IndexedDB `VaultMusicOfflineDB` when the song is saved (byte ranges: 206 /
+    416; Safari asks for ranges), from the PC otherwise. The store is the old web app's, so its saves carry over.
+  - `/api/v1/app/library` and `/settings`: the PC first, the last answer when it is out of reach (`x-vm-offline: 1`);
+    vm-web.js then marks the unsaved songs `missing` and says so. Covers are kept once seen; the app's files are kept
+    at install and refreshed on each load.
+  - Saving: "Save on this device" / "Remove from this device" in the song menu and a playlist's menu
+    (`window.vm.offline`); "On this device" in the sidebar's Library group (`Views.offline`, a dynamic list).
+  - A service worker needs HTTPS (music.vaultwares.ca) or localhost: over plain http to the tailnet IP there is no
+    offline mode.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

@@ -106,7 +106,7 @@
         const view = (window.App && App.currentKey && App.currentKey()) || '';
         document.querySelectorAll('#m-tabs button[data-view]').forEach(b => {
             const v = b.dataset.view;
-            b.classList.toggle('is-active', v === view || (v === 'songs' && /^(all|songs|artists|albums|playlists|recent_playlists|favorites|album:|artist:|pl:|apple:)/.test(view)));
+            b.classList.toggle('is-active', v === view || (v === 'songs' && /^(all|songs|artists|albums|playlists|recent_playlists|favorites|offline|album:|artist:|pl:|apple:)/.test(view)));
         });
     }
     function layout() {

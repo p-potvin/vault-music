@@ -72,6 +72,12 @@ the like stay per device.
   outside it, two-line songs, a tap plays, a long press opens the song menu, the tablet's icon sidebar. Not checked on
   a real phone yet. Left for later: the management views (Requests, Downloads, Catalog Matching) as cards; their
   tables scroll sideways on a phone for now.
+- **Step 4 (Sun 06 Dec 2026, vault-music 1.27.0):** manifest, service worker (js/sw-app.js), saving songs from the song
+  and playlist menus, "On this device". Checked in the browser pane on a test server: the worker installs and keeps
+  the app's 23 files; three songs saved; a saved song answers byte ranges (206, 416 past the end); with the server
+  stopped, the app loads, lists the library with only the saved songs playable, and plays one. Not checked on a real
+  iPhone yet (Safari keeps saved songs reliably only for an app added to the home screen). Albums have no "save all"
+  yet (their songs one by one, or a playlist).
 - Found on the way (PR #56, 1.23.1): offline saving never worked in the old web app (`window.VaultOfflineDB` was never
   set, the service worker never registered). Step 4 keeps that store; Safari keeps saved songs reliably only when the
   app is on the home screen.

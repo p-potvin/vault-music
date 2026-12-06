@@ -6,6 +6,8 @@
  *   library, plays / skips, Song Info, song options   /api/v1/app/*  (the PC's sidecars)
  *   settings      the shared ones on the server (favorites, playlist covers, macros…), the rest in this browser
  *   history       POST /api/v1/history, queued in this browser while the PC does not answer
+ *   offline       songs saved on this device (IndexedDB VaultMusicOfflineDB, the old web app's store too); js/sw-app.js
+ *                 plays them from there and keeps the library for when the PC is out of reach (step 4)
  *   not here      window controls, the taskbar, global shortcuts (the Media Session does lock screen / headset
  *                 buttons), "Show in Explorer", playlist covers from a file on this device
  */
@@ -47,6 +49,90 @@
     }
     setInterval(flushHistory, 5 * 60 * 1000);
     window.addEventListener('online', flushHistory);
+
+    // ── songs saved on this device (step 4) ──
+    const DB_NAME = 'VaultMusicOfflineDB';
+    const STORE = 'tracks';
+    const openDb = () => new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' }); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+    const tx = async (mode, fn) => {
+        const db = await openDb();
+        return new Promise((resolve, reject) => {
+            const t = db.transaction(STORE, mode);
+            const out = fn(t.objectStore(STORE));
+            t.oncomplete = () => resolve(out && 'result' in out ? out.result : undefined);
+            t.onerror = () => reject(t.error);
+            t.onabort = () => reject(t.error || new Error('the device refused the space (storage full?)'));
+        });
+    };
+    const savedIds = new Set();
+    let offlineNow = false;          // the library came from the copy kept while the PC was out of reach
+    const offline = {
+        has: (item) => Boolean(item && savedIds.has(item.id)),
+        get count() { return savedIds.size; },
+        get away() { return offlineNow; },
+        async refresh() {
+            try { (await tx('readonly', s => s.getAllKeys())).forEach(id => savedIds.add(id)); } catch (_) { /* no IndexedDB (private mode) */ }
+            return savedIds;
+        },
+        /** Saves the songs (one at a time, from the PC); a toast says how far it got. */
+        async save(items) {
+            const todo = (items || []).filter(it => it && it.id && it.src && !savedIds.has(it.id));
+            if (!todo.length) { showToast('Already on this device'); return 0; }
+            if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+            let done = 0;
+            for (const it of todo) {
+                try {
+                    const res = await fetch(it.src);
+                    if (!res.ok) throw new Error(`the PC answered ${res.status}`);
+                    const blob = await res.blob();
+                    await tx('readwrite', s => s.put({
+                        id: it.id, path: it.path, vw_id: it.vw_id || null, title: it.title, artist: it.artist, album: it.album,
+                        year: it.year, duration: it.duration, coverUrl: it.coverUrl, blob, size: blob.size, savedAt: Date.now(),
+                    }));
+                    if (it.coverUrl) fetch(it.coverUrl).catch(() => {});      // the service worker keeps the cover
+                    savedIds.add(it.id);
+                    done++;
+                    if (todo.length > 1) showToast(`Saving on this device: ${done} / ${todo.length}`);
+                } catch (err) {
+                    showToast(`"${it.title}" was not saved: ${err.message}`, 'error');
+                    break;
+                }
+            }
+            if (done) showToast(`${done} song${done === 1 ? '' : 's'} saved on this device`, 'success');
+            window.dispatchEvent(new CustomEvent('vault-music-offline'));
+            return done;
+        },
+        async remove(items) {
+            const ids = (items || []).map(it => it && it.id).filter(id => savedIds.has(id));
+            for (const id of ids) { await tx('readwrite', s => s.delete(id)); savedIds.delete(id); }
+            if (ids.length) showToast(`${ids.length} song${ids.length === 1 ? '' : 's'} removed from this device`);
+            window.dispatchEvent(new CustomEvent('vault-music-offline'));
+            return ids.length;
+        },
+        async usage() {
+            let bytes = 0;
+            try { (await tx('readonly', s => s.getAll())).forEach(t => { bytes += (t.blob && t.blob.size) || t.size || 0; }); } catch (_) {}
+            return { count: savedIds.size, bytes };
+        },
+        /** "On this device": the saved songs as a list (the views' dynamic lists, like the sidebar search's). */
+        async open() {
+            await offline.refresh();
+            const items = LIB.items.filter(it => savedIds.has(it.id));
+            const { bytes } = await offline.usage();
+            LIB.dynamic.set('offline', {
+                name: 'On this device',
+                kind: `Saved for when the PC is out of reach · ${items.length} song${items.length === 1 ? '' : 's'} · ${(bytes / 1048576).toFixed(0)} MB`,
+                raw: items.map(it => ({ path: it.path, vw_id: it.vw_id })),
+            });
+            App.open('offline', { replace: App.currentKey() === 'offline' });
+        },
+    };
+    window.addEventListener('vault-music-offline', () => { if (window.App && App.currentKey && App.currentKey() === 'offline') offline.open(); });
 
     /** A picture chosen on this device, as base64 (Song Info > Artwork). */
     const pickImageData = () => new Promise((resolve) => {
@@ -91,9 +177,23 @@
             return true;
         },
         async loadLibrary() {
-            try { return await call('/api/v1/app/library', { timeout: 120000 }); }
-            catch (err) { return { success: false, error: err.message, items: [], server: '' }; }
+            await offline.refresh();
+            try {
+                const res = await fetch('/api/v1/app/library', { signal: AbortSignal.timeout(120000) });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+                offlineNow = res.headers.get('x-vm-offline') === '1';
+                if (offlineNow) {
+                    // the PC is out of reach (the service worker's copy of the list): only the saved songs play
+                    for (const it of data.items || []) if (!savedIds.has(it.id)) it.missing = true;
+                    setTimeout(() => showToast(`The PC is out of reach: the ${savedIds.size} song${savedIds.size === 1 ? '' : 's'} saved on this device play`, 'info'), 500);
+                }
+                return data;
+            } catch (err) {
+                return { success: false, error: err.message, items: [], server: '' };
+            }
         },
+        offline,
         listening: (paths) => call('/api/v1/app/listening', { method: 'POST', body: { paths }, timeout: 60000 }),
         recordPlay: (p) => call('/api/v1/app/plays', { method: 'POST', body: { path: p, kind: 'play' } }).catch(() => null),
         recordSkip: (p) => call('/api/v1/app/plays', { method: 'POST', body: { path: p, kind: 'skip' } }).catch(() => null),
@@ -118,4 +218,21 @@
         windowMinimize() {}, windowToggleMaximize() {}, windowClose() {},
     };
     document.documentElement.classList.add('is-web');
+
+    // "On this device" in the sidebar's Library group; the service worker (it needs HTTPS, or localhost)
+    document.addEventListener('DOMContentLoaded', () => {
+        const group = document.querySelector('.nav-group[data-group="library"]');
+        if (group) {
+            const b = document.createElement('button');
+            b.className = 'nav-item';
+            b.dataset.view = 'offline';      // app.js binds every .nav-item to App.go(its view): Views.offline below
+            b.innerHTML = `<span class="ni">${window.icon ? icon('download', 16) : ''}</span><span class="nl">On this device</span>`;
+            b.title = 'On this device';
+            group.appendChild(b);
+        }
+        if (window.Views) window.Views.offline = () => offline.open();
+    });
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register('sw.js', { scope: './' }).catch((err) => console.warn('[offline] service worker:', err.message));
+    }
 })();

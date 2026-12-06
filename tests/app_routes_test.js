@@ -122,6 +122,20 @@ async function serve(router) {
     assert.strictEqual((await fetch(`${base}/assets/logo-64.png`)).status, 200, "the renderer's ../assets/logo-64.png");
     assert.strictEqual((await fetch(`${base}/assets/make_icons.py`)).status, 404);
     assert.throws(() => webIndex('<html></html>'), /title/);
+    // step 4: installable, and a service worker that knows the app's files
+    assert.ok(html.includes('rel="manifest"') && html.includes('apple-mobile-web-app-capable'));
+    const man = await (await fetch(`${base}/app/manifest.webmanifest`)).json();
+    assert.strictEqual(man.start_url, '/app/');
+    assert.strictEqual(man.scope, '/app/');
+    r = await fetch(`${base}/app/sw.js`);
+    assert.strictEqual(r.status, 200);
+    assert.ok(/javascript/.test(r.headers.get('content-type')));
+    const sw = await r.text();
+    const shell = JSON.parse(/^self\.SHELL = (.*);$/m.exec(sw)[1]);
+    assert.ok(shell.includes('/app/') && shell.includes('/app/js/player.js') && shell.includes('/app/touch.css'), 'the shell lists the renderer');
+    assert.ok(!shell.includes('/app/js/sw-app.js') && !shell.includes('/app/index.html'));
+    assert.ok(/^self\.SHELL_VERSION = '[0-9a-f]{12}';$/m.test(sw));
+    assert.ok(sw.includes("addEventListener('fetch'"));
     s.close();
     console.log('✓ web app: the renderer at /app with vm-web.js in front of it');
 })().catch((err) => { console.error(err); process.exit(1); });
