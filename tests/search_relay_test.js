@@ -35,6 +35,13 @@ async function serve(router) {
     r = await fetch(`${base}/catalog?year_min=abc&genre=rock`);
     assert.strictEqual(r.status, 200);
     assert.strictEqual(asked[5], 'http://gw/v1/catalog/browse?category=music&sort=votes&limit=40&genre=rock', 'filters only: browse, a bad year dropped');
+    // step 3: lyrics and like:
+    await fetch(`${base}/lyrics?q=cold%20night&exact=1`);
+    assert.strictEqual(asked[6], 'http://gw/v1/music/lyrics/find?q=cold+night&exact=true&limit=5000');
+    assert.strictEqual((await fetch(`${base}/lyrics?q=`)).status, 400);
+    await fetch(`${base}/similar/01M95HXH23EYG9HMD573TJ66ZT?k=500`);
+    assert.strictEqual(asked[7], 'http://gw/v1/songs/01M95HXH23EYG9HMD573TJ66ZT/similar?k=200');
+    assert.strictEqual((await fetch(`${base}/similar/..%2Fadmin`)).status, 400, 'only a song id goes into the path');
     s.close();
 
     s = await serve(createSearchRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }));

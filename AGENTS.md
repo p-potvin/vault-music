@@ -221,7 +221,17 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - Catalog: years and one genre go to the gateway (`/api/v1/search/catalog` passes `year_min`, `year_max`, `genre`);
   artist, album, title, `|` and negations are checked on its answers; filters only become a browse (most voted, no
   model). `d: plays: has: dur:` only apply to the library (the result line says so).
-- Not done yet (the plan's step 3): `l:` lyrics text, `like:` anchors (`like:@playing`), macros.
+- Step 3 (1.23.0, desktop 0.19.0):
+  - `l:` / `lyrics:` looks in the songs' stored lyrics: `GET /api/v1/search/lyrics?q&exact` relays vault-raggae's
+    `/v1/music/lyrics/find` (the `lyrics` table of vw-music.db, ~0.1 s). The desktop asks once per value, caches the
+    answer and fills the term's `hits` (a Set of vw_ids) before matching. A lyrics term with no `hits` (the web app,
+    the catalog) is left out of the match, never counted as a miss.
+  - `like:@playing` (`Player.current()`) or `like:"a title"` (the best library match with a vw_id) ranks the library
+    by sound: `GET /api/v1/search/similar/<vw_id>` relays `/v1/songs/{vw_id}/similar` (stored CLaMP 3 vectors, no
+    model start). Several anchors are fused (RRF); the filters still hold; free words are fused in. `-like:` drops
+    the 30 songs nearest that anchor. An anchor not found is shown under the box.
+  - Macros: a bare `name:` saved in `SETTINGS.searchMacros` (`{ name: text }`) is parsed in place (a macro holds no
+    macro; a name that is already a key, scope or mode is refused). Saved and deleted from the pill's menu.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

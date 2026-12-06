@@ -166,7 +166,18 @@ Suggestions on it:
    `l: has: dur: d: plays: sort:`; v3 `like:` anchors (`like:@playing`) and macros. The segmented toggles go away
    with v1, once the pill can do what they did.
 
+## Phase 8 (next): the web app, redesigned for phones and tablets
+
+The operator (Sun 06 Dec 2026): after step 3, a straight redesign of the web app rather than a catch-up, so phones and
+tablets can use it without fitting around the current frontend code. To scope with the operator first: which desktop
+views it must carry (library, search with the same grammar, player and queue, requests, catalog), touch and narrow
+layouts, and whether it stays one static bundle served by vault-music.
+
 ## Status
+
+- **Phase 7 step 3 (Sun 06 Dec 2026, vault-music 1.23.0, desktop 0.19.0, vault-raggae 0.55.0):** `l:` lyrics (new
+  gateway route `/v1/music/lyrics/find`), `like:` anchors over the stored sound vectors, and macros saved from the
+  pill. The web app parses them but has no lyrics or like lookups yet; that waits for phase 8.
 
 - **Phase 7 (Sun 06 Dec 2026, vault-music 1.22.0, desktop 0.18.0):** steps 1 and 2 in one go (the library already had
   date added and plays). Agreed by the operator: words by default with meaning on Enter, no `all:`, library filters

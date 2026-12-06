@@ -139,4 +139,30 @@ assert.strictEqual(c.q, '');
 assert.deepStrictEqual(c.params, { year_min: 2016 });
 assert.deepStrictEqual(c.unsupported, ['plays']);
 
-console.log(`✓ search query: ${table.length + want.length} queries parsed and matched; scope, mode, zero inference, no year guessing, autocomplete, catalog filters`);
+// ── step 3: lyrics, like:, macros ──
+p = P('l:"cold night" -l:love,hate');
+assert.deepStrictEqual(p.clauses.map(c => [c.any[0].field, c.any[0].values, !!c.any[0].exact, c.any[0].negated]), [['lyrics', ['cold night'], true, false], ['lyrics', ['love', 'hate'], false, true]]);
+assert.strictEqual(p.needsMeaning, false, 'lyrics are words, not meaning');
+// before the lookup a lyrics term is left out (the web app); after it, its hits decide
+assert.deepStrictEqual(find('l:"cold night" a:"daft punk"'), [1, 2]);
+const withHits = (q, hits) => { const x = P(q); for (const c of x.clauses) for (const t of c.any) if (t.field === 'lyrics') t.hits = new Set(hits); return x; };
+assert.deepStrictEqual(songs.filter(s => Q.matches(withHits('l:"cold night"', [2, 3].map(String)), { ...s, vw_id: String(s.id) }, { now: NOW })).map(s => s.id), [2, 3]);
+assert.deepStrictEqual(songs.filter(s => Q.matches(withHits('-l:love a:"daft punk"', ['1']), { ...s, vw_id: String(s.id) }, { now: NOW })).map(s => s.id), [2]);
+p = P('like:@playing -like:"Digital Love" g:house');
+assert.deepStrictEqual(p.like, [{ ref: '@playing', negated: false }, { ref: 'Digital Love', negated: true }]);
+assert.ok(p.needsLike && !p.needsMeaning && !p.empty);
+assert.deepStrictEqual(Q.describe(p), { where: 'Lib', how: 'Like', hint: '' });
+assert.deepStrictEqual(Q.catalogRequest(P('cat: like:@playing l:night punk')).unsupported, ['lyrics', 'like']);
+assert.deepStrictEqual(Q.complete('like:@', 6).map(c => c.label), ['like:@playing']);
+// macros: expanded where they stand; unknown names stay words; a macro's own error is reported on it
+const macros = { fresh: 'lib: d:<30d plays:0', loud: 'g:metal,rock sort:-plays', bad: 'y:abc' };
+p = P('fresh: punk', { macros });
+assert.deepStrictEqual(p.spans.map(s => s.type), ['macro', 'text']);
+assert.deepStrictEqual(p.clauses.map(c => c.any[0].field || c.any[0].text), ['added', 'plays', 'punk']);
+assert.deepStrictEqual(songs.filter(s => Q.matches(p, s, { now: NOW })).map(s => s.id), [6]);
+assert.deepStrictEqual(P('loud:', { macros }).sort, { field: 'plays', dir: 'desc' });
+assert.deepStrictEqual(P('fresh:', {}).spans.map(s => s.type), ['text'], 'no macro by that name: a word');
+assert.strictEqual(P('bad:', { macros }).errors[0].message, 'bad: year: "abc" is not a number');
+assert.deepStrictEqual(Q.complete('fr', 2, { macros }).map(c => c.label), ['fresh:']);
+
+console.log(`✓ search query: ${table.length + want.length} queries parsed and matched; scope, mode, zero inference, no year guessing, autocomplete, catalog filters; lyrics, like:, macros`);
