@@ -176,7 +176,7 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   - **finished:** a music torrent at 100 % is imported through `FinishService.finish` when it lacks `vm-imported`, then
     removed from qBittorrent keeping its files. One that lost its race is already removed with its files by
     `claimFinished`. An import with errors stays in qBittorrent.
-  - **incomplete:** entries of `G:Music.incomplete` no torrent owns, whose audio all reads (ffprobe gives a
+  - **incomplete:** entries of `G:\Music\.incomplete` no torrent owns, whose audio all reads (ffprobe gives a
     duration), go through `FinishService.importLoose` (the same pipeline, recorded with `loose: true`). An entry already
     in `finish-outcomes.jsonl` without errors is never imported twice; partial ones are listed and left.
   - **stuck:** stalled (or `metaDL`) for 1 h, or under 100 % 2 h after it was added. Removed with its partial files, and
