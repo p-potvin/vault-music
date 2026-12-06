@@ -54,8 +54,9 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   they never reach the disk), an album request's folder when the torrent holds several (a discography), else the
   whole torrent (no file / folder matches, one folder, artist requests, torrents no request added). The completed
   songs not imported are posted as `extras` to vault-raggae's `/v1/songs/ingest` (CLaMP 3, `songs_extra`) by the live
-  server only (song vectors are off when `server.js` is not the main module); a failed post is not retried and no
-  backfill covers extras (the daily song backfill reads library files). They leave with the torrent at cleanup.
+  server only (song vectors are off when `server.js` is not the main module). They leave with the torrent at cleanup,
+  which first waits for them to be embedded (vault-raggae `POST /v1/songs/embedded`), posts the missing ones again
+  once a day, and gives up 4 days after completion (the daily song backfill reads library files only).
 - Track lengths come from the files (ffprobe), cached in `data/durations.json`; a finished probe pass bumps
   `/health`'s `library.lastScan`, which the desktop app polls (45 s) to reload.
 - The 8082 qBittorrent saves to `G:\Music\.downloads` (temp `.incomplete`); dot folders are not part of the
@@ -73,21 +74,31 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 
 ## Music Triage (docs/PLAN-20261203-PIPELINE-TRIAGE.md, Sat 05 Dec 2026)
 
-- `node scripts/triage.js` (dry run, the only mode for now; `--apply` is refused until the operator has read a week of
-  dry runs, plan step 5). Read-only qBittorrent calls (`torrents/info`, `torrents/files` for complete torrents nothing
-  imported), `data/requests.json`, both finish logs, and listings of `G:\Music\.incomplete` / `.downloads`.
-- Writes `data/triage/<YYYY-MM-DD>.json`: counts per kind, kinds grown two days in a row (needs
-  the reports of both previous calendar days; a gap flags nothing), recyclable GB, findings with
-  the action each would take. Classification is in `src/services/triage-service.js` (pure; `tests/triage_test.js`).
-- Part 1 kinds: `lost-race`, `unclaimed`, `winner-not-imported` (mostly imports that ended with file errors, so never
-  tagged `vm-imported`), `no-audio`, `hand-added`, `fresh`, `stalled-request` (48 h, nothing moving),
-  `winner-gone` (reopen; only once `finish-outcomes.jsonl` covers the request; check the library before acting, the
-  record is best-effort) / `winner-gone-unknown` (report).
-- Part 2 kinds: `orphan` (no torrent owns it, untouched 24 h), `orphan-too-new`, `empty-folder`, `orphan-parts`.
+- `node scripts/triage.js` (dry run) / `--apply` (does it) / `--quiet` / `--no-covers` (skip Part 4). The "Music
+  Triage" runnable (vault-runnables 76, daily 07:45) runs `service/run-triage.ps1`, **dry** until the operator says go;
+  then add `-Apply` to the runnable's arguments. A run with a failed action exits 3 (the runnable shows it failed).
+- Writes `data/triage/<YYYY-MM-DD>.json`: counts per kind, kinds grown two days in a row (needs the reports of both
+  previous calendar days; a gap flags nothing), recyclable GB, findings with their action (`result` / `error` after
+  `--apply`). Part 4's ffprobe answers are cached in `data/triage/art-cache.json` (by size and mtime): the first run
+  probes every library song (~4 min for 5,000), later runs only changed files.
+- Classification: `src/services/triage-service.js` (pure), covers: `src/services/cover-service.js`, actions:
+  `src/services/triage-actions.js` (tests: `tests/triage_test.js`).
+- Part 1: `lost-race` (deleted with files), `unclaimed` / `winner-not-imported` / `hand-added` (finish hook again;
+  operator: torrents added by other means are picked up), `no-audio` (request: release deleted, kept out of the next
+  search via `r.excluded`, request queued again; no request: reported), `stalled-request` (48 h, nothing moving:
+  failed), `winner-gone` (queued again; only once `finish-outcomes.jsonl` covers it, best-effort: check the library),
+  `winner-gone-unknown` / `fresh` (reported). Request changes go through `POST /api/v1/requests/:id/triage`
+  `{action: fail|requeue|reject, reason, hash}`, never by writing `requests.json` (the server owns it).
+- Part 2: `orphan` / `orphan-parts` (recycle bin, operator), `empty-folder` (removed), `orphan-too-new` (reported).
   Ownership counts every category's torrents (the instance is shared with vault-streaming).
-- The "Music Triage" runnable (vault-runnables, daily 07:45) runs `service/run-triage.ps1` (dry; `-Apply` once the
-  operator says go). Parts 3 and 4 (embeddings, covers) wait for
-  vault-raggae's side.
+- Part 3: `extras-not-embedded` (posted again to `/v1/songs/ingest`), `extras-unknown`, `ingest-failure` (vault-raggae
+  `GET /v1/songs/failures`, reported). `cleanup()` itself keeps an imported torrent until its extras are embedded
+  (`POST /v1/songs/embedded`), posts the missing ones again once a day, and deletes it anyway 4 days after completion.
+- Part 4 (operator: embedded **and** `cover.jpg`): `cover-not-embedded` (folder picture embedded, audio copied),
+  `cover-kept` (vault-raggae's kept cover, `?fetch=false`, written as `cover.jpg`, embedded), `cover-file-missing`
+  (embedded picture written out as `cover.jpg`), `cover-miss` (no kept cover: Music Drop's covers step asks CAA),
+  `cover-no-release`, `cover-mixed-folder` ("Unknown Album": several albums, one picture would be wrong) reported.
+  Ogg / Opus / WAV never get one.
 
 ## Remote library (another tailnet device, Fri 04 Dec 2026)
 

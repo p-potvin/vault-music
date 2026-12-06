@@ -10,12 +10,13 @@
  *
  * A request's torrent can hold more than was asked (an album for one track, a discography for one album): only the
  * requested songs are imported (request-service splitFiles; the whole torrent when nothing matches). The other
- * completed songs are posted to CLaMP 3 (vault-raggae's songs_extra) when song vectors are on (the live server),
- * once, with no retry and no backfill, and leave with the torrent at cleanup (operator, Tue 01 Dec 2026). Files a
- * track request set to "do not download" never reach the disk, so they are not extras.
+ * completed songs (extras) are posted to CLaMP 3 (vault-raggae's song store, `in_library = false`) when song vectors
+ * are on (the live server), and leave with the torrent at cleanup (operator, Tue 01 Dec 2026). Files a track request
+ * set to "do not download" never reach the disk, so they are not extras.
  *
  * Once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
- * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept.
+ * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept. It first waits for the
+ * torrent's extras to be embedded, posting the missing ones again once a day, for up to 4 days from completion.
  *
  * Called by the request poll and by qBittorrent itself ("Run external program on torrent finished" ->
  * service/on-torrent-finished.ps1 -> POST /api/v1/downloads/finished). A hash already being handled is skipped.
@@ -28,6 +29,8 @@ const { isComplete } = require('./qbit-client');
 
 const IMPORTED_TAG = 'vm-imported';
 const CLEANUP_MS = 10 * 60 * 1000;
+const EXTRAS_WAIT_MS = 4 * 24 * 60 * 60 * 1000;   // an imported torrent waits this long (from completion) for its extras
+const REPOST_MS = 24 * 60 * 60 * 1000;            // extras still missing are posted again once a day
 const AUDIO = /.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff?|ape|wv|alac)$/i;
 
 /** True once the torrent has seeded to its own ratio or seeding-time limit (-1 / 0: none). */
@@ -130,8 +133,8 @@ class FinishService {
      * Asks vault-raggae to embed the new library files with CLaMP 3 (POST /v1/songs/ingest; plan
      * PLAN-20261201-MUSIC-TASTE). Never blocks or fails the import: a library file the media index has not seen yet,
      * or a gateway that does not answer, is picked up by the daily song backfill (library files only). `extras`:
-     * songs of the torrent that are not imported (songs_extra there), sent once, while the torrent still has them;
-     * if this post fails they are not retried and no backfill covers them (cleanup deletes them unembedded).
+     * songs of the torrent that are not imported (`in_library = false` there), sent while the torrent still has them;
+     * cleanup() checks they were embedded before deleting the torrent and posts the missing ones again.
      * Returns the number accepted.
      */
     /** The torrent's audio files that are on disk: complete, wanted files from qBittorrent, else a walk of its folder. */
@@ -164,14 +167,71 @@ class FinishService {
         }
     }
 
-    /** Deletes imported music torrents (and their files) that have seeded to their limits. */
-    async cleanup() {
+    /** The songs of a torrent that were not imported (`select`'s extras), or [] when everything was. */
+    async extrasOf(torrent) {
+        if (!this.select) return [];
+        const split = await this.select(torrent, await this.audioFiles(torrent));
+        return split ? split.extras : [];
+    }
+
+    /**
+     * Which of these extras are not in vault-raggae's song store yet (POST /v1/songs/embedded), or null when the
+     * gateway cannot tell (down, or older than the route): then nothing is known to be embedded.
+     */
+    async missingExtras(extras, fetchImpl = this.songVectors) {
+        if (!extras.length) return [];
+        try {
+            const r = await fetchImpl(`${config.RAGGAE_URL}/v1/songs/embedded`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
+                body: JSON.stringify({ paths: extras }),
+                signal: AbortSignal.timeout(30000),
+            });
+            if (!r.ok) return null;
+            const out = await r.json();
+            return Array.isArray(out.missing) ? out.missing : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /**
+     * Deletes imported music torrents (and their files) that have seeded to their limits, once their extras are
+     * embedded (plan PLAN-20261203-PIPELINE-TRIAGE, Part 3): a torrent whose extras are not all in the song store keeps
+     * seeding, and the missing ones are posted again (once a day per torrent). After EXTRAS_WAIT_MS from its
+     * completion it is deleted anyway (a file CLaMP 3 cannot read would keep it forever; vault-raggae records why in
+     * GET /v1/songs/failures). Without song vectors (not the live server) nothing waits.
+     */
+    async cleanup(now = Date.now()) {
         if (!config.DELETE_AFTER_SEEDING) return [];
         const done = (await this.qbit.torrents({ tag: IMPORTED_TAG }))
             .filter(t => t.category === 'music' && limitsReached(t));
-        if (done.length) await this.qbit.remove(done.map(t => t.hash), { deleteFiles: true });
-        return done.map(t => t.name);
+        const go = [];
+        this.waiting = this.waiting || new Map();       // hash -> { since, reposted, missing }
+        for (const t of done) {
+            const age = now - (t.completion_on || 0) * 1000;
+            let missing = [];
+            if (this.songVectors && age < EXTRAS_WAIT_MS) {
+                const extras = await this.extrasOf(t).catch(() => []);
+                missing = extras.length ? await this.missingExtras(extras) : [];
+                if (missing === null) missing = extras;
+            }
+            if (!missing.length) {
+                go.push(t);
+                this.waiting.delete(t.hash);
+                continue;
+            }
+            const w = this.waiting.get(t.hash) || { since: now, reposted: 0 };
+            w.missing = missing.length;
+            if (now - w.reposted >= REPOST_MS) {
+                w.reposted = now;
+                await this.queueSongVectors([], this.songVectors, missing);
+            }
+            this.waiting.set(t.hash, w);
+        }
+        if (go.length) await this.qbit.remove(go.map(t => t.hash), { deleteFiles: true });
+        return go.map(t => t.name);
     }
 }
 
-module.exports = { FinishService, limitsReached, IMPORTED_TAG };
+module.exports = { FinishService, limitsReached, IMPORTED_TAG, EXTRAS_WAIT_MS };

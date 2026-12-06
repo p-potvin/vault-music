@@ -1,27 +1,32 @@
 #!/usr/bin/env node
 /**
- * Music Triage, dry run (docs/PLAN-20261203-PIPELINE-TRIAGE.md): what the event-driven path missed in qBittorrent,
- * the request store and the download folders. One line per finding, and a summary in data/triage/<YYYY-MM-DD>.json.
+ * Music Triage (docs/PLAN-20261203-PIPELINE-TRIAGE.md): what the event-driven path missed. One line per finding, and
+ * a summary in data/triage/<YYYY-MM-DD>.json.
  *
  *   node scripts/triage.js              # dry run: lists what it would do, changes nothing
- *   node scripts/triage.js --quiet      # summary only
+ *   node scripts/triage.js --apply      # does it (src/services/triage-actions.js)
+ *   node scripts/triage.js --quiet      # summary only;  --no-covers: skip Part 4 (it probes every library song once)
  *
- * Reads qBittorrent (8082, the VaultStreaming instance; read-only calls), data/requests.json,
- * data/torrent-finished.log and data/finish-outcomes.jsonl. Actions (finish hook, deletions, recycle bin) are switched on only after the operator has
- * read a week of dry runs (plan step 5); until then --apply is refused.
+ * Part 1: qBittorrent vs the request store; Part 2: files in .incomplete / .downloads no torrent owns; Part 3: imported
+ * torrents' extras not embedded yet and vault-raggae's ingest failures; Part 4: album folders without a cover in their
+ * songs or beside them. Reads qBittorrent (8082), data/requests.json, data/torrent-finished.log,
+ * data/finish-outcomes.jsonl, vault-raggae (/v1/songs/embedded, /v1/songs/failures, kept covers only) and the library.
+ * The "Music Triage" runnable runs it dry until the operator says go (plan step 5), then with -Apply.
  */
 const fs = require('fs');
 const path = require('path');
 const config = require('../src/config');
 const { QbitClient } = require('../src/services/qbit-client');
 const triage = require('../src/services/triage-service');
+const { FinishService } = require('../src/services/finish-service');
+const { RequestService } = require('../src/services/request-service');
+const { CoverService } = require('../src/services/cover-service');
+const { TriageActions } = require('../src/services/triage-actions');
 
 const args = process.argv.slice(2);
 const quiet = args.includes('--quiet');
-if (args.includes('--apply')) {
-    console.error('Music Triage: actions are not switched on yet (plan step 5: after the operator has read the dry runs).');
-    process.exit(2);
-}
+const apply = args.includes('--apply');
+const withCovers = !args.includes('--no-covers');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const REPORT_DIR = path.join(DATA_DIR, 'triage');
@@ -98,18 +103,53 @@ async function main() {
     }
 
     const entries = [...listEntries(INCOMPLETE_DIR), ...listEntries(config.DOWNLOADS_DIR)];
+
+    // Part 3: the extras of imported torrents still seeding, against vault-raggae's song store (one read each, in turn)
+    const store = new RequestService({ qbit, autoStart: false });             // read only: splitFiles
+    const finish = new FinishService({ qbit, select: (t, files) => store.splitFiles(t, files), songVectors: globalThis.fetch });
+    const extras = [];
+    for (const t of torrents.filter(x => x.category === 'music' && String(x.tags || '').includes(triage.IMPORTED_TAG))) {
+        const list = await finish.extrasOf(t).catch(() => []);
+        if (list.length) extras.push({ torrent: t, missing: await finish.missingExtras(list) });
+    }
+    let failures = [];
+    try {
+        const r = await fetch(`${config.RAGGAE_URL}/v1/songs/failures?limit=500`, { signal: AbortSignal.timeout(30000) });
+        if (r.ok) failures = (await r.json()).failures || [];
+    } catch (_) { /* gateway down: no failures known */ }
+
+    // Part 4: album folders without a cover (every song probed once, cached by size and mtime)
+    const covers = new CoverService({ cachePath: path.join(REPORT_DIR, 'art-cache.json') });
+    const coverFindings = withCovers ? await covers.inspect() : [];
+
     const findings = [
         ...triage.classifyTorrents({ torrents, requests, audio, finishLog }),
         ...triage.classifyRequests({ requests, torrents, finishLog }),
         ...triage.classifyFiles({ entries, torrents }),
+        ...triage.extrasFindings(extras),
+        ...triage.failureFindings(failures),
+        ...coverFindings,
     ];
+
+    // --apply: one action per finding, in turn; a failure is recorded and the run goes on
+    if (apply) {
+        const actions = new TriageActions({ qbit, covers });
+        for (const f of findings) {
+            try {
+                const done = await actions.apply(f);
+                if (done) f.result = done;
+            } catch (err) {
+                f.error = err.message.slice(0, 300);
+            }
+        }
+    }
     const today = localDate(started);
     const { counts, growing } = triage.summarize(findings, history(started));
     const orphanBytes = findings.filter(f => f.part === 2 && f.action !== 'none').reduce((s, f) => s + (f.bytes || 0), 0);
 
     const report = {
         ranAt: stamp(started),
-        dryRun: true,
+        dryRun: !apply,
         inputs: {
             musicTorrents: torrents.filter(t => t.category === 'music').length,
             requests: requests.length,
@@ -130,12 +170,15 @@ async function main() {
     if (!quiet) {
         for (const f of findings) {
             const what = f.name || f.path;
-            console.log(`[part ${f.part}] ${f.kind}: ${what}${f.hash ? ` (${f.hash.slice(0, 8)})` : ''} -> would ${f.action}: ${f.reason}`);
+            const outcome = f.error ? `FAILED (${f.error})` : f.result ? `done: ${f.result}` : `${apply ? '' : 'would '}${f.action}`;
+            console.log(`[part ${f.part}] ${f.kind}: ${what}${f.hash ? ` (${f.hash.slice(0, 8)})` : ''} -> ${outcome}: ${f.reason}`);
         }
     }
-    console.log(`Music Triage (dry run) ${report.ranAt}: ${findings.length} finding(s) ${JSON.stringify(counts)}; ${report.recyclableGB} GB recyclable`);
+    const errors = findings.filter(f => f.error).length;
+    console.log(`Music Triage (${apply ? `applied, ${findings.filter(f => f.result).length} done, ${errors} failed` : 'dry run'}) ${report.ranAt}: ${findings.length} finding(s) ${JSON.stringify(counts)}; ${report.recyclableGB} GB recyclable`);
     if (growing.length) console.log(`Growing two days in a row: ${growing.join(', ')}`);
     console.log(`Report: ${out}`);
+    if (errors) process.exitCode = 3;                 // the runnable shows a failed run; the report says which
 }
 
 main().catch((err) => {

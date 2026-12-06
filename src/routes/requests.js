@@ -48,6 +48,21 @@ function createRequestsRouter({ requestService, finishService, compression }) {
         res.json({ request: r });
     });
 
+    /**
+     * The daily triage's changes to a request (scripts/triage.js --apply): { action: fail|requeue|reject, reason,
+     * hash? } (request-service triage()).
+     */
+    router.post('/requests/:id/triage', tailnetOnly, async (req, res) => {
+        const body = req.body || {};
+        try {
+            const r = await requestService.triage(req.params.id, { action: body.action, reason: String(body.reason || ''), hash: body.hash || null });
+            if (!r) return res.status(404).json({ error: 'No such request' });
+            res.json({ request: r });
+        } catch (err) {
+            res.status(400).json({ error: err.message });
+        }
+    });
+
     /** qBittorrent's "torrent finished" hook: { hash }. Compresses, tags and rescans (finish-service.js). */
     router.post('/downloads/finished', tailnetOnly, async (req, res) => {
         const hash = (req.body && req.body.hash) || req.query.hash;
