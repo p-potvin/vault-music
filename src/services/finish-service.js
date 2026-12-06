@@ -9,10 +9,12 @@
  *   3. the torrent is tagged `vm-imported`.
  *
  * A request's torrent can hold more than was asked (an album for one track, a discography for one album): only the
- * requested songs are imported (request-service splitFiles; the whole torrent when nothing matches). The other
- * completed songs (extras) are posted to CLaMP 3 (vault-raggae's song store, `in_library = false`) when song vectors
- * are on (the live server), and leave with the torrent at cleanup (operator, Tue 01 Dec 2026). Files a track request
- * set to "do not download" never reach the disk, so they are not extras.
+ * requested songs are imported with the request's origin (pipeline-record: `user_requested`, or
+ * `tastes_build_requested` for the Taste Pages build). The other completed songs (extras) are imported too, as
+ * `catalog_requested` (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 4: the library shows them greyed out, and
+ * asking for one flips it at once, with no download); the torrent is then tagged `vm-extras-imported`. Before that
+ * (operator, Tue 01 Dec 2026) extras were only embedded and left with the torrent at cleanup; `importExtras: false`
+ * still does that. Files a track request set to "do not download" never reach the disk, so they are not extras.
  *
  * Once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
  * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept. It first waits for the
@@ -26,12 +28,14 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const { isComplete } = require('./qbit-client');
+const pipelineRecord = require('./pipeline-record');
 
 const IMPORTED_TAG = 'vm-imported';
+const EXTRAS_TAG = 'vm-extras-imported';           // its extras are library songs (catalog_requested): cleanup need not wait for them
 const CLEANUP_MS = 10 * 60 * 1000;
 const EXTRAS_WAIT_MS = 4 * 24 * 60 * 60 * 1000;   // an imported torrent waits this long (from completion) for its extras
 const REPOST_MS = 24 * 60 * 60 * 1000;            // extras still missing are posted again once a day
-const AUDIO = /.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff?|ape|wv|alac)$/i;
+const AUDIO = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff?|ape|wv|alac)$/i;
 
 /** True once the torrent has seeded to its own ratio or seeding-time limit (-1 / 0: none). */
 function limitsReached(t) {
@@ -41,10 +45,12 @@ function limitsReached(t) {
 }
 
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, outcomesPath = null } = {}) {
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null } = {}) {
         this.qbit = qbit;
         this.claim = claim;               // (torrent) => Promise<boolean>: false skips the import (a lost race)
         this.select = select;             // (torrent, files) => { keep, extras } | null (null: import everything)
+        this.origin = origin;             // (torrent) => { origin, request } | null: who the asked-for songs are for
+        this.importExtras = importExtras; // extras into the library as catalog_requested (false: embedded only)
         this.compression = compression;
         this.postDownloadProcessor = postDownloadProcessor;
         this.libraryService = libraryService;
@@ -87,8 +93,18 @@ class FinishService {
                     outcome.extras = extras.length;
                 }
             }
-            const summary = await this._import(sources, extras, torrent.name, outcome);
-            if (summary.errors.length === 0 && summary.scanned > 0) await this.qbit.addTags(key, [IMPORTED_TAG]);
+            const who = (this.origin && await Promise.resolve(this.origin(torrent)).catch(() => null)) || {};
+            const asked = { origin: who.origin || pipelineRecord.DEFAULT_ORIGIN, request: who.request || null };
+            const keepExtras = this.importExtras && extras.length > 0;
+            const summary = await this._import(sources, keepExtras ? [] : extras, torrent.name, outcome, asked);
+            const tags = [];
+            if (summary.errors.length === 0 && summary.scanned > 0) tags.push(IMPORTED_TAG);
+            if (keepExtras) {
+                const x = await this._importExtras(extras, torrent.name, asked.request);
+                outcome.extrasImported = x;
+                if (x.errors === 0) tags.push(EXTRAS_TAG);
+            }
+            if (tags.length) await this.qbit.addTags(key, tags);
             return this._done(outcome);
         } finally {
             this.inFlight.delete(key);
@@ -100,14 +116,33 @@ class FinishService {
      * claims): the same pipeline as a finished torrent (compressed or copied into the library, tagged, scanned,
      * embedded), recorded with `loose: true`.
      */
-    async importLoose(sources, { name }) {
+    async importLoose(sources, { name, origin = pipelineRecord.DEFAULT_ORIGIN } = {}) {
         const outcome = { hash: null, loose: true, name, contentPath: sources[0] || null, imported: null, tagged: 0 };
-        await this._import(sources, [], name, outcome);
+        await this._import(sources, [], name, outcome, { origin, request: null });
         return this._done(outcome);
     }
 
-    async _import(sources, extras, fallbackAlbum, outcome) {
+    /** A torrent's extras into the library as catalog_requested: { scanned, errors, outputs }. */
+    async _importExtras(extras, fallbackAlbum, request) {
+        const summary = await this.compression.importPaths(extras, { libraryRoot: this.libraryRoot, fallbackAlbum });
+        this._recordOrigin(summary.outputs, { origin: 'catalog_requested', request });
+        if (this.postDownloadProcessor && summary.outputs.length) await this.postDownloadProcessor.processFiles(summary.outputs);
+        if (this.libraryService) this.libraryService.scanLibrary();
+        if (this.songVectors && summary.outputs.length) await this.queueSongVectors(summary.outputs, this.songVectors);
+        return { scanned: summary.scanned, errors: summary.errors.length, outputs: summary.outputs.length };
+    }
+
+    _recordOrigin(files, { origin, request }) {
+        for (const f of files) {
+            if (!fs.existsSync(f)) continue;            // never a sidecar for a song that is not there
+            try { pipelineRecord.setOrigin(f, origin, { request }); } catch (_) { /* a sidecar that cannot be written never fails the import */ }
+        }
+    }
+
+    async _import(sources, extras, fallbackAlbum, outcome, asked = { origin: pipelineRecord.DEFAULT_ORIGIN, request: null }) {
         const summary = await this.compression.importPaths(sources, { libraryRoot: this.libraryRoot, fallbackAlbum });
+        this._recordOrigin(summary.outputs, asked);
+        outcome.origin = asked.origin;
         outcome.imported = {
             scanned: summary.scanned,
             compressed: summary.compressed,
@@ -226,7 +261,8 @@ class FinishService {
         for (const t of done) {
             const age = now - (t.completion_on || 0) * 1000;
             let missing = [];
-            if (this.songVectors && age < EXTRAS_WAIT_MS) {
+            const extrasInLibrary = String(t.tags || '').split(',').map(s => s.trim()).includes(EXTRAS_TAG);
+            if (this.songVectors && age < EXTRAS_WAIT_MS && !extrasInLibrary) {
                 const extras = await this.extrasOf(t).catch(() => []);
                 missing = extras.length ? await this.missingExtras(extras) : [];
                 if (missing === null) missing = extras;
@@ -249,4 +285,4 @@ class FinishService {
     }
 }
 
-module.exports = { FinishService, limitsReached, IMPORTED_TAG, EXTRAS_WAIT_MS };
+module.exports = { FinishService, limitsReached, IMPORTED_TAG, EXTRAS_TAG, EXTRAS_WAIT_MS };

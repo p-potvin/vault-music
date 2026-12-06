@@ -63,7 +63,7 @@
         const body = el('ly-body');
         if (!now) body.innerHTML = '<div class="empty">Nothing is playing.</div>';
         else if (st.loading) body.innerHTML = '<div class="empty">Looking for lyrics…</div>';
-        else if (!st.lines.length) body.innerHTML = '<div class="empty">No lyrics for this song.</div>';
+        else if (!st.lines.length) body.innerHTML = now.instrumental ? '<div class="empty">Instrumental: no lyrics to show.</div>' : '<div class="empty">No lyrics for this song.</div>';
         else {
             body.innerHTML = st.lines.map((l, i) => `<p class="ly-line${l.text ? '' : ' is-gap'}" data-i="${i}">${escapeHtml(l.text || (st.synced ? '♪' : ''))}</p>`).join('');
             if (st.synced) {

@@ -173,7 +173,7 @@
         const rl = st.raggaeLyrics;
         const text = st.lyricsEdit !== null ? st.lyricsEdit : (fileLyr || (rl && rl.plain) || '');
         const source = st.lyricsEdit !== null || st.customLyrics ? 'Custom lyrics: written into the file with OK'
-            : fileLyr ? 'From the file' : rl ? 'Found by vault-raggae (LRCLIB): not in the file' : (st.raggaeLyrics === undefined ? 'Looking for lyrics…' : 'No lyrics found');
+            : fileLyr ? 'From the file' : rl ? 'Found by vault-raggae (LRCLIB): not in the file' : (st.item.instrumental ? 'Instrumental: no lyrics' : st.raggaeLyrics === undefined ? 'Looking for lyrics…' : 'No lyrics found');
         return `<textarea class="input si-lyrics" id="si-lyrics" ${st.customLyrics ? '' : 'readonly'}>${escapeHtml(text)}</textarea>
             <div class="row"><label class="si-check"><input type="checkbox" id="si-custom-lyrics" ${st.customLyrics ? 'checked' : ''}> Custom lyrics</label>
             <span class="muted grow">${escapeHtml(source)}</span></div>`;

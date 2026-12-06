@@ -85,6 +85,8 @@ async function loadLibrary(serverUrl) {
             size: t.fileSize,
             mtime: t.lastModified ? Date.parse(t.lastModified) : null,
             vw_id: m.vw_id || null,
+            origin: t.origin || 'user_requested',     // catalog_requested: an extra, shown greyed out (phase 4)
+            instrumental: !!t.instrumental,           // no lyrics to look for (phase 5)
             artFile: artFile && fs.existsSync(artFile) ? artFile : null,
             coverUrl: t.coverUrl ? `${base}${t.coverUrl}` : null,
             local,

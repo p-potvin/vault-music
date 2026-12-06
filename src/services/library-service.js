@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const config = require('../config');
 const { execFile } = require('child_process');
 const { extractAudioFileMetadata } = require('../musicbrainz/tag-reader');
+const pipelineRecord = require('./pipeline-record');
+const { nameKey, groupKey, displayName } = require('./names');
 
 /**
  * Each file's length, read from the file itself (ffprobe), so a song shows its time before vault-raggae has read its
@@ -19,6 +21,34 @@ function probeDuration(file, ffprobe = config.FFPROBE_PATH) {
                 resolve(!err && d > 0 ? Math.round(d * 1000) / 1000 : null);
             });
     });
+}
+
+/**
+ * Artists are grouped by nameKey (phase 6): before, "$uicideboy$", "$Uicideboy$" and "$UICIDEBOY$" were three artists
+ * (16 artists, 631 songs split that way on the PC, Sun 06 Dec 2026). The name shown is the most common spelling;
+ * `spellings` lists every one seen.
+ */
+function addArtists(map, names, albumId) {
+    const seen = new Set();
+    for (const name of names) {
+        const key = groupKey(name);
+        if (!name || !key || seen.has(key)) continue;
+        seen.add(key);
+        if (!map.has(key)) map.set(key, { name, trackCount: 0, albumCount: 0, albums: new Set(), spellings: [] });
+        const ar = map.get(key);
+        ar.trackCount++;
+        ar.albums.add(albumId);
+        ar.spellings.push(name);
+    }
+}
+
+function finishArtists(map) {
+    for (const ar of map.values()) {
+        ar.name = displayName(ar.spellings) || ar.name;
+        ar.spellings = [...new Set(ar.spellings)];
+        ar.albumCount = ar.albums.size;
+        ar.albums = Array.from(ar.albums);
+    }
 }
 
 class LibraryService {
@@ -144,8 +174,9 @@ class LibraryService {
                         const trackTitle = trackMeta.effectiveTitle || path.basename(fullPath, ext);
 
                         // Use combined album title + album artist for unique album ID if metadata exists, else album directory
+                        // phase 6: the shared comparison, so "MF DOOM" / "MF Doom" or "Riot!" / "RIOT!" are one album
                         const albumKey = (albumTitle && albumTitle !== 'Unknown Album')
-                            ? (albumTitle.toLowerCase() + '::' + albumArtist.toLowerCase())
+                            ? (groupKey(albumTitle) + '::' + groupKey(albumArtist))
                             : albumDir;
                         const albumId = this.generateId(albumKey);
 
@@ -163,8 +194,20 @@ class LibraryService {
                         let stats;
                         try { stats = fs.statSync(fullPath); } catch (_) { stats = { size: 0, mtime: new Date() }; }
 
+                        let origin = pipelineRecord.DEFAULT_ORIGIN;
+                        let instrumental = false;
+                        try {
+                            const pl = pipelineRecord.get(fullPath);
+                            origin = pipelineRecord.originOf(pl);
+                            instrumental = pipelineRecord.isInstrumental(pl);
+                        } catch (_) { /* no readable sidecar: the operator's, not known to be instrumental */ }
+
                         const trackObj = {
                             id: trackId,
+                            // who the song is here for (phase 4): catalog_requested ones are shown greyed out
+                            origin,
+                            // phase 5: no lyrics to look for (the title, vault-raggae's CLAP score, or LRCLIB says so)
+                            instrumental,
                             title: trackTitle,
                             artist: artistName,
                             album: albumTitle,
@@ -211,22 +254,8 @@ class LibraryService {
                             albumObj.year = trackObj.year;
                         }
 
-                        // Aggregate Artists (both track artist and primary album artist)
-                        const artistNamesToTrack = new Set([artistName, albumArtist]);
-                        for (const aName of artistNamesToTrack) {
-                            if (!aName) continue;
-                            if (!newArtists.has(aName)) {
-                                newArtists.set(aName, {
-                                    name: aName,
-                                    trackCount: 0,
-                                    albumCount: 0,
-                                    albums: new Set()
-                                });
-                            }
-                            const artistObj = newArtists.get(aName);
-                            artistObj.trackCount++;
-                            artistObj.albums.add(albumId);
-                        }
+                        // Aggregate Artists (both track artist and primary album artist), one per nameKey (phase 6)
+                        addArtists(newArtists, [artistName, albumArtist], albumId);
                     }
                 }
             }
@@ -248,11 +277,7 @@ class LibraryService {
             });
         }
 
-        // Finalize artist album counts
-        for (const [_, art] of newArtists.entries()) {
-            art.albumCount = art.albums.size;
-            art.albums = Array.from(art.albums);
-        }
+        finishArtists(newArtists);
 
         this.tracks = newTracks;
         this.tracksById = newTracksById;
@@ -308,7 +333,7 @@ class LibraryService {
             const artistName = it.artist || it.album_artist || 'Unknown Artist';
             const albumArtist = it.album_artist || artistName;
             const albumTitle = it.album || 'Unknown Album';
-            const albumId = this.generateId(`remote::${albumTitle.toLowerCase()}::${albumArtist.toLowerCase()}`);
+            const albumId = this.generateId(`remote::${groupKey(albumTitle)}::${groupKey(albumArtist)}`);
             const t = {
                 id: it.vw_id,
                 vw_id: it.vw_id,
@@ -340,12 +365,7 @@ class LibraryService {
             a.tracks.push(t);
             if (!a.artVwId && it.art) { a.artVwId = it.vw_id; a.coverUrl = `/api/v1/art/${albumId}`; }
             if (!a.year && t.year) a.year = t.year;
-            for (const name of new Set([artistName, albumArtist])) {
-                if (!artists.has(name)) artists.set(name, { name, trackCount: 0, albumCount: 0, albums: new Set() });
-                const ar = artists.get(name);
-                ar.trackCount++;
-                ar.albums.add(albumId);
-            }
+            addArtists(artists, [artistName, albumArtist], albumId);
         }
         for (const a of albums.values()) {
             a.tracks.sort((x, y) => {
@@ -355,10 +375,7 @@ class LibraryService {
                 return (x.title || '').localeCompare(y.title || '');
             });
         }
-        for (const ar of artists.values()) {
-            ar.albumCount = ar.albums.size;
-            ar.albums = Array.from(ar.albums);
-        }
+        finishArtists(artists);
         this.tracks = tracks;
         this.tracksById = byId;
         this.albums = albums;
@@ -374,8 +391,9 @@ class LibraryService {
         return this.albums.get(id) || null;
     }
 
+    /** An artist by any spelling ("$UICIDEBOY$", "$uicideboy$", "Suicideboys" are one): keyed by nameKey. */
     getArtist(name) {
-        return this.artists.get(name) || null;
+        return this.artists.get(groupKey(name)) || null;
     }
 
     ensureDownloadsSynced() {
@@ -412,7 +430,9 @@ class LibraryService {
 
         if (artist) {
             const a = artist.toLowerCase().trim();
-            results = results.filter(t => t.artist && t.artist.toLowerCase().includes(a));
+            const k = ` ${nameKey(artist)} `;
+            // as typed, or any spelling of the same name (whole words: "Drake" finds "Drake, Future")
+            results = results.filter(t => t.artist && (t.artist.toLowerCase().includes(a) || (k.trim() && ` ${nameKey(t.artist)} `.includes(k))));
         }
 
         if (album) {

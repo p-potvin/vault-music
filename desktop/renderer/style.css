@@ -93,6 +93,9 @@ select.input option { background: var(--vault-console-surface); }
 .audio-track-row:hover { background: var(--vault-hover); }
 .audio-track-row.is-current .mt-cell--title { color: var(--vault-accent); }
 .audio-track-row.is-missing { opacity: 0.5; }
+/* an extra (origin catalog_requested, phase 4): came with a download, not asked for */
+.audio-track-row.is-catalog { opacity: 0.45; }
+.audio-track-row.is-catalog:hover, .audio-track-row.is-catalog.is-current { opacity: 0.8; }
 .mt-cell { min-width: 0; overflow: hidden; white-space: nowrap; color: var(--vault-slate); }
 .mt-cell--title { color: var(--vault-text); font-weight: 500; }
 .mt-cell--index, .mt-cell--num, .mt-cell--duration, .mt-cell--mtime, .mt-cell--last_played, .mt-cell--codec { font-family: var(--font-mono); font-size: 11px; }
