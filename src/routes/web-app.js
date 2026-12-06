@@ -19,9 +19,15 @@ const WEB_HEAD = [
     '<script src="js/vm-web.js"></script>',
 ].join('\n  ');
 
+// phones and tablets (step 3): after the renderer's style.css, which touch.css overrides below given widths
+const WEB_TAIL = [
+    '<link rel="stylesheet" href="touch.css">',
+    '<script src="js/touch.js"></script>',
+].join('\n  ');
+
 function webIndex(html) {
-    if (!html.includes('</title>')) throw new Error('desktop/renderer/index.html: no </title> to put the web scripts after');
-    return html.replace('</title>', () => `</title>\n  ${WEB_HEAD}`);
+    if (!html.includes('</title>') || !html.includes('</head>')) throw new Error('desktop/renderer/index.html: no </title> or </head> to put the web scripts at');
+    return html.replace('</title>', () => `</title>\n  ${WEB_HEAD}`).replace('</head>', () => `  ${WEB_TAIL}\n</head>`);
 }
 
 function createWebAppRouter({ rendererDir = RENDERER } = {}) {

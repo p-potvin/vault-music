@@ -1,0 +1,115 @@
+/* Phones and tablets (docs/PLAN-20261206-WEB-REDESIGN.md, step 3), with js/touch.js. The web app only. */
+:root { --m-tabs-h: 58px; --m-mini-h: 62px; --m-header-h: 56px; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
+#m-header, #m-tabs, #m-scrim, #m-np-close, #m-np-more { display: none; }
+
+/* ── touch: bigger targets, no hover-only controls, no iOS callout on a long press ── */
+body.is-touch .bar-btn { min-width: 40px; min-height: 40px; }
+body.is-touch .nav-item, body.is-touch .mt-menu__item { min-height: 44px; }
+body.is-touch .audio-track-row, body.is-touch .mt-side, body.is-touch .lcd { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+body.is-touch .audio-track-row { padding-top: 8px; padding-bottom: 8px; }
+body.is-touch .mt-cell:hover > .mt-text.mt-slide { animation: none; }
+
+/* ── phone ── */
+@media (max-width: 767.98px) {
+  html, body { overscroll-behavior-y: none; }
+  #app { grid-template-columns: 1fr; grid-template-rows: calc(var(--m-header-h) + var(--safe-t)) 1fr; height: 100dvh; }
+  #audio-main { grid-row: 2; grid-column: 1; padding-bottom: calc(var(--m-mini-h) + var(--m-tabs-h) + var(--safe-b) + 8px); }
+
+  /* the header: the drawer's button and the search box */
+  #m-header { display: flex; align-items: center; gap: 6px; grid-row: 1; grid-column: 1; padding: var(--safe-t) 10px 0 6px;
+    background: var(--vault-console-surface); border-bottom: 1px solid var(--vault-border); position: relative; z-index: 40; }
+  #m-header #m-menu { width: 40px; height: 40px; flex: none; }
+  #m-search-slot { flex: 1; min-width: 0; }
+  #m-search-slot .nav-search { padding: 0; }
+  #m-search-slot .nav-search__under:empty { display: none; }
+  #m-search-slot .nav-search__under, #m-search-slot .sq-ac { position: absolute; left: 0; right: 0; z-index: 50; background: var(--vault-console-surface); }
+  /* iOS zooms into a field under 16 px; the coloured copy under it (js/search.js) keeps the same size */
+  #m-search-slot input, #m-search-slot .nav-search__hl { font-size: 16px; }
+
+  /* the sidebar: a drawer from the left */
+  #nav { position: fixed; top: 0; bottom: 0; left: 0; width: min(84vw, 320px); z-index: 900; transform: translateX(-102%);
+    transition: transform 0.22s ease; box-shadow: 12px 0 40px rgba(0,0,0,0.5); padding-top: var(--safe-t); padding-bottom: var(--safe-b); }
+  body.m-nav-open #nav { transform: none; }
+  #m-scrim { position: fixed; inset: 0; z-index: 850; background: rgba(0,0,0,0.5); }
+  body.m-nav-open #m-scrim, body.m-sheet-open #m-scrim { display: block; }
+  body.m-sheet-open #m-scrim { z-index: 815; background: rgba(0,0,0,0.35); }   /* under the sheet (820), over Now Playing (800) */
+  body.nav-collapsed #app { grid-template-columns: 1fr; }
+  #btn-nav-toggle { display: none; }
+
+  /* the tab bar */
+  #m-tabs { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--m-tabs-h) + var(--safe-b)); padding-bottom: var(--safe-b);
+    z-index: 700; background: var(--vault-console-surface); border-top: 1px solid var(--vault-border); }
+  #m-tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; background: none; border: none;
+    color: var(--vault-slate); font: 600 10px var(--font-sans); -webkit-tap-highlight-color: transparent; }
+  #m-tabs button.is-active { color: var(--vault-accent); }
+
+  /* the player as a mini player above the tab bar */
+  .topbar { position: fixed; left: 6px; right: 6px; bottom: calc(var(--m-tabs-h) + var(--safe-b) + 6px); height: var(--m-mini-h); z-index: 710;
+    grid-row: auto; grid-column: auto; padding: 0 6px 0 0; border: 1px solid var(--vault-border); border-radius: 10px;
+    background: var(--vault-console-raised); box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+  #audio-visualizer-canvas, .winctl { display: none !important; }
+  .topbar__content { gap: 2px; }
+  .lcd { order: 0; min-width: 0; max-width: none; height: 100%; margin: 0; background: transparent; border: none; border-radius: 0; gap: 10px; }
+  .bar-cover { width: 46px; height: 46px; border-radius: 6px; margin-left: 8px; }
+  .lcd__lines { align-items: flex-start; }
+  .lcd__title { font-size: 14px; }
+  .lcd__sub { font-size: 12px; }
+  .bar-progress { position: absolute; left: 10px; right: 10px; bottom: 0; }
+  #audio-bar-current-time, #audio-bar-duration { display: none; }
+  #audio-bar-progress-track { height: 2px; }
+  .bar-controls { order: 1; }
+  #audio-bar-shuffle, #audio-bar-prev, #audio-bar-repeat, .bar-right, .bar-btn--fav { display: none; }
+  .bar-btn--play svg, #audio-bar-next svg { width: 24px; height: 24px; }
+
+  /* Now Playing: the player, full screen */
+  body.m-np-open .topbar { left: 0; right: 0; top: 0; bottom: 0; height: auto; border-radius: 0; border: none; z-index: 800; box-shadow: none;
+    background: linear-gradient(180deg, var(--vault-console-raised), var(--vault-bg) 70%); padding: calc(var(--safe-t) + 52px) 24px calc(var(--safe-b) + 24px); }
+  body.m-np-open .topbar__content { flex-direction: column; justify-content: center; gap: 22px; }
+  body.m-np-open .lcd { order: 0; flex: none; flex-direction: column; height: auto; width: 100%; gap: 22px; padding: 0; overflow: visible; }
+  body.m-np-open .bar-cover { width: min(78vw, 46vh); height: min(78vw, 46vh); margin: 0; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,0.55); }
+  body.m-np-open .lcd__body { width: 100%; gap: 14px; }
+  body.m-np-open .lcd__lines { align-items: center; gap: 4px; }
+  body.m-np-open .lcd__title { font-size: 20px; }
+  body.m-np-open .lcd__sub { font-size: 14px; }
+  body.m-np-open .bar-progress { position: static; }
+  body.m-np-open #audio-bar-current-time, body.m-np-open #audio-bar-duration { display: block; font-size: 11px; }
+  body.m-np-open #audio-bar-progress-track { height: 5px; }
+  body.m-np-open .lcd { position: relative; }
+  body.m-np-open .bar-btn--fav { display: flex; position: absolute; right: -8px; top: calc(min(78vw, 46vh) + 18px); }
+  body.m-np-open .bar-controls { order: 1; justify-content: space-between; width: 100%; max-width: 380px; }
+  body.m-np-open #audio-bar-shuffle, body.m-np-open #audio-bar-prev, body.m-np-open #audio-bar-repeat { display: flex; }
+  body.m-np-open .bar-controls svg { width: 26px; height: 26px; }
+  body.m-np-open .bar-btn--play { width: 66px; height: 66px; border-radius: 50%; background: var(--vault-text); color: var(--vt-primary); }
+  body.m-np-open .bar-btn--play svg { width: 30px; height: 30px; }
+  body.m-np-open .bar-right { order: 2; display: flex; justify-content: space-around; width: 100%; max-width: 380px; }
+  body.m-np-open .bar-volume, body.m-np-open #audio-bar-visualizer { display: none; }    /* the phone's own buttons set the volume */
+  body.m-np-open #m-np-close, body.m-np-open #m-np-more { display: flex; position: absolute; top: calc(var(--safe-t) + 8px); z-index: 2; }
+  body.m-np-open #m-np-close { left: 10px; }
+  body.m-np-open #m-np-more { right: 10px; }
+  body.m-np-open #m-tabs { display: none; }
+
+  /* the queue and lyrics: sheets from the bottom */
+  .queue-panel { top: auto; left: 0; right: 0; width: auto; height: 78dvh; bottom: 0; z-index: 820; border-left: none;
+    border-top: 1px solid var(--vault-border); border-radius: 16px 16px 0 0; padding-bottom: var(--safe-b); box-shadow: 0 -12px 40px rgba(0,0,0,0.5); }
+
+  /* songs: two lines (title over artist), a tap plays, a long press opens the menu */
+  .mt-header { display: none !important; }
+  .audio-track-row { grid-template-columns: 44px minmax(0, 1fr) !important; grid-template-areas: "art title" "art sub"; row-gap: 1px; column-gap: 12px; }
+  .audio-track-row > .mt-cell { display: none; }
+  .audio-track-row > .mt-cell--art { display: flex; grid-area: art; width: 44px; height: 44px; }
+  .audio-track-row > .mt-cell--title { display: block; grid-area: title; font-size: 14px; }
+  .audio-track-row > .mt-cell--artist { display: block; grid-area: sub; font-size: 12px; }
+  .audio-track-row:not(:has(.mt-cell--art)) { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "title" "sub"; }
+
+  /* the views' own grids and headers fit a phone */
+  .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .grid--row { grid-auto-columns: 140px; }
+  .mt-menu { max-width: calc(100vw - 16px); }
+}
+
+/* ── tablet: the desktop layout, the sidebar as icons by default (js/touch.js), the panels over the views ── */
+@media (min-width: 768px) and (max-width: 1100px) {
+  .queue-panel { width: min(380px, 60vw); }
+  .lcd { min-width: 200px; }
+  .bar-volume, #audio-bar-visualizer { display: none; }
+}
