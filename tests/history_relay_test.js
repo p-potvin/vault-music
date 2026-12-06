@@ -16,7 +16,7 @@ async function serve(router) {
 (async () => {
     const sent = [];
     const okFetch = async (url, opts) => { sent.push([url, JSON.parse(opts.body)]); return { ok: true, json: async () => ({ stored: 1, duplicates: 0, refused: 0 }) }; };
-    let s = await serve(createHistoryRouter({ fetchImpl: okFetch, raggaeUrl: 'http://gw' }));
+    let s = await serve(createHistoryRouter({ fetchImpl: okFetch, raggaeUrl: 'http://gw', remote: false }));
     let base = `http://127.0.0.1:${s.address().port}/api/v1/history`;
     const ev = { at: '2026-12-01T05:41:00Z', kind: 'play', vw_id: 'S1', source: 'vault-music-desktop' };
     let r = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: [ev] }) });
@@ -28,7 +28,7 @@ async function serve(router) {
     assert.strictEqual(r.status, 400, 'an empty batch is refused');
     s.close();
 
-    s = await serve(createHistoryRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }));
+    s = await serve(createHistoryRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); }, remote: false }));
     base = `http://127.0.0.1:${s.address().port}/api/v1/history`;
     r = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: [ev] }) });
     assert.strictEqual(r.status, 503, 'gateway down: 503, the client keeps its queue');

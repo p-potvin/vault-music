@@ -26,6 +26,7 @@ const { requestOf, ownedPaths, isOwned, AUDIO, IMPORTED_TAG } = require('./triag
 const STALLED_MS = 60 * 60 * 1000;            // no activity for 1 h
 const UNFINISHED_MS = 2 * 60 * 60 * 1000;     // under 100 % 2 h after it was added
 const MAX_STUCK_RETRIES = 2;
+const PARTS = ['finished', 'incomplete', 'stuck'];
 const ACTIVE = new Set(['queued', 'searching', 'downloading', 'waiting']);
 
 // the form isOwned compares (triage-service: normalized, no trailing separator, lower case)
@@ -51,12 +52,21 @@ function audioUnder(p) {
     return out;
 }
 
-/** An entry whose only files are song sidecars (`<song>.json`): the song itself is gone. */
-function sidecarsOnly(p) {
+/**
+ * An entry whose only files are song sidecars (`<song>.<ext>.json`) whose song is gone: orphans, deleted by Apply
+ * (the hourly library scan writes a new sidecar for a song that has none). Anything else inside keeps the entry.
+ */
+function orphanSidecars(p) {
     try {
         const st = fs.statSync(p);
-        const names = st.isDirectory() ? fs.readdirSync(p) : [path.basename(p)];
-        return names.length > 0 && names.every(n => /\.json$/i.test(n));
+        const files = st.isDirectory() ? fs.readdirSync(p, { withFileTypes: true }) : null;
+        if (files && files.some(e => e.isDirectory())) return false;
+        const names = files ? files.map(e => e.name) : [path.basename(p)];
+        const dir = files ? p : path.dirname(p);
+        return names.length > 0 && names.every(n => {
+            const song = n.replace(/\.json$/i, '');
+            return song !== n && AUDIO.test(song) && !fs.existsSync(path.join(dir, song));
+        });
     } catch (_) { return false; }
 }
 
@@ -86,18 +96,22 @@ class TorrentCleanup {
         this.running = false;
     }
 
-    async run({ dryRun = true, now = Date.now() } = {}) {
+    /** `parts`: which of finished / incomplete / stuck to look at (all by default); the others come back empty. */
+    async run({ dryRun = true, now = Date.now(), parts = PARTS } = {}) {
+        const want = new Set((parts && parts.length ? parts : PARTS).filter(p => PARTS.includes(p)));
         if (this.running) throw Object.assign(new Error('a clean-up is running'), { status: 409 });
         this.running = true;
         try {
             const torrents = (await this.qbit.torrents()) || [];
             const music = torrents.filter(t => t.category === 'music');
             const requests = (this.requests && this.requests.requests) || [];
-            const out = { dryRun, finished: [], incomplete: [], stuck: [] };
-            for (const t of music.filter(x => isComplete(x) || (x.progress || 0) >= 1)) out.finished.push(await this._finished(t, dryRun));
-            out.incomplete = await this._incomplete(torrents, dryRun);
-            out.stuck = await this._stuck(music, requests, dryRun, now);
-            out.counts = Object.fromEntries(['finished', 'incomplete', 'stuck'].map(k => [k, out[k].length]));
+            const out = { dryRun, parts: [...want], finished: [], incomplete: [], stuck: [] };
+            if (want.has('finished')) {
+                for (const t of music.filter(x => isComplete(x) || (x.progress || 0) >= 1)) out.finished.push(await this._finished(t, dryRun));
+            }
+            if (want.has('incomplete')) out.incomplete = await this._incomplete(torrents, dryRun);
+            if (want.has('stuck')) out.stuck = await this._stuck(music, requests, dryRun, now);
+            out.counts = Object.fromEntries(PARTS.map(k => [k, out[k].length]));
             return out;
         } finally {
             this.running = false;
@@ -155,7 +169,11 @@ class TorrentCleanup {
             }
             const songs = audioUnder(p);
             if (!songs.length) {
-                item.action = sidecarsOnly(p) ? 'leave: no audio, only a sidecar left (.json)' : 'leave: no audio file';
+                if (!orphanSidecars(p)) { item.action = 'leave: no audio file'; out.push(item); continue; }
+                item.action = 'delete: only orphaned sidecars (.json) left, the song is gone';
+                if (!dryRun) {
+                    try { fs.rmSync(p, { recursive: true, force: true }); item.result = 'deleted'; } catch (err) { item.error = err.message.slice(0, 300); }
+                }
                 out.push(item);
                 continue;
             }

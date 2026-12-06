@@ -117,7 +117,8 @@ async function runTests() {
 
     const storageApi = await getJson('/api/v1/downloads/storage-status');
     assert.strictEqual(storageApi.status, 200);
-    assert.strictEqual(storageApi.data.maxGb, 35.0);
+    // the server's cap is the configured one (MAX_LIBRARY_SIZE_GB in .env; 35 GB when unset)
+    assert.strictEqual(storageApi.data.maxGb, require('../src/config').MAX_LIBRARY_SIZE_GB);
     console.log(`✓ [PASS] /api/v1/downloads/storage-status verified.\n`);
 
     await new Promise(r => server.close(r));

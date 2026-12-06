@@ -2,6 +2,8 @@ const assert = require('assert').strict;
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+// local mode with an empty library: this test indexes its own folder
+const fixture = require('./helpers/fixture-library')();
 const { app, libraryService } = require('../src/server');
 
 console.log('======================================================================');
@@ -73,6 +75,7 @@ async function testStreaming() {
 
         // Clean up mock audio
         try { fs.rmSync(path.join(__dirname, 'temp_music'), { recursive: true, force: true }); } catch (_) {}
+        fixture.cleanup();
 
         console.log('======================================================================');
         console.log(' ALL STREAMING TESTS PASSED!                                          ');

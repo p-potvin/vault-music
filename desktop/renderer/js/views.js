@@ -505,7 +505,7 @@
     // lists what each part would do, Apply does it. Finished imports are listed in Catalog Matching.
     const CU_PARTS = {
         finished: ['Finished torrents', 'imported if they were not, then removed from qBittorrent; files kept'],
-        incomplete: ['.incomplete', 'complete entries no torrent claims are imported; partial ones are left'],
+        incomplete: ['.incomplete', 'complete entries no torrent claims are imported; orphaned sidecars deleted; partial ones are left'],
         stuck: ['Stuck downloads', 'stalled 1 h or under 100 % after 2 h: removed with their partial files, searched again'],
     };
     V.downloads = function () {
@@ -514,7 +514,8 @@
             <div class="panel"><div class="row"><div class="section-title grow">Clean up torrents <small>category music only · nothing is done without being listed first</small></div>
                     <button class="btn btn-primary" id="cu-preview">Preview clean-up</button>
                     <button class="btn btn-danger" id="cu-apply" disabled title="Run the preview first">Apply</button></div>
-                <div id="cu-out" class="muted">Preview lists what each part would do; Apply does it and lists what was done.</div></div>
+                <div class="row muted">Parts: ${Object.entries(CU_PARTS).map(([k, [head]]) => `<label><input type="checkbox" data-part="${k}" ${k === 'stuck' ? '' : 'checked'}> ${escapeHtml(head)}</label>`).join(' ')}</div>
+                <div id="cu-out" class="muted">Preview lists what each ticked part would do; Apply does it and lists what was done.</div></div>
             <details class="panel" id="dl-panel"><summary class="section-title">qBittorrent (8082) <small id="dl-count">category music</small></summary><div id="dl-queue" class="muted">Loading…</div></details>`;
         const draw = async () => {
             try {
@@ -541,11 +542,17 @@
                         <td>${escapeHtml(i.error || i.result || i.action || '')}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Nothing.</div>'}</details>`;
             }).join('') + `<div class="muted">${r.dryRun ? 'Preview: nothing was changed.' : `Applied ${new Date().toLocaleString()}.`}</div>`;
         };
+        // Apply does exactly the parts the preview showed: changing a tick asks for a new preview
+        let previewed = null;
+        view.querySelectorAll('[data-part]').forEach(c => c.addEventListener('change', () => { previewed = null; el('cu-apply').disabled = true; }));
         const run = async (dryRun) => {
+            const parts = dryRun ? [...view.querySelectorAll('[data-part]:checked')].map(c => c.dataset.part) : previewed;
+            if (!parts || !parts.length) { showToast('Tick at least one part', 'error'); return; }
             el('cu-preview').disabled = el('cu-apply').disabled = true;
             el('cu-out').innerHTML = `<div class="muted">${dryRun ? 'Looking at qBittorrent and .incomplete…' : 'Cleaning up…'}</div>`;
             try {
-                const r = await api('/api/v1/downloads/cleanup', { method: 'POST', body: { dryRun }, timeout: 3600000 });
+                const r = await api('/api/v1/downloads/cleanup', { method: 'POST', body: { dryRun, parts }, timeout: 3600000 });
+                previewed = dryRun ? parts : null;
                 show(r);
                 el('cu-apply').disabled = !dryRun || !(r.counts && (r.counts.finished || r.counts.incomplete || r.counts.stuck));
                 if (!dryRun) draw();
@@ -554,7 +561,8 @@
         };
         el('cu-preview').onclick = () => run(true);
         el('cu-apply').onclick = () => {
-            if (!confirm('Apply the clean-up? Finished torrents leave qBittorrent (files kept); stuck ones are deleted with their partial files and searched again.')) return;
+            const what = { finished: 'finished torrents leave qBittorrent (files kept)', incomplete: '.incomplete: whole entries imported, orphaned sidecars deleted', stuck: 'stuck torrents are deleted with their partial files and searched again' };
+            if (!confirm(`Apply the clean-up?\n\n${(previewed || []).map(p => `• ${what[p]}`).join('\n')}`)) return;
             run(false);
         };
     };

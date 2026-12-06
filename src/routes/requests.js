@@ -96,7 +96,8 @@ function createRequestsRouter({ requestService, finishService, compression, clea
         if (!cleanup) return res.status(503).json({ error: 'clean-up not available' });
         const dryRun = !(req.body && req.body.dryRun === false);
         try {
-            res.json(await cleanup.run({ dryRun }));
+            const parts = Array.isArray(req.body && req.body.parts) ? req.body.parts.map(String) : undefined;
+            res.json(await cleanup.run({ dryRun, parts }));
         } catch (err) {
             console.error(`[cleanup] ${err && err.stack ? err.stack : err}`);
             res.status(err.status || 500).json({ error: err.message });

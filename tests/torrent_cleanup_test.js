@@ -35,6 +35,8 @@ async function main() {
     mk('Done Before/01 a.flac');
     mk('Covers Only/cover.jpg');
     mk('Sidecar Only/01 a.mp3.json', '{}');
+    mk('Sidecar And Cover/01 a.mp3.json', '{}');
+    mk('Sidecar And Cover/cover.jpg');
     mk(`.${H('f')}.parts`);
     const outcomes = path.join(root, 'finish-outcomes.jsonl');
     fs.writeFileSync(outcomes, `${JSON.stringify({ contentPath: path.join(inc, 'Done Before'), imported: { scanned: 1, errors: 0 }, finishedAt: '2026-12-01T00:00:00Z' })}\n`);
@@ -77,7 +79,7 @@ async function main() {
 
     // dry run: everything listed, nothing touched
     const dry = await cleanup.run({ dryRun: true, now: NOW });
-    assert.deepStrictEqual(dry.counts, { finished: 3, incomplete: 6, stuck: 5 });
+    assert.deepStrictEqual(dry.counts, { finished: 3, incomplete: 7, stuck: 5 });
     assert.deepStrictEqual([removed, finished, loose, triaged], [[], [], [], []], 'a dry run changes nothing');
     const act = (part, name) => dry[part].find(i => i.name === name).action;
     assert.match(act('finished', 'Imported'), /^remove from qBittorrent, keep the files/);
@@ -87,7 +89,9 @@ async function main() {
     assert.match(act('incomplete', 'Downloading'), /a torrent still has it/);
     assert.match(act('incomplete', 'Done Before'), /already imported/);
     assert.strictEqual(act('incomplete', 'Covers Only'), 'leave: no audio file');
-    assert.match(act('incomplete', 'Sidecar Only'), /only a sidecar left/);
+    assert.match(act('incomplete', 'Sidecar Only'), /^delete: only orphaned sidecars/);
+    assert.strictEqual(act('incomplete', 'Sidecar And Cover'), 'leave: no audio file', 'anything but sidecars keeps the entry');
+    assert.ok(fs.existsSync(path.join(inc, 'Sidecar Only')), 'a dry run deletes nothing');
     assert.ok(!dry.incomplete.some(i => /\.parts$/.test(i.name)), "qBittorrent's piece files are not entries");
     assert.match(act('stuck', 'Stuck alone'), /search the request again/);
     assert.match(act('stuck', 'Stuck twice'), /fail the request/);
@@ -96,8 +100,14 @@ async function main() {
     assert.match(act('stuck', 'Leftover'), /its request is completed/);
     assert.ok(!dry.finished.some(i => i.name === 'A film'), 'vault-streaming torrents are not touched');
 
+    // parts: stuck left out, nothing of it looked at
+    const some = await cleanup.run({ dryRun: true, now: NOW, parts: ['finished', 'incomplete'] });
+    assert.deepStrictEqual([some.counts.stuck, some.counts.finished, some.parts], [0, 3, ['finished', 'incomplete']]);
+
     // apply
     const done = await cleanup.run({ dryRun: false, now: NOW });
+    assert.ok(!fs.existsSync(path.join(inc, 'Sidecar Only')), 'orphaned sidecars deleted');
+    assert.ok(fs.existsSync(path.join(inc, 'Sidecar And Cover')), 'an entry with anything else is kept');
     assert.deepStrictEqual(finished, [H('b'), H('c')], 'only the torrents not imported go through the finish hook');
     assert.deepStrictEqual(loose, ['Whole Album'], 'only the whole, unclaimed entry is imported');
     assert.deepStrictEqual(removed.sort(), [

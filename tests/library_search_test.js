@@ -3,6 +3,15 @@
  */
 
 const http = require('http');
+
+// its own library (no dependence on the machine's G:\Music): Daft Punk's Discovery, 14 songs, and one more artist
+const DISCOVERY = ['One More Time', 'Aerodynamic', 'Digital Love', 'Harder, Better, Faster, Stronger', 'Crescendolls',
+    'Nightvision', 'Superheroes', 'High Life', 'Something About Us', 'Voyager', 'Veridis Quo', 'Short Circuit',
+    'Face to Face', 'Too Long'];
+const fixture = require('./helpers/fixture-library')({
+    ...Object.fromEntries(DISCOVERY.map((t, i) => [`Daft Punk/Discovery/${String(i + 1).padStart(2, '0')} - ${t}.mp3`, 100])),
+    'Atmosphere/Sad Clown Bad Dub/01 - Time Flies.mp3': 100,
+});
 const { app, libraryService } = require('../src/server');
 
 async function runLibrarySearchTests() {
@@ -10,8 +19,9 @@ async function runLibrarySearchTests() {
     console.log(' VAULT MUSIC: LIBRARY, ARTISTS, ALBUMS & SEARCH TEST SUITE            ');
     console.log('======================================================================\n');
 
-    const scanStats = libraryService.scanLibrary();
-    console.log(`Scanned Library: ${scanStats.totalTracks} tracks, ${scanStats.totalAlbums} albums, ${scanStats.totalArtists} artists.`);
+    libraryService.scanLibrary();
+    console.log(`Scanned Library: ${libraryService.tracks.length} tracks, ${libraryService.albums.size} albums, ${libraryService.artists.size} artists.`);
+    if (libraryService.tracks.length !== DISCOVERY.length + 1) throw new Error(`Expected ${DISCOVERY.length + 1} tracks, got ${libraryService.tracks.length}`);
 
     // Test 1: Track Search
     console.log('\n[Test 1] Testing track query filtering...');
@@ -31,7 +41,8 @@ async function runLibrarySearchTests() {
     console.log(`Total Albums: ${albumsRes.total}. Sample: "${albumsRes.albums[0].title}" by ${albumsRes.albums[0].artist} (${albumsRes.albums[0].trackCount} tracks)`);
 
     const discoveryAlbum = albumsRes.albums.find(a => a.title === 'Discovery');
-    if (discoveryAlbum) {
+    if (!discoveryAlbum) throw new Error('Expected the Discovery album');
+    {
         const albumDetail = libraryService.getAlbum(discoveryAlbum.id);
         if (!albumDetail || !Array.isArray(albumDetail.tracks) || albumDetail.tracks.length < 14) {
             throw new Error(`Expected Discovery album to have at least 14 tracks, got ${albumDetail?.tracks?.length}`);
@@ -48,10 +59,9 @@ async function runLibrarySearchTests() {
     }
     console.log(`Total Artists: ${artistsRes.total}. Sample: "${artistsRes.artists[0].name}" (${artistsRes.artists[0].trackCount} tracks)`);
 
-    const daftPunk = libraryService.getArtist('Daft Punk') || libraryService.getArtist('Daft Punk, Romanthony');
-    if (daftPunk) {
-        console.log(`Found artist "${daftPunk.name}": ${daftPunk.trackCount} track(s), ${daftPunk.albumCount} album(s)`);
-    }
+    const daftPunk = libraryService.getArtist('Daft Punk');
+    if (!daftPunk || daftPunk.albumCount !== 1) throw new Error('Expected the artist Daft Punk with one album');
+    console.log(`Found artist "${daftPunk.name}": ${daftPunk.trackCount} track(s), ${daftPunk.albumCount} album(s)`);
     console.log('✓ [PASS] Artists listing and details verified.');
 
     // Test 4: Express API Endpoints
@@ -63,8 +73,8 @@ async function runLibrarySearchTests() {
     try {
         const tracksApiRes = await fetch(`http://127.0.0.1:${port}/api/v1/tracks?query=Time`);
         const tracksData = await tracksApiRes.json();
-        if (!tracksData.tracks || tracksData.tracks.length === 0) {
-            throw new Error('Expected tracks search endpoint to return results');
+        if (!tracksData.tracks || tracksData.tracks.length < 2) {
+            throw new Error('Expected tracks search endpoint to return "One More Time" and "Time Flies"');
         }
 
         const albumsApiRes = await fetch(`http://127.0.0.1:${port}/api/v1/albums`);
@@ -82,6 +92,7 @@ async function runLibrarySearchTests() {
         console.log('✓ [PASS] All library API endpoints verified.');
     } finally {
         await new Promise(resolve => server.close(resolve));
+        fixture.cleanup();
     }
 
     console.log('\n======================================================================');
