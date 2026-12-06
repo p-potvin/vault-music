@@ -108,7 +108,7 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   merged or removed) are reported only. Cached in `data/triage/tag-cache.json` (files by size and mtime, recordings by
   MBID); when a MusicBrainz read the run needs fails, `inputs.tagCheck` says "not checked" and the run goes on (all
   recordings cached: no read, checked as usual). First run on the PC (Sat 05 Dec
-  2026): 4,906 songs in 3.5 min (1 s cached), 735 mismatches (425 duration only), 18 unknown recordings.
+  2026): 4,906 songs in 3.5 min (1 s cached), 735 mismatches (406 duration only), 18 unknown recordings.
 
 ## Remote library (another tailnet device, Fri 04 Dec 2026)
 

@@ -150,6 +150,6 @@ Each song an album.json lists is compared with its `recordingMbid` in vault-ragg
 "(Remastered 2011)" to the other, two different suffixes differ), its artist (either credit holds the other's first
 name) and its duration, more than 5 s apart flagged. Report only: a mismatch is a wrong match (Max Richter's *Solo Piano Music* tagged with
 Jeroen van Veen's recordings), another version (a remaster, a live take, a radio edit) or a file from a video. First
-run on the PC (Sat 05 Dec 2026 23:30): 4,906 songs, 735 `tag-mismatch` (425 duration only, 148 title only, 19 artist
+run on the PC (Sat 05 Dec 2026 23:30): 4,906 songs, 735 `tag-mismatch` (406 duration only, 148 title only, 19 artist
 only, 162 several), 18 `tag-recording-unknown`, in 297 folders. Many title-only ones are files whose title tag still
 carries the video's name ("Artist - Song [version officielle]").
