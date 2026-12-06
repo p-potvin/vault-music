@@ -205,6 +205,19 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - `POST /api/v1/requests/:id/retry {kind, artist, album?, title?}`: a `not-found`, `failed` or `cancelled` request,
   edited in the Retry dialog, is searched again under the same id. Its earlier attempt is kept in `history`.
 
+## Instrumentals (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 5, Sun 06 Dec 2026)
+
+- An instrumental is never asked for lyrics again. `record.isInstrumental(pipeline)` (`src/services/pipeline-record.js`)
+  is true when `pipeline.vocals.verdict` is `instrumental` or LRCLIB marked it (`lyrics.status`).
+- The title pass (`src/services/vocals.js`, the same marks as vault-raggae's `app/music/vocals.py`): "instrumental",
+  "(instr.)", "karaoke", "type beat", "off vocal", "[beat]" in the file name or album folder. Catalog Matching's lyrics
+  step does not send those songs to vault-raggae (`source: title`).
+- The sound pass runs in vault-raggae (0.54.0): a CLAP score from the windows it already holds, calibrated on LRCLIB's
+  instrumentals. It catches only about a quarter of them at 90 % precision; the rest stay `unsure` and are looked up
+  as before. Its verdict comes back with the lyrics check (`vocals`) and is kept as `pipeline.vocals`.
+- The library scan sets `track.instrumental`. The app shows "Instrumental" instead of "No lyrics", and the job log shows
+  "instrumental · from the title / from the sound".
+
 ## Request origins (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 4, Sun 06 Dec 2026)
 
 - Every library song's sidecar says who it is here for: `pipeline.origin` (`src/services/pipeline-record.js`

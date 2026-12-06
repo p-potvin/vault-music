@@ -26,7 +26,8 @@ const testSuites = [
     { name: 'Music Triage (dry run)', script: 'tests/triage_test.js' },
     { name: 'Catalog Matching Jobs', script: 'tests/catalog_jobs_test.js' },
     { name: 'Torrent Clean-up and Requests', script: 'tests/torrent_cleanup_test.js' },
-    { name: 'Request Origins', script: 'tests/request_origins_test.js' }
+    { name: 'Request Origins', script: 'tests/request_origins_test.js' },
+    { name: 'Instrumentals', script: 'tests/instrumentals_test.js' }
 ];
 
 console.log('===============================================================');

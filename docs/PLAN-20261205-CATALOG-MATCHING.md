@@ -196,6 +196,14 @@ Suggestions on it:
 - **Follow-up (Sun 06 Dec 2026, vault-music 1.18.1, desktop 0.14.1):** the clean-up deletes `.incomplete` entries
   holding only orphaned sidecars (operator: the hourly scan writes new ones), and takes `parts`: stuck downloads are
   unticked by default until phase 4 is in, so a retried album keeps all its songs.
+- **Phase 5 (Sun 06 Dec 2026, vault-music 1.20.0, desktop 0.16.0, vault-raggae 0.54.0):** title pass in both; the
+  CLAP score in vault-raggae `app/music/vocals.py`.
+  - Calibrated on the PC's 195 LRCLIB instrumentals (title-marked ones left out) against 6,514 songs with synced
+    lyrics. Of 3 prompt sets and 3 score shapes, the best reached AUC 0.77: CLAP is a weak vocal detector.
+  - At 90 % precision it marks 24 % of the instrumentals; 74 % of the sung songs come out `vocal`; the rest stay
+    `unsure` (looked up as before).
+  - A dedicated vocal detector (source separation, e.g. Demucs, on a few windows) would do better: left for later.
+  - Instrumentals are never looked up again and are shown as such.
 - **Phase 4 (Sun 06 Dec 2026, vault-music 1.19.0, desktop 0.15.0):** origins in the sidecar (`pipeline.origin`),
   extras imported as `catalog_requested` and greyed out, a request for one promotes it with no download, existing
   songs `user_requested` (by default, no rewrite). Disk: vault-raggae's song store holds 1,079 extras (58.6 h of

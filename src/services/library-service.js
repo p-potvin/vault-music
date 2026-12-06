@@ -165,12 +165,19 @@ class LibraryService {
                         try { stats = fs.statSync(fullPath); } catch (_) { stats = { size: 0, mtime: new Date() }; }
 
                         let origin = pipelineRecord.DEFAULT_ORIGIN;
-                        try { origin = pipelineRecord.originOf(pipelineRecord.get(fullPath)); } catch (_) { /* no readable sidecar: the operator's */ }
+                        let instrumental = false;
+                        try {
+                            const pl = pipelineRecord.get(fullPath);
+                            origin = pipelineRecord.originOf(pl);
+                            instrumental = pipelineRecord.isInstrumental(pl);
+                        } catch (_) { /* no readable sidecar: the operator's, not known to be instrumental */ }
 
                         const trackObj = {
                             id: trackId,
                             // who the song is here for (phase 4): catalog_requested ones are shown greyed out
                             origin,
+                            // phase 5: no lyrics to look for (the title, vault-raggae's CLAP score, or LRCLIB says so)
+                            instrumental,
                             title: trackTitle,
                             artist: artistName,
                             album: albumTitle,
