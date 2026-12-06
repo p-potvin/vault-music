@@ -92,6 +92,27 @@ A count that grows two days in a row is flagged.
 4. Part 4, covers: copy and embed from `G:\Catalogs\covers`, queue the misses.
 5. Part 1 and Part 2 actions switched on, after the operator has read the dry runs.
 
+## Status (Sat 05 Dec 2026 16:20)
+
+- Step 1 (#27): done.
+- Step 2 started: `node scripts/triage.js` (vault-music 1.14.0) runs Parts 1 and 2 as a dry run and writes
+  `data/triage/<date>.json`. Not scheduled yet. Every finished import is now recorded in `data/finish-outcomes.jsonl`:
+  the hook's log missed the poll's imports, so "winner gone and never imported" could not be told apart from
+  "imported by the poll".
+- First dry run on the live PC (Sat 05 Dec 2026 16:18), 597 findings:
+
+| Kind | Count | What it is |
+|---|---|---|
+| `winner-not-imported` | 16 | won its race, import ended with file errors (Rancid: 16 files, 11 errors) or the hook got a 400, so never tagged `vm-imported` and never retried |
+| `winner-gone-unknown` | 15 | completed, winner gone from qBittorrent, import not recorded: check the library |
+| `stalled-request` | 36 | `downloading` for over 48 h with nothing moving; most have no torrent in qBittorrent at all (NOFX, 153 h) |
+| `hand-added` | 7 | the Gorillaz albums: the hook skipped them while their category was empty |
+| `no-audio` | 2 | the Nirvana 2160p video, a KT Tunstall `.mpg` |
+| `unclaimed` / `lost-race` | 1 / 1 | Brother Ali (hook 400), Dua Lipa FLAC (loser not deleted) |
+| `orphan` | 219 | no torrent owns it, untouched 24 h: 2.26 GB |
+| `orphan-too-new` | 299 | no torrent owns it, touched in the last 24 h. qBittorrent held 259 music torrents on Thu, 107 now: their folders stayed in `.downloads` |
+| `empty-folder` | 1 | |
+
 ## Questions for the operator
 
 1. Recycle bin for orphaned files (proposed), or a hard delete after N days?

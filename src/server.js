@@ -74,7 +74,7 @@ const postDownloadProcessor = new PostDownloadProcessor({
 });
 const qbit = new QbitClient();
 const compression = new CompressionService();
-const finishService = new FinishService({ qbit, compression, postDownloadProcessor, libraryService, autoCleanup: require.main === module, songVectors: require.main === module ? globalThis.fetch : null });
+const finishService = new FinishService({ qbit, compression, postDownloadProcessor, libraryService, autoCleanup: require.main === module, songVectors: require.main === module ? globalThis.fetch : null, outcomesPath: require.main === module ? config.FINISH_OUTCOMES_PATH : null });
 const requestService = new RequestService({
     reconstructor: localReconstructor,
     qbit,
