@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadLibrary } = require('./src/library');
 const { bump, listeningMany, setPlayback, songInfo } = require('./src/song-store');
+const { createSharedSettings } = require('./src/shared-settings');
 
 // settings stay where the unpackaged app kept them: productName "Vault Music" (the installer's) would otherwise move
 // userData to a new, empty folder
@@ -49,6 +50,9 @@ function writeSettings(settings) {
 function serverUrl() {
     return (readSettings().serverUrl || DEFAULT_SERVER).replace(/\/$/, '');
 }
+
+// favorites, playlist covers, pinned playlists, search macros…: shared with the web app through the server
+const shared = createSharedSettings({ serverUrl });
 
 // ── Plays / skips, Song Info, playback options: src/song-store.js (shared with vault-music's /api/v1/app routes) ──
 
@@ -194,11 +198,15 @@ function registerIpc() {
         }
         if (changed) updateThumbar();
     });
-    ipcMain.handle('settings:get', () => ({ ...readSettings(), serverUrl: serverUrl() }));
+    ipcMain.handle('settings:get', async () => ({ ...(await shared.merge(readSettings())), serverUrl: serverUrl() }));
     ipcMain.on('window:minimize', () => mainWindow && mainWindow.minimize());
     ipcMain.on('window:toggle-maximize', () => { if (mainWindow) mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize(); });
     ipcMain.on('window:close', () => mainWindow && mainWindow.close());
-    ipcMain.handle('settings:save', (_e, settings) => writeSettings(settings));
+    ipcMain.handle('settings:save', (_e, settings) => {
+        writeSettings(settings);           // the shared ones too: the copy for when the server is out of reach
+        shared.save(settings);             // in the background; a failure is only logged
+        return true;
+    });
     ipcMain.handle('library:load', async () => {
         try {
             return { success: true, ...(await loadLibrary(serverUrl())) };
