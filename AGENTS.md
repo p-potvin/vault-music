@@ -184,7 +184,7 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   - **stuck:** stalled (or `metaDL`) for 1 h, or under 100 % 2 h after it was added. Removed with its partial files, and
     its request searched again without that release (`triage reject`). After 2 stuck retries (`stuckRetries`) the
     request fails instead. A request whose other release is downloading normally is left to it. A request that is
-    already done or failed: only the torrent is removed. A *stuck* torrent no request owns (added by hand) is listed only; a finished
+    already done or failed: the torrent is removed with its partial files, and the request is left as it is. A *stuck* torrent no request owns (added by hand) is listed only; a finished
     one goes through **finished** above.
 - The Downloads tab: "Preview clean-up", then "Apply" (asks first). The qBittorrent list is folded with its count. The
   finished imports are listed at the bottom of Catalog Matching.
