@@ -32,6 +32,7 @@ const { PostDownloadProcessor } = require('./services/post-download-processor');
 const { QbitClient } = require('./services/qbit-client');
 const { CompressionService } = require('./services/compression-service');
 const { FinishService } = require('./services/finish-service');
+const { TorrentCleanup } = require('./services/torrent-cleanup');
 const { RequestService } = require('./services/request-service');
 const { createRequestsRouter } = require('./routes/requests');
 const { createHistoryRouter } = require('./routes/history');
@@ -93,7 +94,9 @@ setupSwagger(app);
 
 // Mount API Routes
 const apiRouter = express.Router();
-apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression }));
+// Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
+const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression });
+apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup }));
 // Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
 const catalogJobs = new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() });
 apiRouter.use('/', createCatalogRouter(catalogJobs));

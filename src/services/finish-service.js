@@ -87,37 +87,52 @@ class FinishService {
                     outcome.extras = extras.length;
                 }
             }
-            const summary = await this.compression.importPaths(sources, {
-                libraryRoot: this.libraryRoot,
-                fallbackAlbum: torrent.name,
-            });
-            outcome.imported = {
-                scanned: summary.scanned,
-                compressed: summary.compressed,
-                copied: summary.copied,
-                skipped: summary.skipped,
-                errors: summary.errors.length,
-                bytesSaved: summary.bytesBefore - summary.bytesAfter,
-            };
+            const summary = await this._import(sources, extras, torrent.name, outcome);
             if (summary.errors.length === 0 && summary.scanned > 0) await this.qbit.addTags(key, [IMPORTED_TAG]);
-
-            if (this.postDownloadProcessor && summary.outputs.length) {
-                const tagged = await this.postDownloadProcessor.processFiles(summary.outputs);
-                outcome.tagged = tagged.processedCount;
-            }
-            if (this.libraryService) this.libraryService.scanLibrary();
-            if (this.songVectors && (summary.outputs.length || extras.length)) {
-                outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors, extras);
-            }
-
-            outcome.finishedAt = new Date().toISOString();
-            this.recent.unshift(outcome);
-            this.recent.length = Math.min(this.recent.length, 50);
-            this._record(outcome);
-            return outcome;
+            return this._done(outcome);
         } finally {
             this.inFlight.delete(key);
         }
+    }
+
+    /**
+     * Imports files no torrent hands over (Clean up torrents: a complete entry of .incomplete that no torrent
+     * claims): the same pipeline as a finished torrent (compressed or copied into the library, tagged, scanned,
+     * embedded), recorded with `loose: true`.
+     */
+    async importLoose(sources, { name }) {
+        const outcome = { hash: null, loose: true, name, contentPath: sources[0] || null, imported: null, tagged: 0 };
+        await this._import(sources, [], name, outcome);
+        return this._done(outcome);
+    }
+
+    async _import(sources, extras, fallbackAlbum, outcome) {
+        const summary = await this.compression.importPaths(sources, { libraryRoot: this.libraryRoot, fallbackAlbum });
+        outcome.imported = {
+            scanned: summary.scanned,
+            compressed: summary.compressed,
+            copied: summary.copied,
+            skipped: summary.skipped,
+            errors: summary.errors.length,
+            bytesSaved: summary.bytesBefore - summary.bytesAfter,
+        };
+        if (this.postDownloadProcessor && summary.outputs.length) {
+            const tagged = await this.postDownloadProcessor.processFiles(summary.outputs);
+            outcome.tagged = tagged.processedCount;
+        }
+        if (this.libraryService) this.libraryService.scanLibrary();
+        if (this.songVectors && (summary.outputs.length || extras.length)) {
+            outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors, extras);
+        }
+        return summary;
+    }
+
+    _done(outcome) {
+        outcome.finishedAt = new Date().toISOString();
+        this.recent.unshift(outcome);
+        this.recent.length = Math.min(this.recent.length, 50);
+        this._record(outcome);
+        return outcome;
     }
 
     _record(outcome) {

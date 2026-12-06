@@ -7,7 +7,7 @@ const { RequestService } = require('../services/request-service');
  * Download requests from other apps (see request-service.js), and the hooks that act on finished torrents and on
  * the library's files. All loopback / tailnet only: music.vaultwares.ca is public.
  */
-function createRequestsRouter({ requestService, finishService, compression }) {
+function createRequestsRouter({ requestService, finishService, compression, cleanup = null }) {
     const router = express.Router();
 
     /** Queue a request: { kind: album|track|artist, artist, album?, title?, trackCount?, mbid?, source? }. */
@@ -32,8 +32,19 @@ function createRequestsRouter({ requestService, finishService, compression }) {
         }
     });
 
+    /** Newest first: ?limit=50&offset=0 (the Requests tab pages through them as it scrolls), ?status= to filter. */
     router.get('/requests', tailnetOnly, (req, res) => {
-        res.json({ requests: requestService.list({ status: req.query.status || null, limit: parseInt(req.query.limit, 10) || 200 }) });
+        const status = req.query.status || null;
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
+        const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+        res.json({ requests: requestService.list({ status, limit, offset }), total: requestService.count({ status }), offset, limit });
+    });
+
+    /** Retry a not-found / failed request with { kind, artist, album?, title? } edited: same id, history kept. */
+    router.post('/requests/:id/retry', tailnetOnly, (req, res) => {
+        const { request, error, status } = requestService.retry(req.params.id, req.body || {});
+        if (error) return res.status(status || 400).json({ error });
+        res.json({ request });
     });
 
     router.get('/requests/:id', tailnetOnly, (req, res) => {
@@ -76,6 +87,21 @@ function createRequestsRouter({ requestService, finishService, compression }) {
     });
 
     router.get('/downloads/finished', tailnetOnly, (req, res) => res.json({ recent: finishService.recent }));
+
+    /**
+     * "Clean up torrents" (torrent-cleanup.js): { dryRun?: true }. A dry run (the default) lists what each part would
+     * do; { dryRun: false } does it and lists what was done.
+     */
+    router.post('/downloads/cleanup', tailnetOnly, async (req, res) => {
+        if (!cleanup) return res.status(503).json({ error: 'clean-up not available' });
+        const dryRun = !(req.body && req.body.dryRun === false);
+        try {
+            res.json(await cleanup.run({ dryRun }));
+        } catch (err) {
+            console.error(`[cleanup] ${err && err.stack ? err.stack : err}`);
+            res.status(err.status || 500).json({ error: err.message });
+        }
+    });
 
     /**
      * Compress files or folders of the library: { paths?: [...], dryRun?: true }. A dry run (the default) only
