@@ -55,6 +55,22 @@ function createSearchRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.R
         return relay(res, `${raggaeUrl}/v1/songs/search?${new URLSearchParams({ q, k: String(k) })}`, 120000);
     });
 
+    // phase 7 step 3, `l:`: library songs whose stored lyrics hold the words (or, exact, the phrase)
+    router.get('/search/lyrics', tailnetOnly, (req, res) => {
+        const q = String(req.query.q || '').trim();
+        if (!q) return res.status(400).json({ error: 'q: the words to look for' });
+        const qs = new URLSearchParams({ q: q.slice(0, 200), exact: req.query.exact === '1' || req.query.exact === 'true' ? 'true' : 'false', limit: '5000' });
+        return relay(res, `${raggaeUrl}/v1/music/lyrics/find?${qs}`, 30000);
+    });
+
+    // phase 7 step 3, `like:`: the library songs nearest one in sound (its stored CLaMP 3 vector; no model to start)
+    router.get('/search/similar/:vwId', tailnetOnly, (req, res) => {
+        const vwId = String(req.params.vwId || '');
+        if (!/^[0-9A-Za-z]{8,40}$/.test(vwId)) return res.status(400).json({ error: 'vwId: a song id' });
+        const k = Math.max(1, Math.min(200, parseInt(req.query.k, 10) || 100));
+        return relay(res, `${raggaeUrl}/v1/songs/${vwId}/similar?k=${k}`, 30000);
+    });
+
     return router;
 }
 

@@ -23,6 +23,11 @@
  *   plays:                plays:0  plays:>10  plays:5..20
  *   has:                  has:lyrics  has:synced  has:cover  has:embedding  has:favorite  (-has:lyrics: has none)
  *   sort:                 sort:added  sort:-plays  (- is descending): added year plays title artist album duration
+ *   l: lyrics:            l:"cold night" (the phrase)  l:cold,night (either word)  -l:love  — the songs' stored lyrics
+ *                         (vault-raggae /v1/music/lyrics/find); the caller fills each term's `hits` (a Set of vw_ids)
+ *   like:                 like:@playing  like:"Song title"  -like:"Other song"  — ranked by sound (CLaMP 3), nearest first;
+ *                         -like: drops the songs nearest that one. The caller resolves the anchors.
+ *   name:                 a saved macro (`parse(text, { macros: { fresh: 'lib: d:<30d plays:0' } })`), expanded in place
  *
  * Never guessed: a bare 1999 stays a word (songs and albums are called "1999", "21", "1989"); `suggestions` offers
  * `y:1999` instead. A query with only filters needs no sound model (`needsMeaning` false), whatever the mode.
@@ -45,6 +50,8 @@
         has: ['has'],
         sort: ['sort'],
         vibe: ['vibe'],
+        lyrics: ['l', 'lyrics'],
+        like: ['like'],
     };
     const SCOPES = { lib: 'library', library: 'library', cat: 'catalog', catalog: 'catalog' };
     const MODES = { w: 'words', words: 'words', sem: 'meaning', meaning: 'meaning', h: 'hybrid', hybrid: 'hybrid' };
@@ -55,7 +62,7 @@
     const RANGE_FIELDS = new Set(['year', 'added', 'duration', 'plays']);
 
     // ── tokenizer: [start, end) spans over the raw text ──
-    function tokenize(text) {
+    function tokenize(text, macros = null) {
         const s = String(text || '');
         const out = [];
         let i = 0;
@@ -106,6 +113,11 @@
                 const bare = after >= s.length || /\s/.test(s[after]);
                 if (bare && SCOPES[key]) { out.push({ type: 'scope', value: SCOPES[key], raw: s.slice(start, after), start, end: after }); i = after; continue; }
                 if (bare && MODES[key]) { out.push({ type: 'mode', value: MODES[key], raw: s.slice(start, after), start, end: after }); i = after; continue; }
+                if (bare && !negated && macros && !KEY_TO_FIELD[key] && Object.prototype.hasOwnProperty.call(macros, key)) {
+                    out.push({ type: 'macro', name: key, raw: s.slice(start, after), start, end: after });
+                    i = after;
+                    continue;
+                }
                 if (KEY_TO_FIELD[key]) {
                     const v = bare ? { end: after, parts: [], quoted: false } : readValue(after);
                     out.push({ type: 'predicate', field: KEY_TO_FIELD[key], key, raw: s.slice(start, v.end), start, end: v.end, negated, parts: v.parts, quoted: v.quoted, incomplete: bare });
@@ -177,12 +189,13 @@
     }
 
     // ── parse: tokens -> what to search ──
-    function parse(text, { defaultScope = 'library', defaultMode = 'auto', now = Date.now() } = {}) {
-        const tokens = tokenize(text);
+    function parse(text, { defaultScope = 'library', defaultMode = 'auto', now = Date.now(), macros = null } = {}) {
+        const tokens = tokenize(text, macros);
         const out = {
             scope: defaultScope, mode: defaultMode, scopeSet: false, modeSet: false,
             clauses: [],          // AND of clauses; a clause is { any: [term...] } (| joins terms)
             vibe: [],             // meaning-only words
+            like: [],             // { ref: '@playing' | a song's name, negated }: ranked by sound
             sort: null,
             errors: [],           // { start, end, message }
             suggestions: [],      // { label, replace: { start, end, text } }
@@ -195,6 +208,19 @@
             if (tok.type === 'scope') { out.scope = tok.value; out.scopeSet = true; continue; }
             if (tok.type === 'mode') { out.mode = tok.value; out.modeSet = true; continue; }
             if (tok.type === 'or') { pendingOr = out.clauses.length > 0; continue; }
+            if (tok.type === 'macro') {
+                // its text is parsed on its own (a macro holds no macro) and merged in where it stands
+                const sub = parse(macros[tok.name], { defaultScope: out.scope, defaultMode: out.mode, now });
+                if (sub.errors.length) { span.type = 'error'; out.errors.push({ start: tok.start, end: tok.end, message: `${tok.name}: ${sub.errors[0].message}` }); continue; }
+                if (sub.scopeSet) { out.scope = sub.scope; out.scopeSet = true; }
+                if (sub.modeSet) { out.mode = sub.mode; out.modeSet = true; }
+                out.clauses.push(...sub.clauses);
+                out.vibe.push(...sub.vibe);
+                out.like.push(...sub.like);
+                if (sub.sort) out.sort = sub.sort;
+                pendingOr = false;
+                continue;
+            }
             let term = null;
             if (tok.type === 'text') {
                 if (!tok.text) continue;
@@ -206,6 +232,7 @@
                 const values = tok.parts.map(p => p.text).filter(v => v !== '');
                 if (tok.incomplete || !values.length) { span.type = 'incomplete'; continue; }
                 if (tok.field === 'vibe') { if (!tok.negated) out.vibe.push(values.join(' ')); else span.type = 'error', out.errors.push({ start: tok.start, end: tok.end, message: 'vibe: cannot be negated yet' }); continue; }
+                if (tok.field === 'like') { for (const v of values) out.like.push({ ref: v, negated: tok.negated }); continue; }
                 if (tok.field === 'sort') {
                     const v = values[0].toLowerCase();
                     const desc = v.startsWith('-');
@@ -237,7 +264,8 @@
         out.meaningText = [out.freeText, ...out.vibe].filter(Boolean).join(' ').trim();
         // the sound model runs only when there are words to listen for and the mode wants it
         out.needsMeaning = out.mode !== 'words' && out.meaningText !== '';
-        out.empty = !out.clauses.length && !out.vibe.length;
+        out.needsLike = out.like.length > 0;
+        out.empty = !out.clauses.length && !out.vibe.length && !out.like.length;
         return out;
     }
 
@@ -298,6 +326,7 @@
                     case 'plays': return inRange(v, Number(song.plays || 0), now);
                     case 'duration': return inRange(v, song.duration ? Number(song.duration) : null, now);
                     case 'added': return inRange(v, song.added ? Number(song.added) : null, now);
+                    case 'lyrics': return t.hits.has(song.vw_id);
                     case 'has': return v === 'lyrics' ? (song.lyrics === 'synced' || song.lyrics === 'found')
                         : v === 'synced' ? song.lyrics === 'synced' : v === 'cover' ? !!song.cover
                         : v === 'embedding' ? !!song.embedded : v === 'favorite' ? !!song.favorite : false;
@@ -306,7 +335,9 @@
             };
             return t.values.some(one);
         };
-        return query.clauses.every(c => c.any.some(t => (t.negated ? !test(t) : test(t))));
+        // a lyrics term not looked up yet (no `hits`: the web app, or still on its way) is left out, either way round
+        const pending = (t) => t.kind === 'field' && t.field === 'lyrics' && !t.hits;
+        return query.clauses.every(c => c.any.some(t => pending(t) || (t.negated ? !test(t) : test(t))));
     }
 
     /** A rank for the words search: 0 is best (the title is the phrase) .. 5. */
@@ -369,14 +400,16 @@
             after.push(c);
         }
         const unsupported = query.clauses.flatMap(c => c.any)
-            .filter(t => t.kind === 'field' && ['added', 'plays', 'has', 'duration'].includes(t.field)).map(t => t.field);
-        return { q: words.join(' '), params, after: { ...query, clauses: after }, unsupported: [...new Set(unsupported)] };
+            .filter(t => t.kind === 'field' && ['added', 'plays', 'has', 'duration', 'lyrics'].includes(t.field)).map(t => t.field);
+        if (query.like.length) unsupported.push('like');
+        return { q: words.join(' '), params, after: { ...query, clauses: after.filter(c => !c.any.some(t => t.field === 'lyrics')) }, unsupported: [...new Set(unsupported)] };
     }
 
     /** The pill: where and how this query runs. */
     function describe(query) {
         const where = query.scope === 'catalog' ? 'Catalog' : 'Lib';
         if (query.empty && !query.errors.length) return { where, how: query.mode === 'auto' ? 'Words' : cap(query.mode), hint: '' };
+        if (query.like.some(l => !l.negated)) return { where, how: query.freeText ? 'Words + like' : 'Like', hint: '' };
         if (!query.meaningText) return { where, how: 'Filters', hint: query.mode !== 'words' && query.mode !== 'auto' ? 'no words to listen for' : '' };
         if (query.mode === 'auto') return { where, how: 'Words', hint: 'Enter adds meaning' };
         return { where, how: cap(query.mode), hint: query.mode === 'words' ? '' : 'Enter to search' };
@@ -384,7 +417,7 @@
     const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
     /** What to offer at the cursor: keys after a word start, values after `key:`. */
-    function complete(text, cursor) {
+    function complete(text, cursor, { macros = null } = {}) {
         const s = String(text || '').slice(0, cursor);
         const m = /(^|\s)(-|!)?([A-Za-z]*)(?::([^\s"]*))?$/.exec(s);
         if (!m) return [];
@@ -394,12 +427,12 @@
             const pre = m[4].toLowerCase();
             const list = field === 'has' ? HAS : field === 'sort' ? Object.keys(SORTS).filter(k => k !== 'dur').flatMap(k => [k, `-${k}`])
                 : field === 'added' ? ['<7d', '<30d', '>1y', new Date().toISOString().slice(0, 7)] : field === 'duration' ? ['<3m', '3m..5m', '>6m']
-                : field === 'plays' ? ['0', '>10'] : field === 'year' ? ['>2015', '2000..2009'] : [];
+                : field === 'plays' ? ['0', '>10'] : field === 'year' ? ['>2015', '2000..2009'] : field === 'like' ? ['@playing'] : [];
             return list.filter(v => v.startsWith(pre)).map(v => ({ label: `${key}:${v}`, insert: v, from: cursor - pre.length }));
         }
         if (!key) return [];
         const keys = [...Object.entries(FIELDS).map(([field, ks]) => ({ k: ks[0], field })), ...['lib', 'cat'].map(k => ({ k, field: 'scope' })),
-            ...['w', 'sem', 'h'].map(k => ({ k, field: 'mode' }))];
+            ...['w', 'sem', 'h'].map(k => ({ k, field: 'mode' })), ...Object.keys(macros || {}).map(k => ({ k, field: 'macro' }))];
         return keys.filter(({ k }) => k.startsWith(key))
             .map(({ k, field }) => ({ label: `${k}:`, detail: field, insert: `${k}:`, from: cursor - key.length }));
     }

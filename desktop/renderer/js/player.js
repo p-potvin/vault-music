@@ -525,6 +525,8 @@
         },
         contextKey: () => currentContext,
     };
+    /** The song playing (or cued), for the search's like:@playing. */
+    Player.current = () => (currentIndex >= 0 && currentPlaylist[currentIndex]) || null;
     window.Player = Player;
 
     let pendingStart = 0;

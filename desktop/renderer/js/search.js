@@ -5,6 +5,7 @@
    edge (`Lib · Words`). Recognised tokens are coloured as you type; `key:` opens suggestions (Ctrl+Space too); a bare
    year offers a "y:1999" chip instead of being guessed.
 
+     step 3  l:words (the songs' stored lyrics)  like:@playing / like:"title" (nearest in sound)  saved macros (name:)
      where   lib: (default) the songs on this PC      cat: the whole music reference (vault-raggae)
      how     default: words as you type, meaning added on Enter (RRF, k 60)
              w: words only      sem: meaning only      h: both on Enter
@@ -13,6 +14,8 @@
    (years, one genre) go with the words; the rest are checked on its answers.
 
      Library meaning    GET /api/v1/search/songs    (CLaMP 3; the model starts on demand, ~40 s the first time)
+     Lyrics (l:)        GET /api/v1/search/lyrics   (a scan of the stored lyrics, ~0.1 s; asked as you type, cached)
+     Like (like:)       GET /api/v1/search/similar/<vw_id>  (stored vectors, no model; cached)
      Catalog            GET /api/v1/search/catalog  (fts | semantic | hybrid; filters only: a browse, no model)
    ========================================================================== */
 (function () {
@@ -25,7 +28,8 @@
     let lastCatalog = null;
     let acIndex = 0;
 
-    const parse = (text) => Q.parse(text);
+    const macros = () => (SETTINGS.searchMacros && typeof SETTINGS.searchMacros === 'object' ? SETTINGS.searchMacros : {});
+    const parse = (text) => Q.parse(text, { macros: macros() });
 
     // ── the box: colours, pill, chips, suggestions ──
     function paint() {
@@ -37,7 +41,8 @@
         let html = '', at = 0;
         for (const sp of q.spans) {
             html += escapeHtml(s.slice(at, sp.start));
-            html += `<span class="sq-${sp.type}${sp.raw.startsWith('-') || sp.raw.startsWith('!') ? ' sq-neg' : ''}">${escapeHtml(s.slice(sp.start, sp.end))}</span>`;
+            const tip = sp.type === 'macro' ? ` title="${escapeHtml(macros()[sp.raw.slice(0, -1).toLowerCase()] || '')}"` : '';
+            html += `<span class="sq-${sp.type}${sp.raw.startsWith('-') || sp.raw.startsWith('!') ? ' sq-neg' : ''}"${tip}>${escapeHtml(s.slice(sp.start, sp.end))}</span>`;
             at = sp.end;
         }
         hl.innerHTML = html + escapeHtml(s.slice(at)) + ' ';
@@ -77,7 +82,7 @@
         const box = el('nav-search');
         const typedNow = (/(\S*)$/.exec(box.value.slice(0, box.selectionStart)) || ['', ''])[1].replace(/^[-!]/, '').toLowerCase();
         // a value typed in full needs no suggestion
-        const list = Q.complete(box.value, box.selectionStart).filter(c => c.label.toLowerCase() !== typedNow);
+        const list = Q.complete(box.value, box.selectionStart, { macros: macros() }).filter(c => c.label.toLowerCase() !== typedNow);
         const ac = el('nav-search-ac');
         const word = /(^|\s)[-!]?[A-Za-z]*(:[^\s"]*)?$/.exec(box.value.slice(0, box.selectionStart));
         // keys only once two letters are typed (or Ctrl+Space); values as soon as `key:` is there
@@ -125,8 +130,52 @@
             { label: 'Meaning only  (sem:)', check: q.mode === 'meaning', onClick: () => setMode('sem:') },
             { label: 'Both  (h:)', check: q.mode === 'hybrid', onClick: () => setMode('h:') },
             'sep',
-            { label: 'Search syntax…', onClick: () => showToast('a:artist  al:album  t:title  y:2000..2005  g:rock,punk  d:<7d  dur:<3m  plays:0  has:lyrics  sort:-plays  "exact"  -not  a | b', 'info') },
+            { heading: 'Macros' },
+            ...Object.entries(macros()).map(([name, text]) => ({ label: `${name}:  ${text}`, onClick: () => { setText(`${box.value.trim()} ${name}: `.trimStart(), 999); typed(); } })),
+            ...(box.value.trim() ? [{ label: 'Save this search as a macro…', onClick: () => saveMacro(box.value.trim()) }] : []),
+            ...(Object.keys(macros()).length ? [{ label: 'Delete a macro', submenu: Object.keys(macros()).map(name => ({ label: `${name}:`, danger: true, onClick: () => deleteMacro(name) })) }] : []),
+            'sep',
+            { label: 'Search syntax…', onClick: () => showToast('a:artist  al:album  t:title  y:2000..2005  g:rock,punk  d:<7d  dur:<3m  plays:0  has:lyrics  sort:-plays  l:lyrics  like:@playing  "exact"  -not  a | b', 'info') },
         ], 'nav-search-menu');
+    }
+
+    /** A macro: a name (letters) standing for a search's text; kept in the settings. */
+    function saveMacro(text) {
+        const dlg = document.createElement('dialog');
+        dlg.className = 'rq-dialog';
+        dlg.innerHTML = `<form method="dialog"><h3>Save as a macro</h3>
+            <p class="muted">Typing <b>name:</b> in the search box will stand for <code>${escapeHtml(text)}</code></p>
+            <label>Name <input name="name" pattern="[A-Za-z]{2,20}" required placeholder="fresh"></label>
+            <div class="muted" id="sq-macro-err"></div>
+            <div class="row"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn btn-primary" value="save">Save</button></div></form>`;
+        document.body.appendChild(dlg);
+        const f = dlg.querySelector('form');
+        f.addEventListener('submit', (e) => {
+            if (e.submitter && e.submitter.value === 'cancel') return;
+            e.preventDefault();
+            const name = f.elements.name.value.trim().toLowerCase();
+            const taken = Object.values(Q.FIELDS).some(keys => keys.includes(name)) || ['lib', 'cat', 'all', 'w', 'sem', 'h'].includes(name);
+            if (taken) { el('sq-macro-err').textContent = `"${name}:" is already part of the search syntax`; return; }
+            if (Q.parse(text, { macros: macros() }).spans.some(sp => sp.type === 'macro')) {
+                el('sq-macro-err').textContent = 'A macro cannot use another macro'; return;
+            }
+            SETTINGS.searchMacros = { ...macros(), [name]: text };
+            saveSettings();
+            dlg.close();
+            showToast(`${name}: saved`, 'success');
+            paint();
+        });
+        dlg.addEventListener('close', () => dlg.remove());
+        dlg.showModal();
+        f.elements.name.focus();
+    }
+    function deleteMacro(name) {
+        const m = { ...macros() };
+        delete m[name];
+        SETTINGS.searchMacros = m;
+        saveSettings();
+        showToast(`${name}: deleted`);
+        paint();
     }
 
     /** Typing: the library's words and filters at once; anything slower waits for Enter. */
@@ -180,7 +229,7 @@
         let s = songs.get(it);
         if (!s) {
             s = {
-                title: musicTitleOf(it), artist: it.artist, album: it.album, album_artist: it.album_artist, genre: it.genre,
+                vw_id: it.vw_id, title: musicTitleOf(it), artist: it.artist, album: it.album, album_artist: it.album_artist, genre: it.genre,
                 year: it.year, duration: it.duration, added: it.mtime, lyrics: it.lyrics, embedded: it.embedded,
                 cover: !!(it.artFile || it.coverUrl),
                 get plays() { return it.plays || 0; },
@@ -201,6 +250,7 @@
         const now = Date.now();
         const out = [];
         for (const it of LIB.items) {
+            if (q.dropLike && q.dropLike.has(it)) continue;
             const s = songOf(it);
             if (!Q.matches(q, s, { now })) continue;
             out.push([Q.rank(q, s), it]);
@@ -230,10 +280,87 @@
         return [...score.entries()].sort((a, b) => b[1] - a[1]).map(([it]) => it);
     }
 
+    // ── step 3: the lyrics terms' hits and the like: anchors, looked up once each ──
+    const lyricsCache = new Map();      // '"phrase' | 'word' -> Promise<Set<vw_id>>
+    const similarCache = new Map();     // vw_id -> Promise<items nearest first>
+    const lyricsHits = (value, exact) => {
+        const key = `${exact ? '"' : ''}${value.toLowerCase()}`;
+        if (!lyricsCache.has(key)) {
+            const p = api(`/api/v1/search/lyrics?${new URLSearchParams({ q: value, exact: exact ? '1' : '0' })}`, { timeout: 30000 })
+                .then(r => new Set((r.hits || []).map(h => h.vw_id)));
+            p.catch(() => lyricsCache.delete(key));
+            lyricsCache.set(key, p);
+        }
+        return lyricsCache.get(key);
+    };
+    const similar = (vw) => {
+        if (!similarCache.has(vw)) {
+            const p = api(`/api/v1/search/similar/${encodeURIComponent(vw)}?k=150`, { timeout: 30000 })
+                .then(r => (r.hits || []).map(h => LIB.byVw.get(h.vw_id)).filter(Boolean));
+            p.catch(() => similarCache.delete(vw));
+            similarCache.set(vw, p);
+        }
+        return similarCache.get(vw);
+    };
+    /** like:'s anchor: the song playing, or the library song whose title (then artist) fits best. */
+    function anchor(ref) {
+        if (ref.toLowerCase() === '@playing') {
+            const it = window.Player && Player.current && Player.current();
+            if (!it) throw new Error('like:@playing: nothing is playing');
+            if (!it.vw_id) throw new Error(`like:@playing: "${musicTitleOf(it)}" has no sound vector yet`);
+            return it;
+        }
+        const aq = Q.parse(`"${ref.replace(/"/g, '')}"`);
+        let best = null, bestRank = 9;
+        for (const it of LIB.items) {
+            if (!it.vw_id || !Q.matches(aq, songOf(it))) continue;
+            const r = Q.rank(aq, songOf(it));
+            if (r < bestRank || (r === bestRank && (it.plays || 0) > (best.plays || 0))) { best = it; bestRank = r; }
+        }
+        if (!best) throw new Error(`like:"${ref}": no song in the library by that name`);
+        return best;
+    }
+    /** Fills each lyrics term's hits; returns the like: ranking ({ list, drop }) or null. Throws a message to show. */
+    async function lookups(q) {
+        const terms = q.clauses.flatMap(c => c.any).filter(t => t.kind === 'field' && t.field === 'lyrics');
+        await Promise.all(terms.map(async (t) => {
+            const sets = await Promise.all(t.values.map(v => lyricsHits(v, t.exact)));
+            t.hits = new Set(sets.flatMap(s => [...s]));
+        }));
+        if (!q.like.length) return null;
+        const pos = q.like.filter(l => !l.negated).map(l => anchor(l.ref));
+        const neg = q.like.filter(l => l.negated).map(l => anchor(l.ref));
+        const lists = await Promise.all(pos.map(a => similar(a.vw_id)));
+        // -like: drops the 30 songs nearest each of its anchors (and the anchor itself)
+        const drop = new Set(neg);
+        for (const near of await Promise.all(neg.map(a => similar(a.vw_id)))) near.slice(0, 30).forEach(it => drop.add(it));
+        return { list: lists.length ? fuse(...lists) : null, drop, anchors: pos };
+    }
+
     async function library(text, { enter }) {
         lastLibrary = text;
         const q = parse(text);
         const mine = ++seq;
+        let like = null;
+        try { like = await lookups(q); }
+        catch (e) {
+            if (mine !== seq) return;
+            const under = el('nav-search-under');
+            if (under) under.innerHTML = `<span class="sq-msg">${escapeHtml(e.message)}</span>`;
+            if (enter) showToast(e.message, 'error');
+            return;
+        }
+        if (mine !== seq) return;
+        if (like && like.list) {
+            // ranked by sound: the anchors' neighbours that pass the filters (and the words, fused in when there are some)
+            const now = Date.now();
+            const filters = { ...q, clauses: q.clauses.filter(c => c.any.every(t => t.kind !== 'text' || t.negated)) };
+            const near = like.list.filter(it => !like.drop.has(it) && !like.anchors.includes(it) && Q.matches(filters, songOf(it), { now }));
+            const items = q.freeText ? fuse(words(q).filter(it => !like.drop.has(it)).slice(0, 200), near) : near;
+            show(text, q.freeText ? 'words + like' : `like ${like.anchors.map(a => `"${musicTitleOf(a)}"`).join(', ')}`, sortItems(q, items));
+            return;
+        }
+        if (like) q.dropLike = like.drop;
         const listen = enter && q.needsMeaning;              // the sound model: on Enter, with words to listen for
         const how = q.mode === 'meaning' ? 'meaning' : listen ? 'words + meaning' : q.freeText ? 'words' : 'filters';
         let items;
