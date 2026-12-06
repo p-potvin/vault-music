@@ -15,7 +15,9 @@ function nameKey(value) {
         .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')   // Latin accents off; kana voicing marks kept
         .toLowerCase()
         .replace(/\$/g, 's')
-        .replace(/\s*&\s*|\s+['’‘]?n['’‘]?\s+/g, ' and ')
+        .replace(/\s+/g, ' ')                       // one space first, so the patterns below never rescan a run of them
+        .replace(/ ?& ?/g, ' and ')
+        .replace(/ ['’‘]?n['’‘]? /g, ' and ')
         .replace(/[^\p{L}\p{N}]+/gu, ' ')
         .trim();
 }

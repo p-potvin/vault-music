@@ -21,6 +21,13 @@ for (const [a, b] of [['宇多田ヒカル', '米津玄師'], ['バンド', 'ハ
     assert.ok(!sameName(a, b), `${a} != ${b}`);
 }
 assert.strictEqual(nameKey('宇多田ヒカル'), '宇多田ヒカル', 'every script is kept (before: erased to "")');
+assert.strictEqual(nameKey('Rock  &   Roll'), nameKey("Rock 'n' Roll"), 'any spacing around & and \'n\'');
+// CodeQL: no pattern rescans a long run of spaces (the old /\s*&\s*|\s+'?n'?\s+/ took quadratic time on one)
+for (const evil of [' '.repeat(200000) + 'x', ' '.repeat(100000) + 'n' + ' '.repeat(100000) + 'x']) {
+    const t0 = Date.now();
+    nameKey(evil);
+    assert.ok(Date.now() - t0 < 500, `nameKey of ${evil.length} characters took ${Date.now() - t0} ms`);
+}
 assert.strictEqual(displayName(['MAC MILLER', 'Mac Miller']), 'Mac Miller', 'a tie goes to the spelling with lower case');
 assert.strictEqual(displayName(['$UICIDEBOY$', '$Uicideboy$', '$uicideboy$', '$uicideboy$']), '$uicideboy$', 'the most common');
 

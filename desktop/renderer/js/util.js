@@ -49,7 +49,8 @@
 
     // src/services/names.js nameKey (phase 6: "$" as "s", "&" as "and", every script kept), brackets dropped too
     window.normKey = (v) => String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase()
-        .replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\$/g, 's').replace(/\s*&\s*|\s+['’‘]?n['’‘]?\s+/g, ' and ')
+        .replace(/\([^()]*\)|\[[^[\]]*\]/g, ' ').replace(/\$/g, 's')
+        .replace(/\s+/g, ' ').replace(/ ?& ?/g, ' and ').replace(/ ['’‘]?n['’‘]? /g, ' and ')
         .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
     // ── The vault-music API ──
