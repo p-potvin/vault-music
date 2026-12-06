@@ -350,11 +350,11 @@ main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch
     const store = path.join(dir, 'durations.json');
     let probes = 0;
     const probe = async () => { probes++; return 201.5; };
-    const a = new LibraryService(dir, [dir], { probeDurations: true, durationsPath: store, probe });
+    const a = new LibraryService(dir, [dir], { probeDurations: true, durationsPath: store, probe, remote: false });
     a.scanLibrary();
     assert.strictEqual(await a.probing, 1, 'one file probed');
     assert.strictEqual(a.tracks[0].duration, 201.5);
-    const b = new LibraryService(dir, [dir], { probeDurations: true, durationsPath: store, probe });
+    const b = new LibraryService(dir, [dir], { probeDurations: true, durationsPath: store, probe, remote: false });
     b.scanLibrary();
     assert.strictEqual(b.probing, null, 'nothing left to probe');
     assert.strictEqual(b.tracks[0].duration, 201.5, 'the length comes from the cache');

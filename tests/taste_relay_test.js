@@ -15,7 +15,7 @@ async function serve(router) {
 (async () => {
     const asked = [];
     const okFetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ page: 'for_you', items: [{ vw_id: 'S1' }] }) }; };
-    let s = await serve(createTasteRouter({ fetchImpl: okFetch, raggaeUrl: 'http://gw' }));
+    let s = await serve(createTasteRouter({ fetchImpl: okFetch, raggaeUrl: 'http://gw', remote: false }));
     let base = `http://127.0.0.1:${s.address().port}/api/v1/taste`;
     let r = await fetch(`${base}/pages/for_you?limit=500`);
     assert.strictEqual(r.status, 200);
@@ -30,7 +30,7 @@ async function serve(router) {
     assert.strictEqual(asked[2], 'http://gw/v1/history/not-for-me', 'Not for me marks from the history');
     s.close();
 
-    s = await serve(createTasteRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }));
+    s = await serve(createTasteRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); }, remote: false }));
     base = `http://127.0.0.1:${s.address().port}/api/v1/taste`;
     r = await fetch(`${base}/pages/discover`);
     assert.strictEqual(r.status, 503, 'gateway down: 503');

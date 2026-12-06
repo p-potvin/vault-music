@@ -8,6 +8,12 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 
 - Run tests: `npm test` (runs `tests/run_tests.js`, all suites).
 - Single suite: `node tests/<suite>_test.js`.
+- Tests need ffmpeg / ffprobe on PATH and nothing else (no G:\Music, no gateway). The Apple Music suite reads the
+  machine's own Apple Music library (`APPLE_MUSIC_SOURCE_DIR`) for its snapshot, playlist and gap tests and skips
+  them when there is none. A suite that loads the whole server and indexes its own files calls
+  `require('./helpers/fixture-library')(files)` first (the call sets local mode and its own folder; requiring it
+  alone does nothing); a router or service built in a test passes `remote: false` when it is about the local / relay path. Without that,
+  a machine with no local library puts the server in remote mode and the test indexes nothing.
 - Start/stop the service: `service/start.ps1` / `service/stop.ps1`.
 - Register the VaultMusic task: `service/install-task.ps1`.
 
@@ -180,7 +186,13 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     lists it again. An import with errors stays in qBittorrent.
   - **incomplete:** entries of `G:\Music\.incomplete` no torrent owns, whose audio all reads (ffprobe gives a
     duration), go through `FinishService.importLoose` (the same pipeline, recorded with `loose: true`). An entry already
-    in `finish-outcomes.jsonl` without errors is never imported twice; partial ones are listed and left.
+    in `finish-outcomes.jsonl` without errors is never imported twice; partial ones are listed and left. An entry
+    holding only song sidecars (`<song>.<ext>.json`) whose song is gone is deleted (operator, Sun 06 Dec 2026: the
+    hourly scan writes a new sidecar for a song that has none); anything else inside keeps the entry.
+  - `parts` (body, a list) limits a run to some of finished / incomplete / stuck (left out: all three; an empty list
+    or one naming no part is refused with 400 and does nothing in `run`, never read as "all"); the Downloads tab has a tick per
+    part, stuck unticked by default (the operator waits for the request-origin phase before retrying stuck albums),
+    and Apply does exactly the parts the preview showed.
   - **stuck:** stalled (or `metaDL`) for 1 h, or under 100 % 2 h after it was added. Removed with its partial files, and
     its request searched again without that release (`triage reject`). After 2 stuck retries (`stuckRetries`) the
     request fails instead. A request whose other release is downloading normally is left to it. A request that is

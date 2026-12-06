@@ -2,6 +2,7 @@ const express = require('express');
 const config = require('../config');
 const { tailnetOnly } = require('../middleware/tailnet-only');
 const { RequestService } = require('../services/request-service');
+const { PARTS } = require('../services/torrent-cleanup');
 
 /**
  * Download requests from other apps (see request-service.js), and the hooks that act on finished torrents and on
@@ -89,14 +90,19 @@ function createRequestsRouter({ requestService, finishService, compression, clea
     router.get('/downloads/finished', tailnetOnly, (req, res) => res.json({ recent: finishService.recent }));
 
     /**
-     * "Clean up torrents" (torrent-cleanup.js): { dryRun?: true }. A dry run (the default) lists what each part would
-     * do; { dryRun: false } does it and lists what was done.
+     * "Clean up torrents" (torrent-cleanup.js): { dryRun?: true, parts?: [...] }. A dry run (the default) lists what each
+     * part would do; { dryRun: false } does it and lists what was done. `parts` left out: every part; a list must name
+     * at least one of finished / incomplete / stuck (an empty or unknown list is refused, never read as "all").
      */
     router.post('/downloads/cleanup', tailnetOnly, async (req, res) => {
         if (!cleanup) return res.status(503).json({ error: 'clean-up not available' });
         const dryRun = !(req.body && req.body.dryRun === false);
         try {
-            res.json(await cleanup.run({ dryRun }));
+            const parts = Array.isArray(req.body && req.body.parts) ? req.body.parts.map(String) : undefined;
+            if (parts && !parts.some(p => PARTS.includes(p))) {
+                return res.status(400).json({ error: `parts: name at least one of ${PARTS.join(", ")}` });
+            }
+            res.json(await cleanup.run({ dryRun, parts }));
         } catch (err) {
             console.error(`[cleanup] ${err && err.stack ? err.stack : err}`);
             res.status(err.status || 500).json({ error: err.message });

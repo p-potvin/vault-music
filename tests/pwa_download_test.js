@@ -2,6 +2,8 @@ const assert = require('assert').strict;
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+// local mode with an empty library: this test indexes its own folder
+const fixture = require('./helpers/fixture-library')();
 const { app, libraryService } = require('../src/server');
 
 console.log('======================================================================');
@@ -79,6 +81,7 @@ async function testPwaAndDownload() {
 
         // Clean up
         try { fs.rmSync(path.join(__dirname, 'temp_pwa_music'), { recursive: true, force: true }); } catch (_) {}
+        fixture.cleanup();
 
         console.log('======================================================================');
         console.log(' ALL PWA & DOWNLOAD TESTS PASSED!                                     ');

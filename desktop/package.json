@@ -1,6 +1,6 @@
 {
   "name": "vault-music-desktop",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "private": true,
   "description": "Vault Music desktop app: the vault-explorer Music tab with vault-music's library, downloads and requests.",
   "main": "main.js",
