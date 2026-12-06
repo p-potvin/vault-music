@@ -205,6 +205,17 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - `POST /api/v1/requests/:id/retry {kind, artist, album?, title?}`: a `not-found`, `failed` or `cancelled` request,
   edited in the Retry dialog, is searched again under the same id. Its earlier attempt is kept in `history`.
 
+## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
+
+- Some taggers write ID3v2.3 UTF-16 text big-endian behind a little-endian byte-order mark, so every reader (ffmpeg,
+  Explorer) shows CJK: "Tee Grizzley" became `G:Music吀攀攀 䜀爀椀稀稀氀攀礀` (torrent "Tee Grizzley - They Forgot
+  (2026) 320_kbps"). The torrent came like that; the import copied it into the m4a and the folder names.
+- `src/services/tag-text.js` `fixByteOrder` swaps it back when every character is a printable Latin-1 byte followed
+  by 00 (two or more; real CJK text almost never is). The import's probe (`compression-service`) uses it for the
+  folder names, the m4a's tags (`-metadata` overrides) and a plain copy's tags (`TagEditor.write` on the copy, never
+  on the seeding download).
+- `node scripts/fix-tag-byte-order.js` (dry run; `--apply`) retags and renames what was imported before.
+
 ## Names compared one way (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 6, Sun 06 Dec 2026)
 
 - Every artist / album / song name comparison goes through `src/services/names.js` `nameKey`: lower case, Latin
