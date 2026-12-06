@@ -8,7 +8,7 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *   GET  /catalog/jobs              the job types, and the current (or last) job without its rows
  *   POST /catalog/jobs {type, paths?, trackIds?}  start one (409 while another runs)
  *   POST /catalog/jobs/cancel       stop the running job after the song (album) in hand
- *   GET  /catalog/jobs/events       SSE: `rows` (the job's rows so far, once), then `row`, `totals`, `end`
+ *   GET  /catalog/jobs/events       SSE: `rows` (the job's rows so far, once), then `row`, `totals`, `active`, `end`
  */
 function createCatalogRouter(jobs) {
     const router = express.Router();
@@ -40,6 +40,8 @@ function createCatalogRouter(jobs) {
         const onRow = (row) => send('row', row);
         const onTotals = (t) => send('totals', t);
         const onEnd = (j) => send('end', j);
+        const onActive = (a) => send('active', a);
+        jobs.on('active', onActive);
         jobs.on('row', onRow);
         jobs.on('totals', onTotals);
         jobs.on('end', onEnd);
@@ -49,6 +51,7 @@ function createCatalogRouter(jobs) {
             jobs.off('row', onRow);
             jobs.off('totals', onTotals);
             jobs.off('end', onEnd);
+            jobs.off('active', onActive);
         });
     });
 

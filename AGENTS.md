@@ -156,6 +156,15 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   `POST /v1/music/lyrics/check`), `compressed {action, codec, kbps, reason, before, after, error}`, `embedded {model,
   queued, error}`. API calls counted: MusicBrainz requests (`MusicBrainzClient.requests`), LRCLIB answers, Cover Art
   Archive fetches.
+- Folders are worked on 3 at a time (`FOLDERS_AT_ONCE`): a song the local MusicBrainz copy cannot settle asks
+  musicbrainz.org at one request a second (3.5-5 s a song, measured Sun 06 Dec 2026; local lookups 0.1-0.3 s), and a
+  folder's rows come once its cover and lyrics are known, so one such folder (SlipKnot *Vol. 3*: 22 songs, ~90 s) held
+  the log back. The `active` event says what each folder in hand waits on ("Working on:" in the tab).
+- A row's `issues` (`not found`, `no cover`, `no lyrics`) are counted apart from failures (`notFound`, `noCover`,
+  `noLyrics`); "problems only" shows failures and issues. API calls are split: `musicbrainz` (musicbrainz.org
+  requests), `lrclib` (lookups LRCLIB answered), `covers` (cover downloads, through vault-raggae's kept covers).
+- The installer: `npm run desktop:dist` (root) or `npm run dist` in `desktop/`; it is written to
+  `desktop/dist/Vault-Music-Setup-<version>.exe`.
 - The album folder writing (cover, album.nfo / artist.nfo, album.json) is `MetadataService.writeAlbum`, shared with
   `populateLibrary` (`POST /api/v1/metadata/populate`, kept for the web UI and the post-download tagging).
 

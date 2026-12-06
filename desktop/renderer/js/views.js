@@ -475,7 +475,7 @@
         entry: { head: 'Catalog entry', cell: (e) => !e ? '' : e.error ? (e.error === 'not found' ? `not found${e.api ? ' (API asked)' : ''}` : e.error)
             : e.source === 'linked' ? 'already linked' : e.source === 'api' ? 'found · API call' : 'found · local' },
         cover: { head: 'Cover art', cell: (c) => !c ? '' : c.ok ? `ok · ${({ local: 'folder picture', embedded: 'in the file', gateway: 'downloaded', caa: 'Cover Art Archive' })[c.source] || c.source}` : `failed: ${c.error || 'no cover'}` },
-        lyrics: { head: 'Lyrics', cell: (l) => !l ? '' : l.status === 'error' ? `failed: ${l.error || ''}` : l.status === 'unknown' ? 'not indexed yet'
+        lyrics: { head: 'Lyrics', cell: (l) => !l ? '' : l.status === 'error' ? `failed: ${l.error || ''}` : l.status === 'unknown' ? 'not indexed yet' : l.status === 'missing' ? `none found${l.source === 'kept' ? ' · checked recently' : ''}`
             : `${l.status}${l.status === 'instrumental' ? '' : ` · ${({ local: 'local', api: 'API request', kept: 'checked recently', none: 'none found' })[l.source] || l.source}`}` },
         compress: { head: 'Compression', cell: (c) => !c ? '' : c.error ? `failed: ${c.error}` : c.action === 'compressed' ? `AAC 128k · ${formatBytes(c.before)} → ${formatBytes(c.after)}` : `left alone: ${c.reason || ''}` },
         embed: { head: 'CLaMP 3', cell: (e) => !e ? '' : e.error ? `failed: ${e.error}` : e.queued ? 'queued' : 'embedded' },
@@ -499,9 +499,10 @@
                     <button class="btn" data-job="embed" title="Songs without a CLaMP 3 vector (vault-raggae)">Embed Songs</button>
                 </div></div>
             <div class="panel"><div class="row"><div class="section-title grow" id="cm-title">Job log</div>
-                    <label class="muted"><input type="checkbox" id="cm-errors"> errors only</label>
+                    <label class="muted" title="Failures, songs not found, no cover, no lyrics"><input type="checkbox" id="cm-errors"> problems only</label>
                     <button class="btn btn-sm" id="cm-cancel" disabled>Cancel</button></div>
                 <div class="chips" id="cm-totals"></div>
+                <div class="muted mono" id="cm-active"></div>
                 <div id="cm-log" class="cm-log"><div class="muted">No job yet.</div></div></div>`;
         const status = async () => {
             try {
@@ -519,44 +520,50 @@
         const totals = (t, j = job) => {
             if (!t) { el('cm-totals').innerHTML = ''; return; }
             const left = Math.max(0, t.todo - t.done - t.failed);
+            const chip = (n, k, cls = '', title = '') => `<span class="chip ${n ? cls : ''}" title="${escapeHtml(title)}"><b>${escapeHtml(String(n))}</b> ${escapeHtml(k)}</span>`;
             el('cm-totals').innerHTML = [
-                [`${t.done + t.failed} / ${t.todo}`, j && !j.finishedAt ? `${left} left` : j && j.cancelled ? 'cancelled' : 'finished'],
-                [t.done, 'done'], [t.skipped, 'skipped (already done)'], [t.failed, 'failed'], [t.apiCalls, 'API calls'],
-            ].map(([n, k]) => `<span class="chip${k === 'failed' && n ? ' cm-bad' : ''}"><b>${escapeHtml(String(n))}</b> ${escapeHtml(k)}</span>`).join('');
+                chip(`${t.done + t.failed} / ${t.todo}`, j && !j.finishedAt ? `${left} left` : j && j.cancelled ? 'cancelled' : 'finished'),
+                chip(t.done, 'done'), chip(t.skipped, 'skipped (already done)'), chip(t.failed, 'failed', 'cm-bad'),
+                chip(t.notFound || 0, 'not found', 'cm-warn', 'Songs with no MusicBrainz match'),
+                chip(t.noCover || 0, 'no cover', 'cm-warn'), chip(t.noLyrics || 0, 'no lyrics', 'cm-warn', 'Missing, untagged or not indexed yet'),
+                chip(t.apiCalls, 'API calls', '', `musicbrainz.org requests: ${t.musicbrainz || 0} · LRCLIB lookups: ${t.lrclib || 0} · covers downloaded: ${t.covers || 0}`),
+            ].join('') + `<span class="muted cm-api">MusicBrainz ${t.musicbrainz || 0} · LRCLIB ${t.lrclib || 0} · covers ${t.covers || 0}</span>`;
         };
         const busy = (on) => {
             view.querySelectorAll('[data-job]').forEach(b => { b.disabled = on; });
             el('cm-cancel').disabled = !on;
         };
+        const isProblem = (r, steps) => !!r.error || (r.issues || []).length > 0 || steps.some(k => CM_FAILED[k](r.steps[k]));
         const rowHtml = (r, steps) => {
             const bad = !!r.error || steps.some(k => CM_FAILED[k](r.steps[k]));
-            return `<tr class="${bad ? 'cm-bad' : ''}" data-bad="${bad ? 1 : 0}"><td class="clip" title="${escapeHtml(r.path)}">${escapeHtml(r.name)}</td>
+            const warn = !bad && (r.issues || []).length > 0;
+            return `<tr class="${bad ? 'cm-bad' : warn ? 'cm-warn' : ''}" title="${escapeHtml((r.issues || []).join(', '))}"><td class="clip" title="${escapeHtml(r.path)}">${escapeHtml(r.name)}</td>
                 ${steps.map(k => `<td class="clip" title="${escapeHtml(CM_STEPS[k].cell(r.steps[k]))}">${escapeHtml(CM_STEPS[k].cell(r.steps[k]))}</td>`).join('')}</tr>`;
         };
         const drawLog = () => {
             if (!job) return;
             const steps = job.steps || [];
             el('cm-title').textContent = `${job.label} · started ${new Date(job.startedAt).toLocaleTimeString()}`;
-            const shown = el('cm-errors').checked ? rows.filter(r => r.error || steps.some(k => CM_FAILED[k](r.steps[k]))) : rows;
+            const shown = el('cm-errors').checked ? rows.filter(r => isProblem(r, steps)) : rows;
             el('cm-log').innerHTML = shown.length ? `<table class="table"><thead><tr><th>Song</th>${steps.map(k => `<th>${CM_STEPS[k].head}</th>`).join('')}</tr></thead>
-                <tbody id="cm-body">${shown.slice(-3000).map(r => rowHtml(r, steps)).join('')}</tbody></table>` : `<div class="muted">${rows.length ? 'No errors.' : 'Waiting for the first song…'}</div>`;
+                <tbody id="cm-body">${shown.slice(-3000).map(r => rowHtml(r, steps)).join('')}</tbody></table>` : `<div class="muted">${rows.length ? 'No problems.' : 'Waiting for the first song…'}</div>`;
         };
         el('cm-errors').onchange = drawLog;
         const connect = () => {
             if (stream) stream.close();
             stream = new EventSource(`${window.SERVER}/api/v1/catalog/jobs/events`);
-            stream.addEventListener('job', (e) => { job = JSON.parse(e.data); if (job) { totals(job.totals); busy(!job.finishedAt); } });
+            stream.addEventListener('job', (e) => { job = JSON.parse(e.data); if (job) { totals(job.totals); busy(!job.finishedAt); el('cm-active').textContent = (job.active || []).length ? `Working on: ${job.active.join(' · ')}` : ''; } });
             stream.addEventListener('rows', (e) => { rows = JSON.parse(e.data) || []; drawLog(); });
             stream.addEventListener('row', (e) => {
                 const r = JSON.parse(e.data);
                 rows.push(r);
                 const body = document.getElementById('cm-body');
-                const bad = r.error || (job.steps || []).some(k => CM_FAILED[k](r.steps[k]));
                 if (!body) drawLog();
-                else if (!el('cm-errors').checked || bad) body.insertAdjacentHTML('beforeend', rowHtml(r, job.steps || []));
+                else if (!el('cm-errors').checked || isProblem(r, job.steps || [])) body.insertAdjacentHTML('beforeend', rowHtml(r, job.steps || []));
             });
+            stream.addEventListener('active', (e) => { const a = JSON.parse(e.data) || []; el('cm-active').textContent = a.length ? `Working on: ${a.join(' · ')}` : ''; });
             stream.addEventListener('totals', (e) => { if (job) { job.totals = JSON.parse(e.data); totals(job.totals); } });
-            stream.addEventListener('end', (e) => { job = JSON.parse(e.data); totals(job.totals); busy(false); showToast(`${job.label}: ${job.totals.done} done, ${job.totals.failed} failed`, job.totals.failed ? 'error' : 'success'); });
+            stream.addEventListener('end', (e) => { job = JSON.parse(e.data); totals(job.totals); busy(false); el('cm-active').textContent = ''; showToast(`${job.label}: ${job.totals.done} done, ${job.totals.failed} failed`, job.totals.failed ? 'error' : 'success'); });
         };
         const start = async (type, body = {}) => {
             if (type === 'retag' && !await showConfirmDialog('Match every song in the library again, ignoring the links album.json already has? This asks the MusicBrainz reference for every song and can take a long time.', 'Re-Tag Whole Library', 'Re-tag')) return;

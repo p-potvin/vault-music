@@ -145,6 +145,13 @@ Suggestions on it:
   them. Differences from the text above: the cover source also says `gateway` (vault-raggae's kept cover, or its
   Cover Art Archive fetch); the lyrics source says `kept` when the song was looked up within 30 days; matching
   records `linked` for a song album.json already links (no lookup).
+- **Phase 1 follow-up (Sun 06 Dec 2026, vault-music 1.17.1, desktop 0.13.1), from the operator's first run (5,675
+  songs, ~15 min, ~60 errors, all missing covers):** the stalls of up to a minute were musicbrainz.org (one request a
+  second, 3.5-5 s a song for the 89 songs the local copy could not settle) with rows shown only once a folder is done,
+  not a slow SQL query (the gateway's own timings: MusicBrainz reads 11 ms on average, lyrics checks 0.3 s); folders
+  now run 3 at a time with a "Working on" line. Missing lyrics and songs not found are now flagged ("problems only",
+  their own counts); API calls are split by service. The run's sidecars: 5,114 songs already linked, 473 matched
+  locally, 89 through musicbrainz.org; 620 lyrics came from LRCLIB's API, 528 have none.
 
 ## Order and size
 
