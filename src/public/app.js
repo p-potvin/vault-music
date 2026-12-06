@@ -1404,6 +1404,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function saveTrackOffline(track) {
         if (!window.VaultOfflineDB) throw new Error('Offline storage engine unavailable');
         const res = await fetch(`/api/v1/stream/${track.id}`);
+        if (!res.ok) throw new Error(`the PC answered ${res.status}`);
         const blob = await res.blob();
         await window.VaultOfflineDB.saveTrack(track, blob);
     }
