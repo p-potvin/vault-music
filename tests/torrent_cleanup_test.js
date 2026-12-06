@@ -34,6 +34,7 @@ async function main() {
     mk('Downloading/01 a.flac');
     mk('Done Before/01 a.flac');
     mk('Covers Only/cover.jpg');
+    mk('Sidecar Only/01 a.mp3.json', '{}');
     mk(`.${H('f')}.parts`);
     const outcomes = path.join(root, 'finish-outcomes.jsonl');
     fs.writeFileSync(outcomes, `${JSON.stringify({ contentPath: path.join(inc, 'Done Before'), imported: { scanned: 1, errors: 0 }, finishedAt: '2026-12-01T00:00:00Z' })}\n`);
@@ -76,7 +77,7 @@ async function main() {
 
     // dry run: everything listed, nothing touched
     const dry = await cleanup.run({ dryRun: true, now: NOW });
-    assert.deepStrictEqual(dry.counts, { finished: 3, incomplete: 5, stuck: 5 });
+    assert.deepStrictEqual(dry.counts, { finished: 3, incomplete: 6, stuck: 5 });
     assert.deepStrictEqual([removed, finished, loose, triaged], [[], [], [], []], 'a dry run changes nothing');
     const act = (part, name) => dry[part].find(i => i.name === name).action;
     assert.match(act('finished', 'Imported'), /^remove from qBittorrent, keep the files/);
@@ -85,7 +86,8 @@ async function main() {
     assert.match(act('incomplete', 'Half Album'), /1 of 2 file\(s\) do not read/);
     assert.match(act('incomplete', 'Downloading'), /a torrent still has it/);
     assert.match(act('incomplete', 'Done Before'), /already imported/);
-    assert.match(act('incomplete', 'Covers Only'), /no audio/);
+    assert.strictEqual(act('incomplete', 'Covers Only'), 'leave: no audio file');
+    assert.match(act('incomplete', 'Sidecar Only'), /only a sidecar left/);
     assert.ok(!dry.incomplete.some(i => /\.parts$/.test(i.name)), "qBittorrent's piece files are not entries");
     assert.match(act('stuck', 'Stuck alone'), /search the request again/);
     assert.match(act('stuck', 'Stuck twice'), /fail the request/);

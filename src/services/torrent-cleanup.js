@@ -51,6 +51,15 @@ function audioUnder(p) {
     return out;
 }
 
+/** An entry whose only files are song sidecars (`<song>.json`): the song itself is gone. */
+function sidecarsOnly(p) {
+    try {
+        const st = fs.statSync(p);
+        const names = st.isDirectory() ? fs.readdirSync(p) : [path.basename(p)];
+        return names.length > 0 && names.every(n => /\.json$/i.test(n));
+    } catch (_) { return false; }
+}
+
 /** Why a torrent is stuck, or null. */
 function stuckReason(t, now = Date.now()) {
     if (t.category !== 'music' || isComplete(t) || (t.progress || 0) >= 1) return null;
@@ -145,7 +154,11 @@ class TorrentCleanup {
                 continue;
             }
             const songs = audioUnder(p);
-            if (!songs.length) { item.action = 'leave: no audio file'; out.push(item); continue; }
+            if (!songs.length) {
+                item.action = sidecarsOnly(p) ? 'leave: no audio, only a sidecar left (.json)' : 'leave: no audio file';
+                out.push(item);
+                continue;
+            }
             const unread = [];
             for (const f of songs) {
                 try {
