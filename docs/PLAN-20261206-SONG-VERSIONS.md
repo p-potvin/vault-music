@@ -115,3 +115,55 @@ searched again (step 1 keeps clean releases out).
 
 The 19 artist and 162 several-field mismatches, and the 18 recordings MusicBrainz no longer has, are left to the
 operator (review list generated from the report).
+
+## Operator notes (Sun 06 Dec 2026)
+
+Recorded only: no work on them until the operator says so. The Catalog Matching plan
+(`docs/PLAN-20261205-CATALOG-MATCHING.md`) comes first.
+
+- **Live versions:** the operator almost never listens to live albums, so the live songs in the library are mistakes.
+  They are replaced by their studio version, but only for the operator's own songs: those come from the Apple Music
+  library; the Taste Pages builder downloaded others. The Catalog Matching plan's request origins (phase 4:
+  `user_requested` / `tastes_build_requested` / `catalog_requested`) tell them apart. Once that exists: the live songs
+  of `user_requested` origin are checked against the Apple Music library and downloaded again in their studio
+  version. Step 1 here (live releases kept out) still applies to every new request.
+- **Length mismatches:** steps 2 and 3 approved as written.
+- **Explicit:** step 6's method stays open; not decided.
+- **Manual review answers** (the annotated list is kept in `docs/reviews/triage-review-2026-12-06.md`):
+  - *touch grass* (bbno$ feat. Yung Gravy): the match is right. MusicBrainz credits this one recording to "BABY GRAVY",
+    but it is on bbno$'s album *bag or die*. Not a mismatch to fix.
+  - Max Richter's *Solo Piano Music*: the matches are right. Max Richter wrote the pieces, Jeroen van Veen performs
+    them. The artist check should accept the performer of a recording whose work's composer is the tagged artist (or
+    the album artist), not report it.
+  - The 18 "recordings no longer in MusicBrainz": most are **in MusicBrainz** (found on musicbrainz.org) but not in
+    vault-raggae's local MusicBrainz store, which is older than them. So `tag-recording-unknown` means "not in the local
+    store": check musicbrainz.org (or refresh the store) before calling a match wrong. The operator's verdicts:
+    11 right (Eminem *One Shot 2 Shot*, 3 Motörhead *Orgasmatron* 40th anniversary tracks, 7 PeelingFlesh, The
+    Weeknd *Popular*, Prince Royce & Shakira *Deja vu*); Otis Redding *Tramp* is "Ooh Carla! Ooh Otis!"; wrong:
+    Pop Smoke *War (feat. Lil Tjay)*, shinigami *the ballad of baphomet* (feat. eddie guggs, probably not on
+    MusicBrainz), Disturbed *The Vengeful One* and Young Thug *Pelican Fly* (both in Unknown Artist: the file can be
+    renamed and moved to the right artist).
+  - The 162 several-field mismatches: most are YouTube downloads titled "Artist <separator> Song" ("-", "_", "|");
+    some matched the right recording but the duration differs. Step 5's title clean-up must take any of those
+    separators, and a YouTube download's duration check should be looser (their intros and outros).
+- **Kind:** a new field on every song, `music` by default. Alan Watts is `podcast`: never matched against MusicBrainz,
+  no lyrics, no covers from the Cover Art Archive, left out of the triage's Part 6.
+- **Manual Reviews tab (GUI):** a text file is not the way to review. A new **Manual Reviews** tab under **Tools**
+  lists every song that needs attention (tag mismatches, recordings not found, duplicates, live versions, and what the
+  triage reports for the operator) and lets the operator edit the fields (title, artist, album, MusicBrainz IDs, kind)
+  and mark an item done or wrong. The same pattern as the merge / duplicates queues of vision-lab, shared-tube and
+  panopticam: read those first and reuse their layout and actions.
+
+## To do after the Catalog Matching plan
+
+1. Steps 1-5 above (step 6 when the operator chooses a method).
+2. Apply the manual review answers: keep the right matches (no more reports for them), fix Otis Redding, re-match Pop
+   Smoke, shinigami, Disturbed, Young Thug (rename and move the last two out of Unknown Artist).
+3. Artist check: accept the performer when the tagged artist is the work's composer (Max Richter / Jeroen van Veen)
+   and a credit that differs on MusicBrainz for one recording of the right album (bbno$ / BABY GRAVY).
+4. `tag-recording-unknown`: look the MBID up on musicbrainz.org (rate-limited, one per song) before reporting it.
+5. Step 5's YouTube titles with any separator ("-", "_", "|"); a looser duration check for YouTube downloads.
+6. The `kind` field (music / podcast); Alan Watts filed as podcast and left out of matching.
+7. Live versions of the operator's own songs replaced by their studio version (after request origins, Catalog
+   Matching phase 4; checked against the Apple Music library).
+8. The Manual Reviews tab under Tools (after reading vision-lab, shared-tube and panopticam's queues).
