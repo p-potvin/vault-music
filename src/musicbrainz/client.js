@@ -19,9 +19,11 @@ class MusicBrainzClient {
         this.rps = options.rps !== undefined ? options.rps : (isOfficialMb ? 1 : 50);
         this.limiter = new RateLimiter(this.rps);
         this.cache = new Map();
+        this.requests = 0;      // requests made to the remote host (Catalog Matching counts its API calls)
     }
 
     async _getJson(url) {
+        this.requests += 1;
         return this.limiter.schedule(() => this._requestJson(url));
     }
 
@@ -82,6 +84,7 @@ class MusicBrainzClient {
     }
 
     async downloadImage(imageUrl, targetPath) {
+        this.requests += 1;
         return this.limiter.schedule(() => this._requestImage(imageUrl, targetPath));
     }
 

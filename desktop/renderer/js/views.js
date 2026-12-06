@@ -1,10 +1,11 @@
 /* Views other than track lists: Listen Now, Artists, Albums, Playlists, Search & Download, Requests, Downloads,
-   MusicBrainz. Each renders into #view; App (app.js) switches between them. */
+   Catalog Matching. Each renders into #view; App (app.js) switches between them. */
 (function () {
     const V = {};
     let pollTimer = null;
 
-    function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
+    let stream = null;            // the Catalog Matching job's server-sent events, closed with the view
+    function stopPolling() { clearInterval(pollTimer); pollTimer = null; if (stream) { stream.close(); stream = null; } }
     function poll(fn, ms) { stopPolling(); fn(); pollTimer = setInterval(() => { if (document.hasFocus()) fn(); }, ms); }
     V.stopPolling = stopPolling;
 
@@ -440,9 +441,7 @@
             <div class="panel"><div class="section-title">qBittorrent (8082) <small>category music</small></div><div id="dl-queue" class="muted">Loading…</div></div>
             <div class="panel"><div class="section-title">Finished <small>removed from qBittorrent, compressed, tagged</small></div><div id="dl-finished" class="muted">…</div>
                 <div class="row"><button class="btn" id="dl-post">Tag new downloads now (MusicBrainz)</button></div></div>
-            <div class="panel"><div class="section-title">Library compression <small>AAC 128k · lossy ≤ 160k and files that would not shrink are left alone</small></div>
-                <div class="row"><button class="btn" id="cmp-dry">Estimate</button><button class="btn btn-danger" id="cmp-apply" disabled>Compress the library…</button></div>
-                <div id="cmp-out" class="muted"></div></div>`;
+`;
         const draw = async () => {
             try {
                 const q = await api('/api/v1/downloads/queue?category=music');
@@ -467,82 +466,114 @@
             catch (e) { showToast(e.message, 'error'); }
             el('dl-post').disabled = false;
         };
-        let estimate = null;
-        el('cmp-dry').onclick = async () => {
-            el('cmp-out').textContent = 'Reading every song (about 15 s)…';
-            try {
-                estimate = await api('/api/v1/library/compress', { method: 'POST', body: { dryRun: true }, timeout: 300000 });
-                el('cmp-out').innerHTML = `${estimate.planned} of ${estimate.scanned} files would be compressed: ${formatBytes(estimate.bytesBefore)} → about ${formatBytes(estimate.bytesAfter)}
-                    (<b>${formatBytes(estimate.bytesSaved)}</b> saved); ${estimate.skipped} left alone.`;
-                el('cmp-apply').disabled = !estimate.planned;
-            } catch (e) { el('cmp-out').textContent = e.message; }
-        };
-        el('cmp-apply').onclick = async () => {
-            if (!estimate) return;
-            const ok = await showConfirmDialog(`Replace ${estimate.planned} files with AAC 128k copies? The originals are deleted (about ${formatBytes(estimate.bytesSaved)} freed). This cannot be undone.`, 'Compress the library', 'Compress', true);
-            if (!ok) return;
-            el('cmp-apply').disabled = true;
-            el('cmp-out').textContent = 'Compressing… (a few minutes)';
-            try {
-                const r = await api('/api/v1/library/compress', { method: 'POST', body: { dryRun: false }, timeout: 3600000 });
-                el('cmp-out').textContent = `${r.compressed} compressed, ${formatBytes(r.bytesSaved)} saved, ${r.errors.length} error(s).`;
-                await api('/api/v1/scan', { method: 'POST' }).catch(() => {});
-                App.reloadLibrary();
-            } catch (e) { el('cmp-out').textContent = e.message; }
-        };
     };
 
-    // ── MusicBrainz ──
+    // ── Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 1) ──
+    // Each button starts a job on the server (src/services/catalog-jobs.js) over every library song; a song's sidecar
+    // keeps what each step did, so a second press skips what is done. The log below follows the job live.
+    const CM_STEPS = {
+        entry: { head: 'Catalog entry', cell: (e) => !e ? '' : e.error ? (e.error === 'not found' ? `not found${e.api ? ' (API asked)' : ''}` : e.error)
+            : e.source === 'linked' ? 'already linked' : e.source === 'api' ? 'found · API call' : 'found · local' },
+        cover: { head: 'Cover art', cell: (c) => !c ? '' : c.ok ? `ok · ${({ local: 'folder picture', embedded: 'in the file', gateway: 'downloaded', caa: 'Cover Art Archive' })[c.source] || c.source}` : `failed: ${c.error || 'no cover'}` },
+        lyrics: { head: 'Lyrics', cell: (l) => !l ? '' : l.status === 'error' ? `failed: ${l.error || ''}` : l.status === 'unknown' ? 'not indexed yet'
+            : `${l.status}${l.status === 'instrumental' ? '' : ` · ${({ local: 'local', api: 'API request', kept: 'checked recently', none: 'none found' })[l.source] || l.source}`}` },
+        compress: { head: 'Compression', cell: (c) => !c ? '' : c.error ? `failed: ${c.error}` : c.action === 'compressed' ? `AAC 128k · ${formatBytes(c.before)} → ${formatBytes(c.after)}` : `left alone: ${c.reason || ''}` },
+        embed: { head: 'CLaMP 3', cell: (e) => !e ? '' : e.error ? `failed: ${e.error}` : e.queued ? 'queued' : 'embedded' },
+    };
+    const CM_FAILED = { entry: (e) => e && e.error, cover: (c) => c && !c.ok, lyrics: (l) => l && l.status === 'error', compress: (c) => c && c.error, embed: (e) => e && e.error };
+
     V.musicbrainz = function (params = {}) {
         const view = el('view');
-        view.innerHTML = `<h1 class="view-title">MusicBrainz</h1>
+        view.innerHTML = `<h1 class="view-title">Catalog Matching</h1>
             <div class="panel"><div class="section-title">Reference <small>vault-raggae's MusicBrainz mirror, then musicbrainz.org</small></div><dl class="kv" id="mb-status"></dl></div>
-            <div class="panel"><div class="section-title">Match one song</div>
-                <div class="row"><input class="input grow" id="mb-q" placeholder="Find a song in the library…" list="mb-dl"><datalist id="mb-dl"></datalist><button class="btn btn-primary" id="mb-go">Match</button></div>
-                <div id="mb-out"></div></div>
-            <div class="panel"><div class="section-title">Tag the library <small>.nfo / .json sidecars and cover art</small></div>
-                <div class="row"><input class="input" id="mb-limit" type="number" min="0" value="0" style="width:110px" title="0 = every song"><span class="muted">songs (0 = all)</span>
-                <label class="muted" title="Songs already linked in their folder's album.json are skipped unless this is on"><input type="checkbox" id="mb-force"> relink songs already linked</label>
-                <button class="btn" id="mb-populate">Start</button></div><div id="mb-job" class="muted"></div></div>`;
-        const pickById = new Map();
-        el('mb-dl').innerHTML = LIB.items.slice(0, 4000).map(t => {
-            const label = `${musicTitleOf(t)} — ${t.artist || ''}`;
-            pickById.set(label, t);
-            return `<option value="${escapeHtml(label)}"></option>`;
-        }).join('');
+            <div class="panel"><div class="section-title">Catalog Matching <small>every song under the library; songs already done are skipped</small></div>
+                <div class="row">
+                    <button class="btn btn-primary" data-job="tag-new" title="Songs never matched: catalog entry, cover art and lyrics">Tag New Songs</button>
+                    <button class="btn" data-job="retag" title="Every song matched again, album.json links ignored">Re-Tag Whole Library</button>
+                    <button class="btn" data-job="lyrics" title="Songs with no lyrics yet, or missing ones not looked at for 30 days (instrumentals and synced ones stay)">Match Lyrics</button>
+                    <button class="btn" data-job="covers" title="Album folders without a cover">Download Cover Art</button>
+                </div></div>
+            <div class="panel"><div class="section-title">File Processing <small>AAC 128k · lossy ≤ 160k and files that would not shrink are left alone</small></div>
+                <div class="row">
+                    <button class="btn" data-job="compress" title="Songs never compressed">Compress Songs</button>
+                    <button class="btn" data-job="embed" title="Songs without a CLaMP 3 vector (vault-raggae)">Embed Songs</button>
+                </div></div>
+            <div class="panel"><div class="row"><div class="section-title grow" id="cm-title">Job log</div>
+                    <label class="muted"><input type="checkbox" id="cm-errors"> errors only</label>
+                    <button class="btn btn-sm" id="cm-cancel" disabled>Cancel</button></div>
+                <div class="chips" id="cm-totals"></div>
+                <div id="cm-log" class="cm-log"><div class="muted">No job yet.</div></div></div>`;
         const status = async () => {
             try {
                 const s = await api('/api/v1/metadata/status');
                 el('mb-status').innerHTML = [
                     ['Mirror', s.localDbAvailable ? `online · ${s.localDbPath}` : 'offline'],
                     ['Fallback', s.remoteHost],
-                    ['Job', s.isRunning ? `running: ${s.processed}/${s.total} (${s.matched} matched, ${s.alreadyLinked || 0} already linked)` : (s.lastRun ? `last run ${new Date(s.lastRun).toLocaleString()}` : 'idle')],
-                    ['Current', s.currentTrack || '—'],
                 ].map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('');
-                el('mb-job').textContent = s.isRunning ? `${s.processed}/${s.total} · ${s.matched} matched · ${s.alreadyLinked || 0} already linked · ${s.coversDownloaded} covers · ${s.nfosWritten} nfo` : '';
             } catch (e) { el('mb-status').innerHTML = `<dt>Error</dt><dd>${escapeHtml(e.message)}</dd>`; }
         };
-        poll(status, 3000);
-        const match = async (track) => {
-            el('mb-out').innerHTML = '<div class="muted">Matching…</div>';
+        status();
+
+        let job = null;
+        let rows = [];
+        const totals = (t, j = job) => {
+            if (!t) { el('cm-totals').innerHTML = ''; return; }
+            const left = Math.max(0, t.todo - t.done - t.failed);
+            el('cm-totals').innerHTML = [
+                [`${t.done + t.failed} / ${t.todo}`, j && !j.finishedAt ? `${left} left` : j && j.cancelled ? 'cancelled' : 'finished'],
+                [t.done, 'done'], [t.skipped, 'skipped (already done)'], [t.failed, 'failed'], [t.apiCalls, 'API calls'],
+            ].map(([n, k]) => `<span class="chip${k === 'failed' && n ? ' cm-bad' : ''}"><b>${escapeHtml(String(n))}</b> ${escapeHtml(k)}</span>`).join('');
+        };
+        const busy = (on) => {
+            view.querySelectorAll('[data-job]').forEach(b => { b.disabled = on; });
+            el('cm-cancel').disabled = !on;
+        };
+        const rowHtml = (r, steps) => {
+            const bad = !!r.error || steps.some(k => CM_FAILED[k](r.steps[k]));
+            return `<tr class="${bad ? 'cm-bad' : ''}" data-bad="${bad ? 1 : 0}"><td class="clip" title="${escapeHtml(r.path)}">${escapeHtml(r.name)}</td>
+                ${steps.map(k => `<td class="clip" title="${escapeHtml(CM_STEPS[k].cell(r.steps[k]))}">${escapeHtml(CM_STEPS[k].cell(r.steps[k]))}</td>`).join('')}</tr>`;
+        };
+        const drawLog = () => {
+            if (!job) return;
+            const steps = job.steps || [];
+            el('cm-title').textContent = `${job.label} · started ${new Date(job.startedAt).toLocaleTimeString()}`;
+            const shown = el('cm-errors').checked ? rows.filter(r => r.error || steps.some(k => CM_FAILED[k](r.steps[k]))) : rows;
+            el('cm-log').innerHTML = shown.length ? `<table class="table"><thead><tr><th>Song</th>${steps.map(k => `<th>${CM_STEPS[k].head}</th>`).join('')}</tr></thead>
+                <tbody id="cm-body">${shown.slice(-3000).map(r => rowHtml(r, steps)).join('')}</tbody></table>` : `<div class="muted">${rows.length ? 'No errors.' : 'Waiting for the first song…'}</div>`;
+        };
+        el('cm-errors').onchange = drawLog;
+        const connect = () => {
+            if (stream) stream.close();
+            stream = new EventSource(`${window.SERVER}/api/v1/catalog/jobs/events`);
+            stream.addEventListener('job', (e) => { job = JSON.parse(e.data); if (job) { totals(job.totals); busy(!job.finishedAt); } });
+            stream.addEventListener('rows', (e) => { rows = JSON.parse(e.data) || []; drawLog(); });
+            stream.addEventListener('row', (e) => {
+                const r = JSON.parse(e.data);
+                rows.push(r);
+                const body = document.getElementById('cm-body');
+                const bad = r.error || (job.steps || []).some(k => CM_FAILED[k](r.steps[k]));
+                if (!body) drawLog();
+                else if (!el('cm-errors').checked || bad) body.insertAdjacentHTML('beforeend', rowHtml(r, job.steps || []));
+            });
+            stream.addEventListener('totals', (e) => { if (job) { job.totals = JSON.parse(e.data); totals(job.totals); } });
+            stream.addEventListener('end', (e) => { job = JSON.parse(e.data); totals(job.totals); busy(false); showToast(`${job.label}: ${job.totals.done} done, ${job.totals.failed} failed`, job.totals.failed ? 'error' : 'success'); });
+        };
+        const start = async (type, body = {}) => {
+            if (type === 'retag' && !await showConfirmDialog('Match every song in the library again, ignoring the links album.json already has? This asks the MusicBrainz reference for every song and can take a long time.', 'Re-Tag Whole Library', 'Re-tag')) return;
+            if (type === 'compress' && !await showConfirmDialog('Replace the songs that would shrink with AAC 128k copies? The originals are deleted. This cannot be undone.', 'Compress Songs', 'Compress', true)) return;
             try {
-                const r = await api('/api/v1/metadata/match-track', { method: 'POST', body: { trackId: track.id }, timeout: 60000 });
-                const m = r.match || r.metadata || r;
-                const rows = ['title', 'artist', 'album', 'year', 'releaseYear', 'trackNumber', 'recordingMbid', 'releaseMbid', 'musicbrainzId', 'genres', 'source']
-                    .filter(k => m[k] !== undefined && m[k] !== null && m[k] !== '')
-                    .map(k => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(Array.isArray(m[k]) ? m[k].join(', ') : m[k])}</dd>`).join('');
-                el('mb-out').innerHTML = rows ? `<dl class="kv">${rows}</dl>` : `<pre class="mono muted">${escapeHtml(JSON.stringify(r, null, 2).slice(0, 2000))}</pre>`;
-            } catch (e) { el('mb-out').innerHTML = `<div class="muted">No match: ${escapeHtml(e.message)}</div>`; }
+                const r = await api('/api/v1/catalog/jobs', { method: 'POST', body: { type, ...body } });
+                job = r.job; rows = [];
+                totals(job.totals); busy(true); drawLog();
+                connect();
+            } catch (e) { showToast(e.message, 'error'); }
         };
-        el('mb-go').onclick = () => { const t = pickById.get(el('mb-q').value); if (t) match(t); else showToast('Pick a song from the list', 'error'); };
-        el('mb-populate').onclick = async () => {
-            const limit = parseInt(el('mb-limit').value, 10) || 0;
-            try { await api('/api/v1/metadata/populate', { method: 'POST', body: { limit, force: el('mb-force').checked } }); showToast('Tagging started', 'success'); status(); }
-            catch (e) { showToast(e.message, 'error'); }
-        };
+        view.querySelectorAll('[data-job]').forEach(b => { b.onclick = () => start(b.dataset.job); });
+        el('cm-cancel').onclick = async () => { try { await api('/api/v1/catalog/jobs/cancel', { method: 'POST' }); showToast('Stopping after the current album'); } catch (e) { showToast(e.message, 'error'); } };
+        connect();
+        // the song menu's "Match with MusicBrainz": that song, matched again
         if (params.trackId) {
-            const t = LIB.byId.get(params.trackId);
-            if (t) { el('mb-q').value = `${musicTitleOf(t)} — ${t.artist || ''}`; pickById.set(el('mb-q').value, t); match(t); }
+            start('tag', { trackIds: [params.trackId] });
         }
     };
 

@@ -141,6 +141,101 @@ class MetadataService {
         return { success: !!dl.success, url, source: 'caa' };
     }
 
+    /**
+     * Writes an album folder's cover (when missing), album.nfo / artist.nfo and album.json from its matched songs.
+     * `cover`: what the cover step did ({ ok, source, error }), null when it did not run (a cover is there, or no
+     * release). Used by populateLibrary and the Catalog Matching jobs (catalog-jobs.js).
+     */
+    async writeAlbum(albumDir, albumMatches, { downloadArt = true, writeNfo = true, writeJson = true } = {}) {
+        const out = { cover: null, coverDownloaded: false, nfoWritten: false };
+        if (albumMatches.length === 0) return out;
+        // A folder whose songs were all linked before: only a missing cover is fetched.
+        const unchanged = albumMatches.every(m => m.existing);
+        const primary = (albumMatches.find(m => !m.existing) || albumMatches[0]).metadata;
+        const albumTitle = primary.album || albumMatches[0].fileMeta.effectiveAlbum || path.basename(albumDir);
+        const artistName = primary.artist || albumMatches[0].fileMeta.effectiveArtist || path.basename(path.dirname(albumDir));
+        let coverUrl = '';
+
+        if (downloadArt && (primary.releaseMbid || primary.releaseGroupMbid)) {
+            const coverPath = path.join(albumDir, 'cover.jpg');
+            if (!fs.existsSync(coverPath)) {
+                try {
+                    const got = await this.fetchCover(primary.releaseMbid, primary.releaseGroupMbid, coverPath);
+                    out.cover = { ok: !!got.success, source: got.source || null, error: got.success ? null : `no cover (${got.status || 'none'})` };
+                    if (got.success) {
+                        coverUrl = got.url || '';
+                        out.coverDownloaded = true;
+                    }
+                } catch (err) {
+                    out.cover = { ok: false, source: null, error: err.message };
+                }
+            }
+        }
+        if (unchanged) return out;
+
+        if (writeNfo) {
+            const albumNfoPath = path.join(albumDir, 'album.nfo');
+            const nfoXml = generateAlbumNfo({
+                album: albumTitle,
+                artist: artistName,
+                year: primary.releaseYear,
+                releaseDate: primary.releaseDate,
+                genres: primary.genres,
+                releaseMbid: primary.releaseMbid,
+                artistMbid: primary.artistMbid,
+                coverUrl
+            });
+            fs.writeFileSync(albumNfoPath, nfoXml, 'utf8');
+            out.nfoWritten = true;
+
+            const artistDir = path.dirname(albumDir);
+            const artistNfoPath = path.join(artistDir, 'artist.nfo');
+            if (!fs.existsSync(artistNfoPath)) {
+                const artistXml = generateArtistNfo({
+                    artist: artistName,
+                    artistSortName: primary.artistSortName,
+                    artistMbid: primary.artistMbid,
+                    artistCountry: primary.artistCountry,
+                    genres: primary.genres
+                });
+                fs.writeFileSync(artistNfoPath, artistXml, 'utf8');
+            }
+        }
+
+        if (writeJson) {
+            const albumJsonPath = path.join(albumDir, 'album.json');
+            // Entries for files this run did not process (a limited run, files outside the scan) stay.
+            let previous = [];
+            try { previous = JSON.parse(fs.readFileSync(albumJsonPath, 'utf8')).tracks || []; } catch (_) {}
+            const processed = new Set(albumMatches.map(m => path.basename(m.filePath).toLowerCase()));
+            const kept = previous.filter(t => !processed.has(String(t.file || '').toLowerCase()));
+            const albumData = {
+                album: albumTitle,
+                artist: artistName,
+                year: primary.releaseYear,
+                releaseDate: primary.releaseDate,
+                genres: primary.genres,
+                musicbrainz: {
+                    releaseMbid: primary.releaseMbid,
+                    releaseGroupMbid: primary.releaseGroupMbid,
+                    artistMbid: primary.artistMbid
+                },
+                tracks: kept.concat(albumMatches.map(m => ({
+                    file: path.basename(m.filePath),
+                    title: m.metadata.title,
+                    artist: m.metadata.artist,
+                    trackNumber: m.metadata.trackNumber,
+                    discNumber: m.metadata.discNumber || null,
+                    recordingMbid: m.metadata.recordingMbid,
+                    releaseMbid: m.metadata.releaseMbid || null,
+                    releaseGroupMbid: m.metadata.releaseGroupMbid || null
+                })))
+            };
+            fs.writeFileSync(albumJsonPath, JSON.stringify(albumData, null, 2), 'utf8');
+        }
+        return out;
+    }
+
     async populateLibrary(tracks, { downloadArt = true, writeNfo = true, writeJson = true, force = false } = {}) {
         if (this.status.isRunning) return { error: 'Population job is already running' };
 
@@ -188,88 +283,9 @@ class MetadataService {
 
                 // Process Album Art & NFOs
                 for (const [albumDir, albumMatches] of albumTracksMap.entries()) {
-                    if (albumMatches.length === 0) continue;
-                    // A folder whose songs were all linked before: only a missing cover is fetched.
-                    const unchanged = albumMatches.every(m => m.existing);
-                    const primary = (albumMatches.find(m => !m.existing) || albumMatches[0]).metadata;
-                    const albumTitle = primary.album || albumMatches[0].fileMeta.effectiveAlbum || path.basename(albumDir);
-                    const artistName = primary.artist || albumMatches[0].fileMeta.effectiveArtist || path.basename(path.dirname(albumDir));
-                    let coverUrl = '';
-
-                    if (downloadArt && (primary.releaseMbid || primary.releaseGroupMbid)) {
-                        const coverPath = path.join(albumDir, 'cover.jpg');
-                        if (!fs.existsSync(coverPath)) {
-                            try {
-                                const got = await this.fetchCover(primary.releaseMbid, primary.releaseGroupMbid, coverPath);
-                                if (got.success) {
-                                    coverUrl = got.url || '';
-                                    this.status.coversDownloaded++;
-                                }
-                            } catch (_) {}
-                        }
-                    }
-                    if (unchanged) continue;
-
-                    if (writeNfo) {
-                        const albumNfoPath = path.join(albumDir, 'album.nfo');
-                        const nfoXml = generateAlbumNfo({
-                            album: albumTitle,
-                            artist: artistName,
-                            year: primary.releaseYear,
-                            releaseDate: primary.releaseDate,
-                            genres: primary.genres,
-                            releaseMbid: primary.releaseMbid,
-                            artistMbid: primary.artistMbid,
-                            coverUrl
-                        });
-                        fs.writeFileSync(albumNfoPath, nfoXml, 'utf8');
-                        this.status.nfosWritten++;
-
-                        const artistDir = path.dirname(albumDir);
-                        const artistNfoPath = path.join(artistDir, 'artist.nfo');
-                        if (!fs.existsSync(artistNfoPath)) {
-                            const artistXml = generateArtistNfo({
-                                artist: artistName,
-                                artistSortName: primary.artistSortName,
-                                artistMbid: primary.artistMbid,
-                                artistCountry: primary.artistCountry,
-                                genres: primary.genres
-                            });
-                            fs.writeFileSync(artistNfoPath, artistXml, 'utf8');
-                        }
-                    }
-
-                    if (writeJson) {
-                        const albumJsonPath = path.join(albumDir, 'album.json');
-                        // Entries for files this run did not process (a limited run, files outside the scan) stay.
-                        let previous = [];
-                        try { previous = JSON.parse(fs.readFileSync(albumJsonPath, 'utf8')).tracks || []; } catch (_) {}
-                        const processed = new Set(albumMatches.map(m => path.basename(m.filePath).toLowerCase()));
-                        const kept = previous.filter(t => !processed.has(String(t.file || '').toLowerCase()));
-                        const albumData = {
-                            album: albumTitle,
-                            artist: artistName,
-                            year: primary.releaseYear,
-                            releaseDate: primary.releaseDate,
-                            genres: primary.genres,
-                            musicbrainz: {
-                                releaseMbid: primary.releaseMbid,
-                                releaseGroupMbid: primary.releaseGroupMbid,
-                                artistMbid: primary.artistMbid
-                            },
-                            tracks: kept.concat(albumMatches.map(m => ({
-                                file: path.basename(m.filePath),
-                                title: m.metadata.title,
-                                artist: m.metadata.artist,
-                                trackNumber: m.metadata.trackNumber,
-                                discNumber: m.metadata.discNumber || null,
-                                recordingMbid: m.metadata.recordingMbid,
-                                releaseMbid: m.metadata.releaseMbid || null,
-                                releaseGroupMbid: m.metadata.releaseGroupMbid || null
-                            })))
-                        };
-                        fs.writeFileSync(albumJsonPath, JSON.stringify(albumData, null, 2), 'utf8');
-                    }
+                    const out = await this.writeAlbum(albumDir, albumMatches, { downloadArt, writeNfo, writeJson });
+                    if (out.coverDownloaded) this.status.coversDownloaded++;
+                    if (out.nfoWritten) this.status.nfosWritten++;
                 }
             } finally {
                 this.status.isRunning = false;

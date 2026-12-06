@@ -460,3 +460,8 @@ body.nav-collapsed #nav { position: relative; z-index: 30; }   /* the flyouts pa
 body.nav-collapsed .nav-search { padding: 0 6px 6px; align-items: center; }
 body.nav-collapsed .nav-search__box { width: 40px; justify-content: center; padding: 0; }
 body.nav-collapsed .nav-search__box input, body.nav-collapsed .nav-search__box small, body.nav-collapsed .nav-search__opts { display: none; }
+
+/* Catalog Matching job log (views.js V.musicbrainz) */
+.cm-log { max-height: 60vh; overflow: auto; }
+.cm-log .table td.clip { max-width: 320px; }
+.cm-log tr.cm-bad td, .chip.cm-bad { color: var(--vault-danger); }

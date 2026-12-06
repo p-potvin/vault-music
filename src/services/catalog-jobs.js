@@ -1,0 +1,331 @@
+/**
+ * Catalog Matching jobs (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 1): the buttons of the desktop app's Catalog
+ * Matching tab. One job at a time, over every library song (G:\Music without its dot folders and the Apple Music
+ * backup, as the library scan reads it). Each song's sidecar keeps what each step did (`pipeline`,
+ * pipeline-record.js), so a second press skips what is done.
+ *
+ *   tag-new     songs with no `pipeline.matched` (or a failed one): catalog entry, cover art, lyrics
+ *   retag       every song, matched again (album.json links ignored)
+ *   tag         the songs given (`paths`), matched again (the song menu's "Match with MusicBrainz")
+ *   lyrics      no `pipeline.lyrics`, or missing / plain / untagged / failed and older than LYRICS_RETRY_DAYS
+ *   covers      album folders with a song whose `pipeline.cover` is not ok
+ *   compress    no `pipeline.compressed` (AAC 128k, the compression service's rules)
+ *   embed       no `pipeline.embedded` (CLaMP 3 through vault-raggae), or one still queued / failed
+ *
+ * A job emits `row` (one per song: what each step did), `totals` and `end`; the route relays them as server-sent
+ * events (routes/catalog.js) and keeps the rows of the last job for a page opened later.
+ */
+
+const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
+const config = require('../config');
+const record = require('./pipeline-record');
+
+const LYRICS_RETRY_DAYS = 30;                 // vault-raggae's LRCLIB_RETRY_DAYS
+const FOLDER_PICTURE = /^(cover|folder|front)\.(jpe?g|png)$/i;
+
+const JOBS = {
+    'tag-new': { label: 'Tag New Songs', steps: ['entry', 'cover', 'lyrics'] },
+    retag: { label: 'Re-Tag Whole Library', steps: ['entry', 'cover', 'lyrics'], force: true },
+    tag: { label: 'Match songs', steps: ['entry', 'cover', 'lyrics'], force: true },
+    lyrics: { label: 'Match Lyrics', steps: ['lyrics'] },
+    covers: { label: 'Download Cover Art', steps: ['cover'] },
+    compress: { label: 'Compress Songs', steps: ['compress'] },
+    embed: { label: 'Embed Songs', steps: ['embed'] },
+};
+
+const daysAgo = (iso) => (Date.now() - Date.parse(iso || 0)) / 86400e3;
+
+/** Whether a song still needs this job, from its pipeline block. */
+function needs(type, p) {
+    switch (type) {
+        case 'tag-new': return !p.matched || !!p.matched.error;
+        case 'retag': case 'tag': return true;
+        case 'lyrics': {
+            const l = p.lyrics;
+            if (!l) return true;
+            if (l.status === 'synced' || l.status === 'instrumental') return false;
+            return daysAgo(l.at) > LYRICS_RETRY_DAYS;
+        }
+        case 'covers': return !p.cover || !p.cover.ok;
+        case 'compress': return !p.compressed || !!p.compressed.error;
+        case 'embed': return !p.embedded || !!p.embedded.queued || !!p.embedded.error;
+        default: return false;
+    }
+}
+
+function groupByFolder(files) {
+    const out = new Map();
+    for (const f of files) {
+        const d = path.dirname(f);
+        if (!out.has(d)) out.set(d, []);
+        out.get(d).push(f);
+    }
+    return out;
+}
+
+class CatalogJobs extends EventEmitter {
+    constructor({ libraryService, metadataService, compression, covers = null, raggaeUrl = config.RAGGAE_URL,
+        fetchImpl = globalThis.fetch, pipeline = record } = {}) {
+        super();
+        this.library = libraryService;
+        this.metadata = metadataService;
+        this.compression = compression;
+        this.covers = covers;                  // CoverService: whether a song carries a picture
+        this.raggaeUrl = raggaeUrl.replace(/\/$/, '');
+        this.fetch = fetchImpl;
+        this.pipeline = pipeline;
+        this.job = null;                       // the running job, or the last one
+        this.setMaxListeners(50);
+    }
+
+    static get types() { return JOBS; }
+
+    get running() { return !!(this.job && !this.job.finishedAt); }
+
+    /** The current (or last) job without its rows, or null. */
+    summary() {
+        if (!this.job) return null;
+        const { rows, ...rest } = this.job;
+        return { ...rest, rows: rows.length };
+    }
+
+    /** Library songs on this PC (a remote library's songs are read-only). */
+    songs() {
+        return (this.library.tracks || []).filter(t => t.filePath && !t.remote).map(t => t.filePath);
+    }
+
+    /**
+     * Starts a job; returns its summary. Throws when one is running or the type is unknown. `paths` / `trackIds`
+     * (library ids): the songs of a `tag` job.
+     */
+    start(type, { paths = [], trackIds = [] } = {}) {
+        if (trackIds.length && this.library.getTrack) {
+            paths = paths.concat(trackIds.map(id => this.library.getTrack(id)).filter(t => t && !t.remote && t.filePath).map(t => t.filePath));
+        }
+        if (!JOBS[type]) throw Object.assign(new Error(`unknown job: ${type}`), { status: 400 });
+        if (this.running) throw Object.assign(new Error(`${this.job.label} is running`), { status: 409 });
+        const all = type === 'tag' ? paths.filter(p => typeof p === 'string' && fs.existsSync(p)) : this.songs();
+        if (type === 'tag' && !all.length) throw Object.assign(new Error('no song to match'), { status: 400 });
+        const todo = all.filter(f => needs(type, this.pipeline.get(f)));
+        this.job = {
+            id: Date.now().toString(36), type, label: JOBS[type].label, steps: JOBS[type].steps,
+            startedAt: new Date().toISOString(), finishedAt: null, cancelled: false,
+            totals: { songs: all.length, todo: todo.length, done: 0, skipped: all.length - todo.length, failed: 0, apiCalls: 0 },
+            rows: [],
+        };
+        const job = this.job;
+        this.emit('totals', job.totals);
+        this._run(job, todo).catch((err) => { job.error = err.message; })
+            .finally(() => {
+                job.finishedAt = new Date().toISOString();
+                this.emit('totals', job.totals);
+                this.emit('end', this.summary());
+            });
+        return this.summary();
+    }
+
+    cancel() {
+        if (!this.running) return false;
+        this.job.cancelled = true;
+        return true;
+    }
+
+    _row(job, file, steps, error = null) {
+        const row = { n: job.rows.length + 1, path: file, name: path.basename(file), steps, error };
+        job.rows.push(row);
+        if (error) job.totals.failed += 1;
+        else job.totals.done += 1;
+        this.emit('row', row);
+        this.emit('totals', job.totals);
+    }
+
+    async _run(job, todo) {
+        if (job.type === 'compress') return this._compress(job, todo);
+        if (job.type === 'embed') return this._embed(job, todo);
+        for (const [dir, files] of groupByFolder(todo)) {
+            if (job.cancelled) return;
+            try {
+                if (job.type === 'lyrics') await this._lyricsOnly(job, files);
+                else if (job.type === 'covers') await this._coversOnly(job, dir, files);
+                else await this._tag(job, dir, files);
+            } catch (err) {
+                for (const f of files) this._row(job, f, {}, err.message.slice(0, 300));
+            }
+        }
+    }
+
+    // ── catalog entry, cover, lyrics ──
+
+    async _tag(job, dir, files) {
+        const force = !!JOBS[job.type].force;
+        const sidecars = new Map();
+        const matches = [];
+        const entry = new Map();
+        for (const f of files) {
+            if (job.cancelled) return;
+            const before = this.metadata.client.requests || 0;
+            let m = force ? null : this.metadata.linkedEntry(f, sidecars);
+            let source = 'linked';
+            let error = null;
+            if (!m) {
+                try {
+                    m = await this.metadata.matchSingleTrack(f);
+                    source = m.source === 'local_db' ? 'local' : m.source === 'musicbrainz_api' ? 'api' : 'none';
+                } catch (err) {
+                    m = null;
+                    error = err.message;
+                }
+            }
+            const calls = (this.metadata.client.requests || 0) - before;
+            job.totals.apiCalls += calls;
+            if (m && m.metadata) {
+                matches.push(m);
+                entry.set(f, { source, mbid: m.metadata.recordingMbid || null, error: null, api: calls > 0 });
+            } else {
+                entry.set(f, { source: calls > 0 ? 'api' : 'local', mbid: null, error: error || 'not found', api: calls > 0 });
+            }
+        }
+        const album = matches.length ? await this.metadata.writeAlbum(dir, matches) : { cover: null };
+        const cover = await this._coverState(dir, files, album.cover);
+        if (cover.source === 'caa') job.totals.apiCalls += 1;
+        const lyrics = await this._lyrics(files, force);
+        for (const r of lyrics.values()) if (r.source === 'api') job.totals.apiCalls += 1;
+        for (const f of files) {
+            const e = entry.get(f);
+            const l = lyrics.get(f);
+            this.pipeline.set(f, 'matched', { source: e.source, mbid: e.mbid, error: e.error });
+            this.pipeline.set(f, 'cover', cover);
+            if (l && l.status !== 'unknown') this.pipeline.set(f, 'lyrics', l);
+            this._row(job, f, { entry: e, cover, lyrics: l || null }, e.error);
+        }
+    }
+
+    /**
+     * The album folder's cover: a picture beside the songs (local), a song carrying one (embedded), or what the cover
+     * fetch just did (`fetched`: gateway = vault-raggae's kept cover or its Cover Art Archive fetch, caa = the archive
+     * asked directly). Not ok when there is none.
+     */
+    async _coverState(dir, files, fetched = null) {
+        let names = [];
+        try { names = fs.readdirSync(dir); } catch (_) { }
+        if (fetched && fetched.ok) return { ok: true, source: fetched.source || 'gateway', error: null };
+        if (names.some(n => FOLDER_PICTURE.test(n))) return { ok: true, source: 'local', error: null };
+        if (this.covers) {
+            for (const f of files) if (await this.covers.hasPicture(f)) return { ok: true, source: 'embedded', error: null };
+        }
+        return { ok: false, source: fetched ? fetched.source : null, error: (fetched && fetched.error) || 'no cover' };
+    }
+
+    async _coversOnly(job, dir, files) {
+        let cover = await this._coverState(dir, files);
+        if (!cover.ok) {
+            const album = this._albumRelease(dir);
+            if (album.release || album.group) {
+                let got;
+                try { got = await this.metadata.fetchCover(album.release, album.group, path.join(dir, 'cover.jpg')); } catch (err) { got = { success: false, error: err.message }; }
+                if (got.source === 'caa') job.totals.apiCalls += 1;
+                cover = got.success ? { ok: true, source: got.source || 'gateway', error: null }
+                    : { ok: false, source: got.source || null, error: got.error || `no cover for this release (${got.status || 'none'})` };
+            } else {
+                cover = { ok: false, source: null, error: 'no release in album.json: tag the songs first' };
+            }
+        }
+        for (const f of files) {
+            this.pipeline.set(f, 'cover', cover);
+            this._row(job, f, { cover }, cover.ok ? null : cover.error);
+        }
+    }
+
+    _albumRelease(dir) {
+        let data = null;
+        try { data = JSON.parse(fs.readFileSync(path.join(dir, 'album.json'), 'utf8')); } catch (_) { return {}; }
+        const mb = data.musicbrainz || {};
+        const t = (data.tracks || []).find(x => x.releaseMbid) || {};
+        return { release: mb.releaseMbid || t.releaseMbid || null, group: mb.releaseGroupMbid || t.releaseGroupMbid || null };
+    }
+
+    /** vault-raggae's lyrics step for these songs (POST /v1/music/lyrics/check, 50 a call): path -> result. */
+    async _lyrics(files, force = false) {
+        const out = new Map();
+        for (let i = 0; i < files.length; i += 50) {
+            const part = files.slice(i, i + 50);
+            try {
+                const r = await this.fetch(`${this.raggaeUrl}/v1/music/lyrics/check`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
+                    body: JSON.stringify({ paths: part, force }),
+                    signal: AbortSignal.timeout(10 * 60 * 1000),
+                });
+                if (!r.ok) throw new Error(r.status === 404 ? 'the gateway has no lyrics check (vault-raggae older than 0.53.0)' : `lyrics check: HTTP ${r.status}`);
+                const items = (await r.json()).items || [];
+                for (const it of items) out.set(it.path, { status: it.status, source: it.source, error: it.error || null });
+            } catch (err) {
+                for (const f of part) out.set(f, { status: 'error', source: 'none', error: err.message.slice(0, 200) });
+            }
+        }
+        return out;
+    }
+
+    async _lyricsOnly(job, files) {
+        const lyrics = await this._lyrics(files);
+        for (const f of files) {
+            const l = lyrics.get(f) || { status: 'error', source: 'none', error: 'no answer' };
+            if (l.source === 'api') job.totals.apiCalls += 1;
+            if (l.status !== 'unknown') this.pipeline.set(f, 'lyrics', l);
+            const error = l.status === 'error' ? l.error : l.status === 'unknown' ? 'not in the media index yet' : null;
+            this._row(job, f, { lyrics: l }, error);
+        }
+    }
+
+    // ── file processing ──
+
+    async _compress(job, todo) {
+        let changed = false;
+        for (const f of todo) {
+            if (job.cancelled) break;
+            const r = await this.compression.compressFile(f);
+            const file = r.output && r.action === 'compressed' ? r.output : f;
+            const value = r.action === 'error'
+                ? { action: 'error', error: r.reason }
+                : { action: r.action, codec: r.action === 'compressed' ? 'aac' : null, kbps: r.action === 'compressed' ? 128 : null,
+                    reason: r.reason, before: r.before || null, after: r.after || null, error: null };
+            if (r.action === 'compressed') changed = true;
+            this.pipeline.set(file, 'compressed', value);
+            this._row(job, file, { compress: value }, r.action === 'error' ? r.reason : null);
+        }
+        if (changed && this.library.scanLibrary) this.library.scanLibrary();
+    }
+
+    async _embed(job, todo) {
+        const post = async (route, body, timeout) => {
+            const r = await this.fetch(`${this.raggaeUrl}${route}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
+                body: JSON.stringify(body),
+                signal: AbortSignal.timeout(timeout),
+            });
+            if (!r.ok) throw new Error(`${route}: HTTP ${r.status}`);
+            return r.json();
+        };
+        for (let i = 0; i < todo.length; i += 200) {
+            if (job.cancelled) return;
+            const part = todo.slice(i, i + 200);
+            try {
+                const known = await post('/v1/songs/embedded', { paths: part }, 60000);
+                const missing = new Set(known.missing || []);
+                if (missing.size) await post('/v1/songs/ingest', { paths: [...missing] }, 30000);
+                for (const f of part) {
+                    const value = missing.has(f) ? { model: 'clamp3', queued: true, error: null } : { model: 'clamp3', queued: false, error: null };
+                    this.pipeline.set(f, 'embedded', value);
+                    this._row(job, f, { embed: value });
+                }
+            } catch (err) {
+                for (const f of part) this._row(job, f, { embed: { error: err.message } }, err.message.slice(0, 200));
+            }
+        }
+    }
+}
+
+module.exports = { CatalogJobs, needs, JOBS, LYRICS_RETRY_DAYS };
