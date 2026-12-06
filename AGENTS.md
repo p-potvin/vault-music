@@ -233,6 +233,30 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   - Macros: a bare `name:` saved in `SETTINGS.searchMacros` (`{ name: text }`) is parsed in place (a macro holds no
     macro; a name that is already a key, scope or mode is refused). Saved and deleted from the pill's menu.
 
+## The web app's routes for the desktop renderer (docs/PLAN-20261206-WEB-REDESIGN.md, step 1, 1.24.0)
+
+- `/api/v1/app/*` (src/routes/app.js, tailnet only) do on the server what the desktop's main process does through
+  `window.vm`: `GET library` (desktop/src/library.js `mergeLibrary` with `browser: true`: never `local`, the song's
+  picture as `/api/v1/app/art/<vw_id>`), `POST listening {paths}`, `POST plays {path, kind: play|skip}`,
+  `GET info?path=`, `PUT playback {path, playback}`, `GET/PUT settings`.
+- Plays, skips, playback options and Song Info live in one module, desktop/src/song-store.js, used by main.js and
+  these routes alike (the same sidecar rules as vault-explorer).
+- A path must be a song of the library (matched case-insensitively against the scan): nothing else is read or written.
+- Shared settings (`data/shared-settings.json`, `SHARED_SETTINGS_PATH`): `favorites`, `appleFavoritesImported`,
+  `playlistCovers`, `pinnedPlaylists`, `searchMacros`, `notForMePrompt`. Other keys are per device and ignored;
+  `null` removes a key.
+- Step 2 (1.25.0, desktop 0.20.0): **the web app is the desktop renderer at `/app/`** (src/routes/web-app.js serves
+  desktop/renderer, its index.html with a viewport, js/history-event.js and js/vm-web.js put in front). vm-web.js is
+  `window.vm` over the routes above; Electron never loads it (it returns at once when the preload gave one).
+  - Items carry `sidecar` (its sidecar can be reached: on disk in the desktop, through the server in the browser);
+    plays, Song Info and song options gate on it, not on `local` (played from disk).
+  - Absent in the browser, so the renderer leaves them out: "Show in Explorer", the taskbar, global shortcuts (the
+    Media Session handles lock screen / headset), "Server address…"; the window buttons are hidden (`.is-web`).
+    Playlist covers chosen in the desktop app are files on that PC: the web app shows the album collage instead.
+  - History: js/history-event.js (UMD) builds the anonymized event for both; the browser queues it in localStorage
+    while the PC does not answer (`device: web`, `source: vault-music-web`).
+  - Edit the renderer once: the desktop and the web app are the same files.
+
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
 - Some taggers write ID3v2.3 UTF-16 text big-endian behind a little-endian byte-order mark, so every reader (ffmpeg,

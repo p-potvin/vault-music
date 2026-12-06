@@ -91,7 +91,7 @@
     }
 
     async function loadListening(items = LIB.items) {
-        const local = items.filter(i => i.local);
+        const local = items.filter(i => i.sidecar);
         for (const it of local) if (it.plays_local === undefined) applyListening(it, null);
         const paths = local.map(i => i.path);
         for (let i = 0; i < paths.length; i += 400) {
@@ -319,7 +319,7 @@
         });
         // settings: the server address, and whether a skip may offer "Not for me?" (operator, Tue 01 Dec 2026)
         el('btn-settings').addEventListener('click', (e) => showMenu(e, [
-            { label: 'Server address…', icon: 'settings', onClick: openSettings },
+            ...(window.vm.isWeb ? [] : [{ label: 'Server address…', icon: 'settings', onClick: openSettings }]),
             { label: 'Offer "Not for me?" after a skip', check: SETTINGS.notForMePrompt !== false, onClick: async () => {
                 SETTINGS.notForMePrompt = SETTINGS.notForMePrompt === false;
                 await saveSettings();

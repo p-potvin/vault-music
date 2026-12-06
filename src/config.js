@@ -74,6 +74,8 @@ module.exports = {
     DURATIONS_PATH: process.env.DURATIONS_PATH || path.join(__dirname, '..', 'data', 'durations.json'),
     // one JSON line per finished import (finish-service.js), poll and hook alike; read by scripts/triage.js
     FINISH_OUTCOMES_PATH: process.env.FINISH_OUTCOMES_PATH || path.join(__dirname, '..', 'data', 'finish-outcomes.jsonl'),
+    // the settings every device shares (favorites, playlist covers, search macros): src/routes/app.js
+    SHARED_SETTINGS_PATH: process.env.SHARED_SETTINGS_PATH || path.join(__dirname, '..', 'data', 'shared-settings.json'),
     REQUESTS_PATH: process.env.REQUESTS_PATH || path.join(__dirname, '..', 'data', 'requests.json'),
     REQUESTS_MAX_ARTIST_ALBUMS: parseInt(process.env.REQUESTS_MAX_ARTIST_ALBUMS, 10) || 15,
 

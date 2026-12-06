@@ -79,7 +79,8 @@
     function artOf(it) { return it.artFile ? fileUrl(it.artFile) : (it.coverUrl || null); }
     function coverParts(key, items) {
         const assigned = SETTINGS.playlistCovers || {};
-        if (key && assigned[key]) return { kind: 'image', srcs: [fileUrl(assigned[key])] };
+        // a cover chosen in the desktop app is a file on that PC: the web app shows the albums' instead
+        if (key && assigned[key] && !window.vm.isWeb) return { kind: 'image', srcs: [fileUrl(assigned[key])] };
         const byAlbum = new Map();
         for (const it of items || []) {
             const art = artOf(it);
@@ -307,7 +308,7 @@
             'sep',
             { label: 'Song Info', icon: 'info', onClick: () => SongInfo.open(item, playable) },
             { label: 'Match with MusicBrainz', icon: 'database', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
-            { label: 'Show in Explorer', icon: 'folder-open', onClick: () => window.vm.showInFolder(item.path) },
+            ...(window.vm.showInFolder ? [{ label: 'Show in Explorer', icon: 'folder-open', onClick: () => window.vm.showInFolder(item.path) }] : []),
         );
         showMenu(ev, items);
     }

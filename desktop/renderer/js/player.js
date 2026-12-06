@@ -138,7 +138,7 @@
         bumpSidecar(item, kind);
     }
     function bumpSidecar(item, kind) {
-        if (!item.local) return;           // a streamed song's sidecar is on the server's disk, not ours
+        if (!item.sidecar) return;         // a song streamed to another PC: its sidecar is out of reach
         const call = kind === 'skip' ? window.vm.recordSkip : window.vm.recordPlay;
         Promise.resolve(call(item.path)).then((listening) => {
             if (listening) window.dispatchEvent(new CustomEvent('vault-music-listening', { detail: { path: item.path, listening } }));
