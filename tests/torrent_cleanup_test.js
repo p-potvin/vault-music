@@ -109,7 +109,7 @@ async function main() {
     ].sort(), 'the lost race was removed by claimFinished; "by hand" left; reject removes its own torrent');
     assert.deepStrictEqual(triaged, [['22222222', 'reject', H('e')], ['33333333', 'fail', null]]);
     assert.strictEqual(requests[0].stuckRetries, 1);
-    assert.strictEqual(done.finished.find(i => i.name === 'Lost race').result, 'lost its race to another release: removed with its files');
+    assert.strictEqual(done.finished.find(i => i.name === 'Lost race').result, 'lost its race to another release: removal with its files asked of qBittorrent (claimFinished)');
     assert.ok(!done.finished.concat(done.incomplete, done.stuck).some(i => i.error), 'no error');
 
     // an import with errors stays in qBittorrent

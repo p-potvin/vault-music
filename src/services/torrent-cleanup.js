@@ -113,8 +113,8 @@ class TorrentCleanup {
             if (!imported) {
                 const r = await this.finish.finish(t.hash);
                 if (r.skipped && /another release/.test(r.skipped)) {
-                    // claimFinished (request-service) already removed it with its files
-                    item.result = 'lost its race to another release: removed with its files';
+                    // claimFinished (request-service) asked qBittorrent to remove it with its files (a refusal is not reported)
+                    item.result = 'lost its race to another release: removal with its files asked of qBittorrent (claimFinished)';
                     return item;
                 }
                 if (r.skipped) { item.error = `not imported: ${r.skipped}`; return item; }
