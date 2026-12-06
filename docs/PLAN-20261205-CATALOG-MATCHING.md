@@ -134,6 +134,18 @@ Suggestions on it:
    `l: has: dur: d: plays: sort:`; v3 `like:` anchors (`like:@playing`) and macros. The segmented toggles go away
    with v1, once the pill can do what they did.
 
+## Status
+
+- **Phase 1 (Sun 06 Dec 2026, vault-music 1.17.0, desktop 0.13.0, vault-raggae 0.53.0):** the Catalog Matching tab,
+  its six buttons, the sidecar's `pipeline` block (matched, cover, lyrics, compressed, embedded; `vocals` comes with
+  phase 5, `origin` with phase 4) and the live job log (server-sent events, one row per song with its steps, errors in
+  red, "errors only", totals with API calls). "Match one song" and the song-count input are gone; the song menu's
+  "Match with MusicBrainz" runs the job on that one song. Compression moved here from Downloads. Scope: the library
+  scan's songs (G:\Music without its dot folders); the songs left in qBittorrent's folders join once phase 2 imports
+  them. Differences from the text above: the cover source also says `gateway` (vault-raggae's kept cover, or its
+  Cover Art Archive fetch); the lyrics source says `kept` when the song was looked up within 30 days; matching
+  records `linked` for a song album.json already links (no lookup).
+
 ## Order and size
 
 | Phase | Size | Depends on |

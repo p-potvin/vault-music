@@ -137,6 +137,28 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - Track lists: a fixed `meter` column between # and the cover holds the playing row's level meter (five strips, the
   player's analyser read in dB, `tracks.js`).
 
+## Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 1, Sun 06 Dec 2026)
+
+- The desktop app's **Catalog Matching** tab (was MusicBrainz; Tools) starts jobs on the server
+  (`src/services/catalog-jobs.js`, routes `src/routes/catalog.js`, tailnet only): `POST /api/v1/catalog/jobs {type,
+  paths?, trackIds?}`, `POST /api/v1/catalog/jobs/cancel`, `GET /api/v1/catalog/jobs` (types, current job),
+  `GET /api/v1/catalog/jobs/events` (server-sent events: `job`, `rows` once, then `row`, `totals`, `end`). One job at a
+  time, over every library song on this PC (the library scan's scope).
+- Jobs: `tag-new` (Tag New Songs: no `pipeline.matched` or a failed one; entry, cover, lyrics), `retag` (every song,
+  album.json links ignored, confirmed in the UI), `tag` (songs given: the song menu's "Match with MusicBrainz"),
+  `lyrics` (none yet, or missing / plain / untagged / failed and older than 30 days; synced and instrumental stay),
+  `covers` (album folders whose cover is not ok), `compress` (Compress Songs, moved from Downloads; confirmed),
+  `embed` (Embed Songs: `/v1/songs/embedded`, the missing ones posted to `/v1/songs/ingest`, recorded `queued` until
+  a later press finds them embedded).
+- Each step's result is the song sidecar's `pipeline` block (`src/services/pipeline-record.js`; the key is owned in
+  `desktop/src/sidecar-record.js`): `matched {source: linked | local | api, mbid, error}`, `cover {ok, source: local |
+  embedded | gateway | caa, error}`, `lyrics {status, source: local | api | none | kept, error}` (vault-raggae 0.53.0
+  `POST /v1/music/lyrics/check`), `compressed {action, codec, kbps, reason, before, after, error}`, `embedded {model,
+  queued, error}`. API calls counted: MusicBrainz requests (`MusicBrainzClient.requests`), LRCLIB answers, Cover Art
+  Archive fetches.
+- The album folder writing (cover, album.nfo / artist.nfo, album.json) is `MetadataService.writeAlbum`, shared with
+  `populateLibrary` (`POST /api/v1/metadata/populate`, kept for the web UI and the post-download tagging).
+
 ## Taste pages
 
 - For You, Discover and New Releases come from vault-raggae's taste profile (`app/music/taste.py` there):

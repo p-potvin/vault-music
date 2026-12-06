@@ -38,6 +38,9 @@ const { createHistoryRouter } = require('./routes/history');
 const { createTasteRouter } = require('./routes/taste');
 const { createTagsRouter } = require('./routes/tags');
 const { createSearchRouter } = require('./routes/search');
+const { createCatalogRouter } = require('./routes/catalog');
+const { CatalogJobs } = require('./services/catalog-jobs');
+const { CoverService } = require('./services/cover-service');
 const { TagEditor } = require('./services/tag-editor');
 
 // Services Initialization
@@ -91,6 +94,9 @@ setupSwagger(app);
 // Mount API Routes
 const apiRouter = express.Router();
 apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression }));
+// Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
+const catalogJobs = new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() });
+apiRouter.use('/', createCatalogRouter(catalogJobs));
 apiRouter.use('/', createHistoryRouter());
 apiRouter.use('/', createTasteRouter());
 apiRouter.use('/', createSearchRouter());
