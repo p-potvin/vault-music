@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vault-music-shell-v7';
+const CACHE_NAME = 'vault-music-shell-v8';
 const ASSETS = [
     '/',
     '/index.html',
@@ -17,9 +17,8 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(ASSETS);
-        })
+        // one by one: a file that fails to load must not stop the worker from installing (addAll is all or nothing)
+        caches.open(CACHE_NAME).then((cache) => Promise.allSettled(ASSETS.map(url => cache.add(url))))
     );
     self.skipWaiting();
 });
