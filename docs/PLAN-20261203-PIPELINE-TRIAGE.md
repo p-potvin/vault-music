@@ -102,6 +102,12 @@ A count that grows two days in a row is flagged.
   (no cap: operator, CAA has no rate limit). First dry run on the PC: 334 album folders (1,501 songs) have a
   picture beside them but not in them, 30 lack `cover.jpg`, 31 releases have no kept cover yet, 5 no release,
   81 "Unknown Album" folders left alone.
+- Part 3 backlog (vault-music 1.15.1, vault-raggae 0.52.1 `GET /v1/songs/backlog`): library songs without a CLaMP 3
+  vector and never looked up for lyrics are counted daily (Sat 05 Dec 21:50: 5,085 songs, 138 not embedded, 133 lyrics
+  unchecked) and flagged when growing two days in a row. Library files only: `/v1/music/summary` also counts rows of
+  deleted downloads.
+- Part 5: the daily summary is `data/triage/<date>.json` (and the runnable's log). The line in vault-raggae's STATE.md
+  is left out: a daily job committing to a tracked doc would churn the repo; the report is the record.
 - Step 5: the actions are built (`--apply`, tested on copies on the PC: m4a / mp3 embedding, recycle bin). The
   runnable stays dry until the operator says go after reading the reports; then add `-Apply` to runnable 76.
 

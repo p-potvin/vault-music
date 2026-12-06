@@ -123,6 +123,9 @@ async function main() {
     const s = triage.summarize([{ kind: 'orphan' }, { kind: 'orphan' }, { kind: 'orphan' }, { kind: 'no-audio' }], [{ orphan: 1, 'no-audio': 1 }, { orphan: 2, 'no-audio': 1 }]);
     assert.deepStrictEqual(s.counts, { orphan: 3, 'no-audio': 1 });
     assert.deepStrictEqual(s.growing, ['orphan']);
+    const sb = triage.summarize([], [{ 'songs-not-embedded': 100 }, { 'songs-not-embedded': 120 }], { 'songs-not-embedded': 138, 'lyrics-unchecked': 5 });
+    assert.deepStrictEqual(sb.counts, { 'songs-not-embedded': 138, 'lyrics-unchecked': 5 });
+    assert.deepStrictEqual(sb.growing, ['songs-not-embedded'], 'a backlog growing two days in a row is flagged');
     console.log('✓ summary: counts per kind, flagged when growing two days in a row');
 
     // ── the finish service records every import ──

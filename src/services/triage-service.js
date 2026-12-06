@@ -229,9 +229,12 @@ function failureFindings(rows = []) {
     return rows.map(r => finding(3, 'ingest-failure', { path: r.path, action: 'report', reason: `${r.kind} song not embedded (${r.at}): ${String(r.error || '').slice(0, 160)}` }));
 }
 
-/** Counts per kind, and the kinds whose count grew two days in a row (`history`: earlier counts, oldest first). */
-function summarize(findings, history = []) {
-    const counts = {};
+/**
+ * Counts per kind, and the kinds whose count grew two days in a row (`history`: earlier counts, oldest first).
+ * `extra`: counts that are not findings (vault-raggae's backlog: songs not embedded, lyrics never looked up).
+ */
+function summarize(findings, history = [], extra = {}) {
+    const counts = { ...extra };
     for (const f of findings) counts[f.kind] = (counts[f.kind] || 0) + 1;
     const growing = [];
     const [d2, d1] = history.slice(-2);
