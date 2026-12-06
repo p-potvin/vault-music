@@ -103,6 +103,9 @@ async function main() {
     // parts: stuck left out, nothing of it looked at
     const some = await cleanup.run({ dryRun: true, now: NOW, parts: ['finished', 'incomplete'] });
     assert.deepStrictEqual([some.counts.stuck, some.counts.finished, some.parts], [0, 3, ['finished', 'incomplete']]);
+    // an empty list is nothing, never every part (review, PR #45): Apply with no tick would otherwise remove stuck ones
+    const none = await cleanup.run({ dryRun: true, now: NOW, parts: [] });
+    assert.deepStrictEqual([none.parts, none.counts.stuck, none.counts.finished], [[], 0, 0]);
 
     // apply
     const done = await cleanup.run({ dryRun: false, now: NOW });
