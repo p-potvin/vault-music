@@ -38,18 +38,51 @@ function primaryArtist(s) {
     return String(s || '').split(/[,;&/]|\s(?:x|feat\.?|ft\.?|featuring|with)\s/i)[0].trim();
 }
 
+/** A title without its last trailing version ("(Remastered 2011)", "[Live]", "(Album Version (Explicit))", " - Radio Edit"). */
+function peel(title) {
+    const t = String(title || '').trim();
+    const close = t.endsWith(')') ? '(' : t.endsWith(']') ? '[' : null;
+    if (close) {
+        let depth = 0;
+        for (let i = t.length - 1; i >= 0; i--) {
+            if (t[i] === ')' || t[i] === ']') depth++;
+            else if (t[i] === '(' || t[i] === '[') depth--;
+            if (depth === 0) return i > 0 ? t.slice(0, i).trim() : t;
+        }
+        return t;
+    }
+    return t.replace(/\s-\s[^-]+$/, '').trim();
+}
+
+/** A title, then the same with its trailing versions taken off one by one: "Cool (Remix) [Mixed]", "Cool (Remix)", "Cool". */
+function versions(title) {
+    const out = [String(title || '').trim()];
+    for (let t = peel(out[0]); t && t !== out[out.length - 1]; t = peel(t)) out.push(t);
+    return out;
+}
+
+/**
+ * Whether two titles name the same song: equal once folded, or one is the other plus version suffixes ("Cool (Jayda G
+ * Remix) [Mixed]" and "Cool (Jayda G remix)", "Song - Radio Edit" and "Song"). Two different suffixes ("Dark-Side
+ * Mix" and "Bright-Side Mix") differ, and so do "One" and "One More Time".
+ */
+function sameTitle(a, b) {
+    const na = norm(a);
+    const nb = norm(b);
+    if (na === nb) return true;
+    return versions(a).some(v => norm(v) === nb) || versions(b).some(v => norm(v) === na);
+}
+
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 /**
  * What differs between a song (tags and duration in seconds) and its recording ({ name, length in ms, artist }).
- * Title: equal once folded, or one starts with the other ("Song (Remastered 2011)"). Artist: one contains the other's
- * first name. Duration: more than 5 s apart, when MusicBrainz knows the length. [] when they agree.
+ * Title: sameTitle. Artist: either credit, folded, contains the other's first
+ * name ("Sam" and "Sam & Dave"). Duration: more than 5 s apart, when MusicBrainz knows the length. [] when they agree.
  */
 function compareTrack(song, rec) {
     const out = [];
-    const st = norm(song.title);
-    const rt = norm(rec.name);
-    if (st && rt && st !== rt && !st.startsWith(rt) && !rt.startsWith(st)) out.push(`title "${song.title}" vs "${rec.name}"`);
+    if (norm(song.title) && norm(rec.name) && !sameTitle(song.title, rec.name)) out.push(`title "${song.title}" vs "${rec.name}"`);
     const sa = norm(song.artist, false);            // the whole credit: "A ft. B" holds B
     const ra = norm(rec.artist, false);
     if (sa && ra && !sa.includes(norm(primaryArtist(rec.artist), false)) && !ra.includes(norm(primaryArtist(song.artist), false))) {
@@ -186,4 +219,4 @@ class TagCheckService {
     }
 }
 
-module.exports = { TagCheckService, compareTrack, norm, primaryArtist, DURATION_SLACK_S };
+module.exports = { TagCheckService, compareTrack, sameTitle, versions, norm, primaryArtist, DURATION_SLACK_S };

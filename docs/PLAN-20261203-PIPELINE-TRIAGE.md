@@ -145,9 +145,11 @@ Earlier notes:
 
 ### Part 6: imported songs against MusicBrainz (vault-music 1.16.0)
 
-Each song an album.json lists is compared with its `recordingMbid` in vault-raggae's MusicBrainz store: its title and
-artist tags (folded: accents, case, punctuation, "&" / "and", a featured artist in the title) and its duration, more
-than 5 s apart flagged. Report only: a mismatch is a wrong match (Max Richter's *Solo Piano Music* tagged with
+Each song an album.json lists is compared with its `recordingMbid` in vault-raggae's MusicBrainz store: its title
+(folded: accents, case, punctuation, "&" / "and", a featured artist; one title may add version suffixes such as
+"(Remastered 2011)" to the other, two different suffixes differ), its artist (either credit holds the other's first
+name) and its duration, more than 5 s apart flagged. Report only: a mismatch is a wrong match (Max Richter's *Solo Piano Music* tagged with
 Jeroen van Veen's recordings), another version (a remaster, a live take, a radio edit) or a file from a video. First
-run on the PC (Sat 05 Dec 2026 23:00): 4,906 songs, 701 `tag-mismatch` (427 duration only, 113 title only, 19 artist
-only, the rest several), 18 `tag-recording-unknown`, in 288 folders.
+run on the PC (Sat 05 Dec 2026 23:30): 4,906 songs, 735 `tag-mismatch` (425 duration only, 148 title only, 19 artist
+only, 162 several), 18 `tag-recording-unknown`, in 297 folders. Many title-only ones are files whose title tag still
+carries the video's name ("Artist - Song [version officielle]").

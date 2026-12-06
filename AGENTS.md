@@ -103,10 +103,12 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - Part 6 (operator, Sat 05 Dec 2026: imported songs checked against MusicBrainz; `--no-tags` skips it):
   `src/services/tag-check-service.js` compares each album.json track's file (ffprobe title / artist tags, duration)
   with its `recordingMbid` in vault-raggae's MusicBrainz store (`POST /v1/sql/musicbrainz`, 200 MBIDs a read).
-  `tag-mismatch` (title or artist differ once folded, duration more than 5 s apart) and `tag-recording-unknown` (MBID
+  `tag-mismatch` (titles differ once folded, unless one only adds a version suffix such as "(Remastered 2011)"; neither
+  artist credit holds the other's first name; duration more than 5 s apart) and `tag-recording-unknown` (MBID
   merged or removed) are reported only. Cached in `data/triage/tag-cache.json` (files by size and mtime, recordings by
-  MBID); the gateway down leaves `inputs.tagCheck` "not checked" and the run goes on. First run on the PC (Sat 05 Dec
-  2026): 4,906 songs in 3.5 min (1 s cached), 701 mismatches (427 duration only), 18 unknown recordings.
+  MBID); when a MusicBrainz read the run needs fails, `inputs.tagCheck` says "not checked" and the run goes on (all
+  recordings cached: no read, checked as usual). First run on the PC (Sat 05 Dec
+  2026): 4,906 songs in 3.5 min (1 s cached), 735 mismatches (425 duration only), 18 unknown recordings.
 
 ## Remote library (another tailnet device, Fri 04 Dec 2026)
 

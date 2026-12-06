@@ -13,7 +13,7 @@ const { FinishService } = require('../src/services/finish-service');
 const { RequestService } = require('../src/services/request-service');
 const { TriageActions } = require('../src/services/triage-actions');
 const { CoverService } = require('../src/services/cover-service');
-const { TagCheckService, compareTrack } = require('../src/services/tag-check-service');
+const { TagCheckService, compareTrack, sameTitle } = require('../src/services/tag-check-service');
 
 const H = (c) => c.repeat(40);
 const NOW = Date.parse('2026-12-05T12:00:00Z');
@@ -289,6 +289,12 @@ async function main() {
     assert.deepStrictEqual(compareTrack({ title: 'Who I’ll Never Be (Remastered 2011)', artist: 'Sam', duration: 196 }, rec), [], 'a suffix, the first name');
     assert.deepStrictEqual(compareTrack({ title: 'Other Song', artist: 'Someone Else', duration: 260 }, rec),
         ['title "Other Song" vs "Who I’ll Never Be"', 'artist "Someone Else" vs "Sam & Dave"', 'duration 4:20 vs 3:20']);
+    assert.strictEqual(sameTitle('One', 'One More Time'), false, 'a prefix is not the same song');
+    assert.strictEqual(sameTitle('Face the Wall (Dark-Side Mix)', 'Face the Wall (Bright‐Side mix)'), false, 'two versions');
+    assert.strictEqual(sameTitle('Song - Radio Edit', 'Song'), true);
+    assert.strictEqual(sameTitle('Cool (Jayda G Remix) [Mixed]', 'Cool (Jayda G remix)'), true, 'one suffix more');
+    assert.strictEqual(sameTitle('XO / The Host (Album Version (Explicit))', 'XO / The Host'), true, 'nested brackets');
+    assert.strictEqual(sameTitle('ROCKSTAR (feat. Roddy Ricch) - BLM REMIX', 'ROCKSTAR (BLM REMIX)'), true);
     assert.deepStrictEqual(compareTrack({ title: '', artist: '', duration: 500 }, { name: 'X', length: null, artist: 'Y' }), [], 'nothing to compare');
 
     const tlib = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-tags-'));
