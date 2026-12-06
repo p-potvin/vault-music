@@ -96,7 +96,8 @@ A count that grows two days in a row is flagged.
 
 - Step 1 (#27): done.
 - Step 2 started: `node scripts/triage.js` (vault-music 1.14.0) runs Parts 1 and 2 as a dry run and writes
-  `data/triage/<date>.json`. Not scheduled yet. Every finished import is now recorded in `data/finish-outcomes.jsonl`:
+  `data/triage/<date>.json`. Scheduled as the "Music Triage" runnable (daily 07:45, `service/run-triage.ps1`, dry)
+  from vault-music 1.14.1. Every finished import is now recorded in `data/finish-outcomes.jsonl`:
   the hook's log missed the poll's imports, so "winner gone and never imported" could not be told apart from
   "imported by the poll".
 - First dry run on the live PC (Sat 05 Dec 2026 16:18), 597 findings:
@@ -113,9 +114,14 @@ A count that grows two days in a row is flagged.
 | `orphan-too-new` | 299 | no torrent owns it, touched in the last 24 h. qBittorrent held 259 music torrents on Thu, 107 now: their folders stayed in `.downloads` |
 | `empty-folder` | 1 | |
 
-## Questions for the operator
+## Operator decisions (Sat 05 Dec 2026)
 
-1. Recycle bin for orphaned files (proposed), or a hard delete after N days?
-2. Should a torrent added by hand (no request: the Gorillaz albums) be imported by the triage, or left alone?
-3. Covers: embed into every song file (a rewrite of each file, audio stream copied), or only `cover.jpg` beside them? Embedding makes the cover travel with the file (phones, other players).
-4. "Matched against the catalog" today means the request's title / album words in the file names. Should the triage also check the imported songs' tags against the requested MusicBrainz recording (title, artist, duration ±5 s) and flag mismatches?
+1. Orphaned files go to the **recycle bin** (no hard delete).
+2. Torrents the operator adds by other means (category `music`, no request) **are picked up**: the triage imports them
+   once through the finish hook.
+3. Covers are **embedded into every song file** (audio stream copied) **and** written as `cover.jpg` beside them.
+4. Actions are **built now, the daily job stays dry** until the operator says go after reading the reports.
+
+Still open: should the triage check the imported songs' tags against the requested MusicBrainz recording (title,
+artist, duration ±5 s) and flag mismatches? ("Matched against the catalog" today means the request's words in the
+file names.)

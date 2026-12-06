@@ -85,7 +85,8 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   record is best-effort) / `winner-gone-unknown` (report).
 - Part 2 kinds: `orphan` (no torrent owns it, untouched 24 h), `orphan-too-new`, `empty-folder`, `orphan-parts`.
   Ownership counts every category's torrents (the instance is shared with vault-streaming).
-- Not scheduled yet (to become the "Music Triage" runnable, daily 07:45). Parts 3 and 4 (embeddings, covers) wait for
+- The "Music Triage" runnable (vault-runnables, daily 07:45) runs `service/run-triage.ps1` (dry; `-Apply` once the
+  operator says go). Parts 3 and 4 (embeddings, covers) wait for
   vault-raggae's side.
 
 ## Remote library (another tailnet device, Fri 04 Dec 2026)
