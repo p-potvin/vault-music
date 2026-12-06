@@ -18,7 +18,8 @@ function recycle(target) {
         '$p = $env:VM_RECYCLE_PATH',
         "if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }",
         "elseif (Test-Path -LiteralPath $p) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }",
-    ].join('; ');
+    ].join('
+');
     return new Promise((resolve, reject) => {
         execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
             { env: { ...process.env, VM_RECYCLE_PATH: target }, windowsHide: true, timeout: 10 * 60 * 1000 },
