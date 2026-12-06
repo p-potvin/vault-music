@@ -96,9 +96,12 @@ class TorrentCleanup {
         this.running = false;
     }
 
-    /** `parts`: which of finished / incomplete / stuck to look at (all by default); the others come back empty. */
+    /**
+     * `parts`: which of finished / incomplete / stuck to look at (all when left out); the others come back empty. A
+     * list given is taken as it is: an empty one (or one naming no part) does nothing, never every part.
+     */
     async run({ dryRun = true, now = Date.now(), parts = PARTS } = {}) {
-        const want = new Set((parts && parts.length ? parts : PARTS).filter(p => PARTS.includes(p)));
+        const want = new Set((parts == null ? PARTS : parts).filter(p => PARTS.includes(p)));
         if (this.running) throw Object.assign(new Error('a clean-up is running'), { status: 409 });
         this.running = true;
         try {
@@ -270,4 +273,4 @@ class TorrentCleanup {
     }
 }
 
-module.exports = { TorrentCleanup, stuckReason, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };
+module.exports = { TorrentCleanup, stuckReason, PARTS, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };
