@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 
@@ -25,6 +26,9 @@ function webIndex(html) {
 
 function createWebAppRouter({ rendererDir = RENDERER } = {}) {
     const router = express.Router();
+    // a page load is ~25 files; the bound only keeps a runaway client off the disk (CodeQL)
+    const limit = rateLimit({ windowMs: 60 * 1000, limit: 1200, standardHeaders: 'draft-7', legacyHeaders: false });
+    router.use(['/app', '/assets'], limit);
     let cached = null, cachedAt = 0;
     const index = (req, res) => {
         try {

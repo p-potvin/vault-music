@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
@@ -34,6 +35,9 @@ function createAppRouter({
     settingsPath = config.SHARED_SETTINGS_PATH,
 } = {}) {
     const router = express.Router();
+    // generous: one person's devices (a library load, then a listening batch per 400 songs); CodeQL wants a bound on
+    // routes that read the disk
+    router.use('/app', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
 
     // the library's paths, folded (Windows paths: case does not matter), rebuilt when the track list changes
     let known = null, knownOf = null;

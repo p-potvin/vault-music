@@ -44,7 +44,9 @@ async function serve(router) {
     const post = (u, body, method = 'POST') => fetch(`${base}${u}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
     // the library, as the renderer wants it, for a browser
-    let r = await (await fetch(`${base}/library`)).json();
+    let r = await fetch(`${base}/library`);
+    assert.ok(r.headers.get('ratelimit-policy') || r.headers.get('ratelimit'), 'rate-limited');
+    r = await r.json();
     assert.strictEqual(r.success, true);
     const one = r.items.find(i => i.id === 't1');
     assert.strictEqual(one.title, 'One More Time', "vault-raggae's title over the file's");
