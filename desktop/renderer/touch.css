@@ -113,3 +113,19 @@ body.is-touch .mt-cell:hover > .mt-text.mt-slide { animation: none; }
   .lcd { min-width: 200px; }
   .bar-volume, #audio-bar-visualizer { display: none; }
 }
+
+/* ── phone: the management tables as cards (js/touch.js labels the cells) ── */
+@media (max-width: 767.98px) {
+  #view table.m-cards, #view table.m-cards > tbody, #view table.m-cards > tbody > tr, #view table.m-cards > tbody > tr > td { display: block; width: auto; }
+  #view table.m-cards > thead, #view table.m-cards > colgroup { display: none; }
+  #view table.m-cards > tbody > tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--vault-border); border-radius: 10px;
+    background: var(--vault-console-surface); }
+  #view table.m-cards > tbody > tr > td { padding: 3px 0; border: 0; text-align: left; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  #view table.m-cards > tbody > tr > td:empty { display: none; }
+  #view table.m-cards > tbody > tr > td.wrap, #view table.m-cards > tbody > tr > td.clip, #view table.m-cards > tbody > tr > td:not([data-label]) { grid-column: 1 / -1; }
+  #view table.m-cards > tbody > tr > td[data-label]::before { content: attr(data-label); display: block; font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--vault-slate); font-family: var(--font-mono); }
+  #view table.m-cards > tbody > tr:hover > td { background: none; }
+  #view table.m-cards .btn { min-height: 40px; margin-top: 4px; }
+  #view .table .clip { max-width: none; white-space: normal; }
+}

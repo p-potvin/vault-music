@@ -275,6 +275,11 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     (`window.vm.offline`); "On this device" in the sidebar's Library group (`Views.offline`, a dynamic list).
   - A service worker needs HTTPS (music.vaultwares.ca) or localhost: over plain http to the tailnet IP there is no
     offline mode.
+- 1.28.0: **the management views as cards on a phone, and saving albums.** js/touch.js gives every cell of a
+  `#view table.table` with a header row its column's name (`data-label`) and the table the class `m-cards`;
+  touch.css shows those tables as two-column cards below 768 px (`td.wrap`, `td.clip` and unlabelled cells span
+  both). Tables without a header row are left alone. Album and artist cards' menus, and the menu of several selected
+  songs, have Save on / Remove from this device.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

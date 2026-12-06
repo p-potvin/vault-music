@@ -340,6 +340,13 @@
             );
             if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
             items.push('sep', { label: `Song Info (${have.length} songs)`, icon: 'info', onClick: () => SongInfo.openBatch(have) });
+            // the web app: keep them on this device
+            const off = window.vm.offline;
+            if (off) {
+                const kept = have.filter(s => off.has(s)).length;
+                if (kept < have.length) items.push({ label: `Save on this device (${have.length - kept})`, icon: 'download', onClick: () => off.save(have) });
+                if (kept) items.push({ label: `Remove from this device (${kept})`, icon: 'trash', onClick: () => off.remove(have) });
+            }
         }
         if (missing.length) items.push('sep', { label: `Request ${missing.length} missing song${missing.length === 1 ? '' : 's'}`, icon: 'download', onClick: async () => { for (const t of missing) await requestTrack(t); } });
         items.push('sep', { label: 'Clear the selection', icon: 'x-circle', onClick: () => setSelection([]) });

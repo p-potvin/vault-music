@@ -76,8 +76,11 @@ the like stay per device.
   and playlist menus, "On this device". Checked in the browser pane on a test server: the worker installs and keeps
   the app's 23 files; three songs saved; a saved song answers byte ranges (206, 416 past the end); with the server
   stopped, the app loads, lists the library with only the saved songs playable, and plays one. Not checked on a real
-  iPhone yet (Safari keeps saved songs reliably only for an app added to the home screen). Albums have no "save all"
-  yet (their songs one by one, or a playlist).
+  iPhone yet (Safari keeps saved songs reliably only for an app added to the home screen).
+- **Cards and albums (Sun 06 Dec 2026, vault-music 1.28.0):** the management tables (Requests, Downloads, Catalog
+  Matching, Search & Download) show as cards on a phone, each value under its column's name; albums, artists and a
+  selection of songs can be saved on the device from their menus. Checked in the browser pane at 375x812: three
+  requests as cards with their Cancel button, an album's 14 songs saved from its card's menu.
 - Found on the way (PR #56, 1.23.1): offline saving never worked in the old web app (`window.VaultOfflineDB` was never
   set, the service worker never registered). Step 4 keeps that store; Safari keeps saved songs reliably only when the
   app is on the home screen.
