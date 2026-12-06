@@ -148,17 +148,15 @@ app.get('/health', (req, res) => {
 // The new web app: the desktop renderer at /app (docs/PLAN-20261206-WEB-REDESIGN.md, step 2)
 app.use(createWebAppRouter());
 
-// Serve Front-End Web Client
+// the home-screen icons and favicons the web app's manifest and pages point at (the old web UI is gone: step 5)
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Fallback to index.html for SPA. Read once at start (a deploy restarts the server), so the
-// fallback does no file access per request.
-const SPA_INDEX = require('fs').readFileSync(path.join(__dirname, 'public', 'index.html'));
+// any other page (the old web UI's links, bookmarks): the web app
 app.get('/{*splat}', (req, res, next) => {   // Express 5 wildcard syntax
     if (req.path.startsWith('/api') || req.path.startsWith('/docs') || req.path.startsWith('/openapi.json')) {
         return next();
     }
-    res.type('html').send(SPA_INDEX);
+    res.redirect(302, '/app/');
 });
 
 // Start Server

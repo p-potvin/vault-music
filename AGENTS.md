@@ -207,9 +207,8 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 
 ## Search syntax (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 7, Sun 06 Dec 2026)
 
-- One grammar, `src/public/search-query.js` (UMD: the web app loads it, the server's tests require it). The desktop
-  keeps a byte-for-byte copy in `desktop/renderer/js/search-query.js`; `tests/search_query_test.js` fails when they
-  differ, so edit the one in `src/public` and copy it.
+- One grammar, `desktop/renderer/js/search-query.js` (UMD: the desktop and web app load it, the server's tests require
+  it). Until 1.29.0 the old web UI had a copy in src/public.
 - The desktop sidebar has no toggles any more: where and how are typed (`lib:` `cat:`, `w:` `sem:` `h:`; no `all:`)
   and shown in the pill at the box's right edge, whose menu rewrites those tokens. Tokens are coloured as typed (a
   transparent input over a coloured copy), `key:` opens suggestions (Ctrl+Space too), a bare year offers a
@@ -286,6 +285,10 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   web app). `settings:save` writes settings.json (a copy of everything, for when the server is out of reach) and
   PUTs only the shared keys that changed, null for one removed. Out of reach at start-up: the local copy, and saves
   stay local until the next start. Same key list as src/routes/app.js `SHARED_KEYS` (tests/shared_settings_test.js).
+- Step 5 (1.29.0): **the old web UI is gone.** `/` and any page outside /api, /docs, /openapi.json and /app send to
+  `/app/`; src/public holds only the icons. `/sw.js` retires the old UI's service worker (deletes only its
+  `vault-music-shell-*` cache, unregisters, reloads its pages onto /app/). The served page carries the server's
+  `<!-- vX -->` (the desktop's own comment is taken out by `webIndex`).
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
@@ -362,8 +365,8 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   (song / album / artist, right-click menus; a discreet "Not for me?" after a skip in generated content, at most every
   30 min, settings menu to turn it off) is a history event with a `target`; `GET /api/v1/taste/not-for-me` relays
   the active marks. Marked items leave generated pages only; a later play lifts the mark.
-- The web UI sends its history too (`src/public/app.js`: play / skip / end / favourites, queued in localStorage,
-  `artist|title` keys since its tracks carry no `vw_id`).
+- The web app sends its history too (js/vm-web.js, the same events as the desktop, queued in localStorage). The old
+  web UI (src/public/app.js, removed in 1.29.0) sent `artist|title` keys.
 
 ## Apple Music library
 

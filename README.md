@@ -88,14 +88,14 @@ npm test
 
 ## Desktop app (`desktop/`)
 
-The vault-explorer Music tab as vault-music's desktop app (Electron); the web UI stays for phones and tablets.
+The vault-explorer Music tab as vault-music's desktop app (Electron). The same app runs in a browser at `/app/` (`/` sends there), laid out for phones and tablets, installable, with songs saved on the device for when the PC is out of reach.
 
 ```powershell
 npm run desktop:install
 npm run desktop
 ```
 
-- **Library:** Listen Now, Songs, Artists, Albums and Playlists. The playlists are your shared ones (the same as the web UI) plus the Apple Music snapshot's. Apple playlists are matched to files by artist and title; songs that aren't in the library are listed with a Request button.
+- **Library:** Listen Now, Songs, Artists, Albums and Playlists. The playlists are your shared ones (the same as the web app) plus the Apple Music snapshot's. Apple playlists are matched to files by artist and title; songs that aren't in the library are listed with a Request button.
 - **Management:** Search & Download, Requests, Downloads (with library compression) and MusicBrainz.
 - **From vault-explorer:** column picker, covers, visualizer, favorites, and plays and skips in each song's sidecar (`song.ext.json`, `listening`). vault-explorer reads the same counts.
 - **Data sources:** the app talks to the service (`http://127.0.0.1:8733`, changed with ⚙). It takes tags, durations and cover art from vault-raggae (`/v1/music/tracks`).

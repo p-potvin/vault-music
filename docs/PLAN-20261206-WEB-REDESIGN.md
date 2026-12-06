@@ -87,5 +87,13 @@ the like stay per device.
   set, the service worker never registered). Step 4 keeps that store; Safari keeps saved songs reliably only when the
   app is on the home screen.
 
+- **Step 5 (Sun 06 Dec 2026, vault-music 1.29.0, desktop 0.21.0):** the switch-over. `/` and any other page outside
+  the API, /docs and /app send to `/app/` (302); src/public keeps only the icons (favicons, apple-touch-icon,
+  icon-192/512); `/sw.js` is now a worker that deletes the old UI's `vault-music-shell-*` cache, unregisters itself and
+  reloads its pages onto /app/ (the web app's caches and the songs saved in IndexedDB stay). The search grammar lives
+  only in desktop/renderer/js/search-query.js now. The page's `<!-- vX -->` is the server's version. Checked in the
+  browser pane: `/` opens the app; an old-style worker registered at `/` removed itself and its cache, the 14 saved
+  songs stayed.
+
 Steps 1 and 2 bring no visible change on a phone yet (the desktop layout in a browser); step 3 is where it becomes
 usable there.

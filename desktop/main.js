@@ -1,6 +1,6 @@
 /**
  * Vault Music desktop app (Electron): the vault-explorer Music tab, on vault-music's library, with its downloads,
- * requests and MusicBrainz tools. The web UI (src/public) stays for phones and tablets.
+ * requests and MusicBrainz tools. The same renderer is the web app (/app, src/routes/web-app.js) on phones and tablets.
  *
  * The service (VaultMusic scheduled task, port 8733) does the work; this window is a client of it, plus:
  *   - plays and skips in each song's sidecar (`listening`, the shared v2 record: src/sidecar-record.js, a copy of
