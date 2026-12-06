@@ -88,6 +88,7 @@ const requestService = new RequestService({
 });
 finishService.claim = (torrent) => requestService.claimFinished(torrent);
 finishService.select = (torrent, files) => requestService.splitFiles(torrent, files);
+finishService.origin = (torrent) => requestService.originFor(torrent);
 
 // Setup Swagger UI & OpenAPI Specification at /docs & /openapi.json
 setupSwagger(app);
@@ -96,7 +97,7 @@ setupSwagger(app);
 const apiRouter = express.Router();
 // Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
 const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression });
-apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup }));
+apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup, libraryService }));
 // Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
 const catalogJobs = new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() });
 apiRouter.use('/', createCatalogRouter(catalogJobs));

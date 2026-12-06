@@ -496,6 +496,51 @@ class RequestService {
     }
 
     /**
+     * Who a request's songs are for (pipeline-record origins): the Taste Pages build (`source: taste-pages`, vault-raggae
+     * scripts/Build-TastePages.ps1) is `tastes_build_requested`; everything else (the app, the web UI) the operator's.
+     */
+    static originOf(source) {
+        return /^taste-pages\b/i.test(String(source || '')) ? 'tastes_build_requested' : 'user_requested';
+    }
+
+    /**
+     * A request for songs the library already holds with a weaker origin (an extra, `catalog_requested`; or a Taste
+     * Pages song the operator now asks for): they take the request's origin at once and nothing is downloaded
+     * (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 4). Returns the tracks promoted ([] when there is none, and the
+     * request goes on as usual). Track: same artist and title; album: same artist and album. Artist requests are not
+     * matched (a whole discography is never "already here").
+     */
+    promoteInLibrary(value, libraryService, { setOrigin = require('./pipeline-record').setOrigin, ORIGINS = require('./pipeline-record').ORIGINS } = {}) {
+        if (!libraryService || !Array.isArray(libraryService.tracks) || !['track', 'album'].includes(value.kind)) return [];
+        const origin = RequestService.originOf(value.source);
+        const artist = this._key(value.artist);
+        const want = value.kind === 'track' ? this._key(value.title) : this._key(value.album);
+        const albumArtist = (t) => {
+            const a = libraryService.albums && libraryService.albums.get ? libraryService.albums.get(t.albumId) : null;
+            return a ? a.artist : null;
+        };
+        const matches = libraryService.tracks.filter(t => !t.remote
+            && (this._key(t.artist) === artist || this._key(albumArtist(t)) === artist)
+            && (value.kind === 'track' ? this._key(t.title) === want : this._key(t.album) === want));
+        const weaker = matches.filter(t => ORIGINS.indexOf(t.origin || 'user_requested') > ORIGINS.indexOf(origin));
+        const promoted = [];
+        for (const t of weaker) {
+            const now = setOrigin(t.filePath, origin, { request: null });
+            if (now === origin) {
+                t.origin = origin;
+                promoted.push({ id: t.id, title: t.title, album: t.album, artist: t.artist });
+            }
+        }
+        return promoted;
+    }
+
+    /** The finish hook's question: { origin, request } for a torrent's asked-for songs (the operator's when no request). */
+    originFor(torrent) {
+        const r = torrent && this._requestOf(torrent);
+        return r ? { origin: RequestService.originOf(r.source), request: r.id } : { origin: 'user_requested', request: null };
+    }
+
+    /**
      * The finish hook asks before importing a torrent: false when another torrent of the same request won the
      * race (it is then deleted). The first to ask wins; a torrent no request added is always imported.
      */

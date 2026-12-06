@@ -278,6 +278,10 @@
         if (many) return showBatchMenu(many, ev);
         const fav = isFavorite(item);
         const items = [];
+        if (!item.missing && item.origin === 'catalog_requested') {
+            // an extra (greyed out): asking for it keeps it as the operator's, with no download (phase 4)
+            items.push({ label: 'Keep this song (it came with another download)', icon: 'download', onClick: () => requestTrack(item) }, 'sep');
+        }
         if (item.missing) {
             items.push({ label: 'Request this song', icon: 'download', onClick: () => requestTrack(item) });
             if (window.NotForMe) {
@@ -386,6 +390,17 @@
     async function requestTrack(t) {
         try {
             const r = await api('/api/v1/requests', { method: 'POST', body: { kind: 'track', artist: t.artist, title: t.title, album: t.album || undefined, source: 'vault-music-desktop' } });
+            if (r.inLibrary) {
+                // an extra already on disk: it is now the operator's, no download (phase 4)
+                for (const p of r.promoted || []) {
+                    const it = window.LIB && LIB.byId.get(p.id);
+                    if (it) it.origin = 'user_requested';
+                }
+                if (t.origin) t.origin = 'user_requested';
+                showToast(`"${t.title}" was already here: it is yours now`, 'success');
+                renderRows();
+                return;
+            }
             showToast(r.duplicate ? `"${t.title}" is already requested` : `Requested "${t.title}"`, 'success');
         } catch (e) {
             showToast(`Request failed: ${e.message}`, 'error');
@@ -576,10 +591,11 @@
         for (let idx = startIndex; idx < endIndex; idx++) {
             const item = activeSortedTracks[idx];
             const row = document.createElement('div');
-            row.className = 'audio-track-row' + (item.missing ? ' is-missing' : '') + (playing && norm(playing.path) === norm(item.path) ? ' is-current' : '')
+            row.className = 'audio-track-row' + (item.missing ? ' is-missing' : '') + (item.origin === 'catalog_requested' ? ' is-catalog' : '') + (playing && norm(playing.path) === norm(item.path) ? ' is-current' : '')
                 + (selected.has(norm(item.path)) ? ' is-selected' : '');
             row.dataset.idx = idx;
             row.dataset.path = norm(item.path);
+            if (item.origin === 'catalog_requested') row.title = 'Came with a download you asked for (not requested itself). Request it to keep it as yours.';
             row.style.gridTemplateColumns = grid;
             for (const col of cols) {
                 if (col.key === 'actions') { row.appendChild(actionsCell(item)); continue; }

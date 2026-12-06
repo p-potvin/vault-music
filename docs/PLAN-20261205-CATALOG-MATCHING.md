@@ -193,6 +193,14 @@ Suggestions on it:
       release first would need its link, which is not kept: a Jackett link carries its API key.
     - Of a request racing two releases, only the stuck one is removed while the other goes on.
     - A torrent added by hand is only listed.
+- **Follow-up (Sun 06 Dec 2026, vault-music 1.18.1, desktop 0.14.1):** the clean-up deletes `.incomplete` entries
+  holding only orphaned sidecars (operator: the hourly scan writes new ones), and takes `parts`: stuck downloads are
+  unticked by default until phase 4 is in, so a retried album keeps all its songs.
+- **Phase 4 (Sun 06 Dec 2026, vault-music 1.19.0, desktop 0.15.0):** origins in the sidecar (`pipeline.origin`),
+  extras imported as `catalog_requested` and greyed out, a request for one promotes it with no download, existing
+  songs `user_requested` (by default, no rewrite). Disk: vault-raggae's song store holds 1,079 extras (58.6 h of
+  audio), about 3.1 GB at AAC 128k, 15 % of the 20.5 GB library; the finish log is too new to tell (38 imports
+  recorded, none with extras). The extras deleted before are not brought back.
 
 ## Order and size
 

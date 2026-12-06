@@ -7,13 +7,16 @@ const { RequestService } = require('../services/request-service');
  * Download requests from other apps (see request-service.js), and the hooks that act on finished torrents and on
  * the library's files. All loopback / tailnet only: music.vaultwares.ca is public.
  */
-function createRequestsRouter({ requestService, finishService, compression, cleanup = null }) {
+function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null }) {
     const router = express.Router();
 
     /** Queue a request: { kind: album|track|artist, artist, album?, title?, trackCount?, mbid?, source? }. */
     router.post('/requests', tailnetOnly, (req, res) => {
         const { error, value } = RequestService.validate(req.body);
         if (error) return res.status(400).json({ error });
+        // already in the library as an extra (or a Taste Pages song): it becomes the asker's at once, no download
+        const promoted = requestService.promoteInLibrary(value, libraryService);
+        if (promoted.length) return res.status(200).json({ inLibrary: true, promoted, request: null });
         const { request, duplicate } = requestService.add(value);
         res.status(duplicate ? 200 : 202).json({ duplicate, request });
     });
