@@ -62,7 +62,18 @@ async function apply(rows, editor = new TagEditor()) {
             if (al.to !== al.from && !al.conflict) { fs.renameSync(al.from, al.to); al.moved = true; moved++; }
         }
         if (a.artistTo !== a.artistDir) {
-            if (!a.artistConflict) { fs.renameSync(a.artistDir, a.artistTo); a.moved = true; moved++; }
+            if (!a.artistConflict) {
+                try { fs.renameSync(a.artistDir, a.artistTo); }
+                catch (err) {
+                    // Windows refuses to rename a folder something holds open (EPERM, seen on the PC on Sun 06 Dec 2026)
+                    // while its contents still move: move them one by one, then remove the emptied folder
+                    if (err.code !== 'EPERM' && err.code !== 'EBUSY') throw err;
+                    fs.mkdirSync(a.artistTo);
+                    for (const n of fs.readdirSync(a.artistDir)) fs.renameSync(path.join(a.artistDir, n), path.join(a.artistTo, n));
+                    try { fs.rmdirSync(a.artistDir); } catch (_) { a.leftEmpty = true; }
+                }
+                a.moved = true; moved++;
+            }
             else {
                 // the right artist folder exists: the albums move into it, one by one (never over an existing one)
                 for (const al of a.albums) {
