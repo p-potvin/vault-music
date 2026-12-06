@@ -289,6 +289,9 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   `/app/`; src/public holds only the icons. `/sw.js` retires the old UI's service worker (deletes only its
   `vault-music-shell-*` cache, unregisters, reloads its pages onto /app/). The served page carries the server's
   `<!-- vX -->` (the desktop's own comment is taken out by `webIndex`).
+- 1.29.1: **background playback on phones.** The web app on a touch device (`pointer: coarse`) never routes the
+  song through an AudioContext (js/player.js `NO_GRAPH`): iOS suspends it when the screen locks, which silenced
+  the music. No visualizer and no per-song volume adjust there; the desktop and a mouse browser keep both.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
