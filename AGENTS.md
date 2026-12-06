@@ -205,6 +205,24 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - `POST /api/v1/requests/:id/retry {kind, artist, album?, title?}`: a `not-found`, `failed` or `cancelled` request,
   edited in the Retry dialog, is searched again under the same id. Its earlier attempt is kept in `history`.
 
+## Request origins (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 4, Sun 06 Dec 2026)
+
+- Every library song's sidecar says who it is here for: `pipeline.origin` (`src/services/pipeline-record.js`
+  `setOrigin` / `originOf`), strongest first: `user_requested` (the app, the web UI; every song from before origins),
+  `tastes_build_requested` (requests with `source: taste-pages`, vault-raggae's Taste Pages build),
+  `catalog_requested` (an extra). A weaker origin never replaces a stronger one. `originAt`, `originRequest` beside it.
+- The finish hook imports the asked-for songs with the request's origin (`requestService.originFor`), then the
+  torrent's extras into the library as `catalog_requested` (`importExtras`, on by default) and tags the torrent
+  `vm-extras-imported`, so cleanup does not wait for the extras to be embedded. Before (Tue 01 Dec 2026) extras were
+  only embedded and deleted with the torrent: vault-raggae's song store still holds 1,079 of them (58.6 h, about
+  3.1 GB at AAC 128k, read Sun 06 Dec 2026), which this costs on disk from now on.
+- The library scan reads each song's origin (`track.origin`); the desktop app greys out `catalog_requested` rows,
+  and their song menu offers "Keep this song".
+- `POST /requests` for a track or album the library already holds with a weaker origin promotes those songs at once
+  (`requestService.promoteInLibrary`: same artist and title / album, case and punctuation ignored) and answers
+  `{ inLibrary: true, promoted }` with no download. Artist requests are never matched.
+- `node scripts/extras-cost.js` estimates the extras' disk cost from `finish-outcomes.jsonl` (read-only).
+
 ## Taste pages
 
 - For You, Discover and New Releases come from vault-raggae's taste profile (`app/music/taste.py` there):

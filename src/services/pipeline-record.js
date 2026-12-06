@@ -8,6 +8,7 @@
  *       lyrics:     { at, status: synced | found | instrumental | missing | untagged | error, source: local | api | none | kept, error },
  *       compressed: { at, action: compressed | skipped, codec, kbps, reason, error },
  *       embedded:   { at, model: clamp3, queued, error },
+ *       origin:     user_requested | tastes_build_requested | catalog_requested,  originAt, originRequest
  *     }
  *
  * The sidecar is the shared v2 record (desktop/src/sidecar-record.js, which owns the `pipeline` key); every write
@@ -17,6 +18,34 @@
 const sidecarRecord = require('../../desktop/src/sidecar-record');
 
 const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/**
+ * Who a song is in the library for (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 4), strongest first:
+ *   user_requested          the operator asked for it (the app, the web UI), and every song from before origins
+ *   tastes_build_requested  queued by the Taste Pages build (vault-raggae scripts/Build-TastePages.ps1)
+ *   catalog_requested       an extra: on a torrent with the asked-for songs, kept for the catalog, greyed out
+ * A weaker origin never replaces a stronger one.
+ */
+const ORIGINS = ['user_requested', 'tastes_build_requested', 'catalog_requested'];
+const DEFAULT_ORIGIN = 'user_requested';
+
+/** The song's origin; a song without one is the operator's (it was in the library before origins). */
+function originOf(pipeline) {
+    return pipeline && ORIGINS.includes(pipeline.origin) ? pipeline.origin : DEFAULT_ORIGIN;
+}
+
+/**
+ * Records a song's origin unless it already has a stronger one (`force`: set it as given). Returns the origin the
+ * song has afterwards, or null when the sidecar could not be written.
+ */
+function setOrigin(file, origin, { request = null, force = false } = {}) {
+    if (!ORIGINS.includes(origin)) throw new Error(`origin must be one of ${ORIGINS.join(', ')}`);
+    const current = get(file);
+    if (!force && ORIGINS.includes(current.origin) && ORIGINS.indexOf(current.origin) <= ORIGINS.indexOf(origin)) return current.origin;
+    const pipeline = { ...current, origin, originAt: nowIso(), ...(request ? { originRequest: request } : {}) };
+    const written = sidecarRecord.update(file, { pipeline });
+    return written ? origin : null;
+}
 
 /** The song's pipeline block ({} when none). */
 function get(file) {
@@ -31,4 +60,4 @@ function set(file, step, value) {
     return written ? written.pipeline : null;
 }
 
-module.exports = { get, set, nowIso };
+module.exports = { get, set, nowIso, ORIGINS, DEFAULT_ORIGIN, originOf, setOrigin };

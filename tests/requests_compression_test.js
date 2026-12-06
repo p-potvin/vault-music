@@ -319,12 +319,22 @@ main().then(() => console.log('\nALL REQUEST & COMPRESSION TESTS PASSED')).catch
     torrents[0].tags = '';
     const imported3 = [];
     const comp3 = { ...compression, importPaths: async (p, o) => { imported3.push(...p); return compression.importPaths(p, o); }, collect: () => ['G:\Music\.downloads\X - Y\a.flac', 'G:\Music\.downloads\X - Y\b.flac'] };
-    const svc3 = new FinishService({ qbit, compression: comp3, songVectors: fetch3, libraryRoot: 'G:\Music',
+    const svc3 = new FinishService({ qbit, compression: comp3, songVectors: fetch3, libraryRoot: 'G:\Music', importExtras: false,
         select: (t, files) => ({ keep: [files[0]], extras: [files[1]] }) });
     const out3 = await svc3.finish(h);
-    assert.deepStrictEqual(imported3, ['G:\Music\.downloads\X - Y\a.flac'], 'only the kept file is imported');
+    assert.deepStrictEqual(imported3, ['G:\Music\.downloads\X - Y\a.flac'], 'importExtras off: only the kept file is imported');
     assert.strictEqual(out3.extras, 1);
     assert.deepStrictEqual(posted3[0].extras, ['G:\Music\.downloads\X - Y\b.flac'], 'the extra goes to CLaMP 3');
+    // by default (phase 4) the extra is imported too, after the kept file, and is not posted as an extra
+    torrents[0].tags = '';
+    imported3.length = 0;
+    posted3.length = 0;
+    const svc4 = new FinishService({ qbit, compression: comp3, songVectors: fetch3, libraryRoot: 'G:\Music',
+        select: (t, files) => ({ keep: [files[0]], extras: [files[1]] }) });
+    const out4 = await svc4.finish(h);
+    assert.deepStrictEqual(imported3, ['G:\Music\.downloads\X - Y\a.flac', 'G:\Music\.downloads\X - Y\b.flac'], 'the extra is imported into the library');
+    assert.ok(out4.extrasImported, 'the outcome says so');
+    assert.ok(!posted3.some(b => b.extras), 'an imported extra is a library song, not an embedded-only extra');
     const downFetch = async () => { throw new Error('connection refused'); };
     assert.strictEqual(await svc2.queueSongVectors(['a.m4a'], downFetch), 0, 'gateway down: 0, no throw');
     console.log('✓ finish hook: new files queued for song vectors; a gateway that is down does not fail the import');

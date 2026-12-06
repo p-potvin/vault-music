@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const config = require('../config');
 const { execFile } = require('child_process');
 const { extractAudioFileMetadata } = require('../musicbrainz/tag-reader');
+const pipelineRecord = require('./pipeline-record');
 
 /**
  * Each file's length, read from the file itself (ffprobe), so a song shows its time before vault-raggae has read its
@@ -163,8 +164,13 @@ class LibraryService {
                         let stats;
                         try { stats = fs.statSync(fullPath); } catch (_) { stats = { size: 0, mtime: new Date() }; }
 
+                        let origin = pipelineRecord.DEFAULT_ORIGIN;
+                        try { origin = pipelineRecord.originOf(pipelineRecord.get(fullPath)); } catch (_) { /* no readable sidecar: the operator's */ }
+
                         const trackObj = {
                             id: trackId,
+                            // who the song is here for (phase 4): catalog_requested ones are shown greyed out
+                            origin,
                             title: trackTitle,
                             artist: artistName,
                             album: albumTitle,
