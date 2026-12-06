@@ -102,6 +102,7 @@ function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_D
             artFile: browser ? null : artFile,
             coverUrl: browser && artFile ? `${base}/api/v1/app/art/${m.vw_id}` : (t.coverUrl ? `${base}${t.coverUrl}` : null),
             local,
+            sidecar: browser || local,                // its sidecar can be reached (plays, Song Info, options)
             src: local ? null : `${base}${t.streamUrl}`,
         };
     });

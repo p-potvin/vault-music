@@ -245,6 +245,17 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - Shared settings (`data/shared-settings.json`, `SHARED_SETTINGS_PATH`): `favorites`, `appleFavoritesImported`,
   `playlistCovers`, `pinnedPlaylists`, `searchMacros`, `notForMePrompt`. Other keys are per device and ignored;
   `null` removes a key.
+- Step 2 (1.25.0, desktop 0.20.0): **the web app is the desktop renderer at `/app/`** (src/routes/web-app.js serves
+  desktop/renderer, its index.html with a viewport, js/history-event.js and js/vm-web.js put in front). vm-web.js is
+  `window.vm` over the routes above; Electron never loads it (it returns at once when the preload gave one).
+  - Items carry `sidecar` (its sidecar can be reached: on disk in the desktop, through the server in the browser);
+    plays, Song Info and song options gate on it, not on `local` (played from disk).
+  - Absent in the browser, so the renderer leaves them out: "Show in Explorer", the taskbar, global shortcuts (the
+    Media Session handles lock screen / headset), "Server address…"; the window buttons are hidden (`.is-web`).
+    Playlist covers chosen in the desktop app are files on that PC: the web app shows the album collage instead.
+  - History: js/history-event.js (UMD) builds the anonymized event for both; the browser queues it in localStorage
+    while the PC does not answer (`device: web`, `source: vault-music-web`).
+  - Edit the renderer once: the desktop and the web app are the same files.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

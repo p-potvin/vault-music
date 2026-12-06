@@ -98,3 +98,28 @@ async function serve(router) {
     console.log('✓ app routes: library for a browser, song pictures, plays / skips / playback / Song Info on library songs only, shared settings');
     console.log('\nALL APP ROUTE TESTS PASSED');
 })().catch((err) => { console.error(err); process.exit(1); });
+
+// step 2: the renderer at /app, with the browser's scripts in front of its own
+(async () => {
+    const { createWebAppRouter, webIndex } = require('../src/routes/web-app');
+    const app = express();
+    app.use(createWebAppRouter());
+    const s = await new Promise((resolve) => { const srv = app.listen(0, '127.0.0.1', () => resolve(srv)); });
+    const base = `http://127.0.0.1:${s.address().port}`;
+    let r = await fetch(`${base}/app`, { redirect: 'manual' });
+    assert.strictEqual(r.status, 301);
+    const html = await (await fetch(`${base}/app/`)).text();
+    const at = (src) => html.indexOf(`<script src="${src}"></script>`);
+    assert.ok(at('js/vm-web.js') > 0 && at('js/vm-web.js') < at('js/util.js') && at('js/vm-web.js') < at('js/app.js'), 'vm-web.js before the renderer');
+    assert.ok(at('js/history-event.js') < at('js/vm-web.js'));
+    assert.ok(html.includes('name="viewport"'));
+    r = await fetch(`${base}/app/js/search-query.js`);
+    assert.strictEqual(r.status, 200);
+    assert.ok((await r.text()).includes('SearchQuery'));
+    assert.strictEqual((await fetch(`${base}/app/../package.json`)).status, 404);
+    assert.strictEqual((await fetch(`${base}/assets/logo-64.png`)).status, 200, "the renderer's ../assets/logo-64.png");
+    assert.strictEqual((await fetch(`${base}/assets/make_icons.py`)).status, 404);
+    assert.throws(() => webIndex('<html></html>'), /title/);
+    s.close();
+    console.log('✓ web app: the renderer at /app with vm-web.js in front of it');
+})().catch((err) => { console.error(err); process.exit(1); });

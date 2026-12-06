@@ -60,7 +60,7 @@
         paint();
         const [server, disk] = await Promise.all([
             api(`/api/v1/tracks/${encodeURIComponent(item.id)}/tags`, { timeout: 30000 }).catch(e => ({ error: e.message })),
-            item.local ? window.vm.songInfo(item.path).catch(() => null) : Promise.resolve(null),
+            item.sidecar ? window.vm.songInfo(item.path).catch(() => null) : Promise.resolve(null),
         ]);
         if (st !== mine || st.item !== item) return;
         st.server = server;
@@ -183,7 +183,7 @@
         const pb = st.options || { ...((st.item && st.item.playback) || {}) };
         st.options = pb;
         const dur = (st.server && st.server.format && st.server.format.duration) || st.item.duration || 0;
-        const local = st.item.local;
+        const local = st.item.sidecar;
         const v = Math.round((Number(pb.volumeAdjust) || 0) * 100);
         return `${local ? '' : '<p class="muted">This song plays from another PC: its options are kept in its sidecar there.</p>'}
             <div class="si-grid">
@@ -390,7 +390,7 @@
             }
             const wanted = st.options;
             if (wanted && JSON.stringify(wanted) !== JSON.stringify(item.playback || {})) {
-                if (!item.local) throw new Error("the song's options live on the PC that has the file");
+                if (!item.sidecar) throw new Error("the song's options live on the PC that has the file");
                 const saved = await window.vm.setPlayback(item.path, wanted);
                 if (saved === null) throw new Error("the song's sidecar could not be written");
                 item.playback = Object.keys(saved).length ? saved : null;

@@ -62,6 +62,11 @@ the like stay per device.
 - **Step 1 (Sun 06 Dec 2026, vault-music 1.24.0, desktop 0.19.1):** `/api/v1/app/*` (src/routes/app.js) with tests.
   The desktop's plays / Song Info / playback code moved to desktop/src/song-store.js and its library merge to
   `mergeLibrary`, both shared with the routes. Shared settings as proposed (operator: "sounds great").
+- **Step 2 (Sun 06 Dec 2026, vault-music 1.25.0, desktop 0.20.0):** /app/ serves the renderer with js/vm-web.js; the
+  history event shared (js/history-event.js); items carry `sidecar`. Checked in a browser on a test server: the
+  library loads, favorites go to the server and columns stay in the browser, plays reach the sidecar, history is sent
+  anonymized, "Show in Explorer" is gone. Not done here: the desktop app does not read the shared settings yet (its
+  favorites stay in its own settings.json until it does; step 3 or 5).
 - Found on the way (PR #56, 1.23.1): offline saving never worked in the old web app (`window.VaultOfflineDB` was never
   set, the service worker never registered). Step 4 keeps that store; Safari keeps saved songs reliably only when the
   app is on the home screen.

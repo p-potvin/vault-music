@@ -60,47 +60,9 @@ function serverUrl() {
 // except an "artist|title" key for a song with no id (older queue lines).
 const historyFile = () => path.join(app.getPath('userData'), 'history.jsonl');
 const SESSION = require('crypto').randomUUID();
-const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-
-function contextOf(key) {
-    const k = String(key || '');
-    if (k.startsWith('pl:') || k.startsWith('apple:')) return 'playlist';
-    if (k.startsWith('album:')) return 'album';
-    if (k.startsWith('artist:')) return 'artist';
-    if (k === 'all' || k === 'songs') return 'library';
-    if (k === 'favorites') return 'playlist';
-    if (['search', 'for_you', 'discover', 'new_releases', 'generated'].includes(k)) return k;
-    if (k.startsWith('gen:')) return 'generated';             // a playlist we made (vault-raggae counts its skips)
-    return k ? 'other' : null;
-}
-
-/** The event as sent: from the player's {kind, item, listened, context, shuffle, repeat}, or an older queue line. */
-function toEvent(e) {
-    if (e.source) return e;                                   // already in the sent format
-    const item = e.item || e;                                 // older lines: the song's fields at the top level
-    const out = {
-        at: e.at || new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-        kind: String(e.kind || 'play'),
-        vw_id: item.vw_id || null,
-        recording_mbid: item.recording_mbid || null,
-        release_mbid: item.release_mbid || null,
-        artist_mbid: item.artist_mbid || null,
-        listened_s: typeof e.listened === 'number' ? e.listened : null,
-        length_s: typeof item.duration === 'number' ? item.duration : null,
-        context: contextOf(e.context),
-        shuffle: typeof e.shuffle === 'boolean' ? e.shuffle : null,
-        repeat: e.repeat || null,
-        device: 'desktop',
-        session: e.session || SESSION,
-        source: 'vault-music-desktop',
-    };
-    // Not for me (song / album / artist): the album or artist is the one of the song sent, or the release / artist
-    // MBID alone (a New Releases card). No names leave the app.
-    if (['song', 'album', 'artist'].includes(e.target)) out.target = e.target;
-    const byMbid = (out.target === 'album' && out.release_mbid) || (out.target === 'artist' && out.artist_mbid);
-    if (!out.vw_id && !byMbid && (item.artist || item.title)) out.title_key = `${norm(item.artist)}|${norm(item.title)}`;
-    return out;
-}
+// the event as sent: renderer/js/history-event.js (shared with the web app)
+const HistoryEvent = require('./renderer/js/history-event');
+const toEvent = (e) => HistoryEvent.toEvent(e, { device: 'desktop', session: SESSION });
 
 let flushing = false;
 async function flushHistory() {

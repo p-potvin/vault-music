@@ -507,3 +507,6 @@ details.panel > summary, .cu-part > summary { cursor: pointer; list-style: rever
 .cu-part { margin: 8px 0; }
 .cu-part > summary small { margin-left: 6px; }
 .cu-part tr.cm-bad td { color: var(--vault-danger); }
+
+/* the web app (js/vm-web.js): no window of its own to minimize or close */
+.is-web .winctl { display: none; }
