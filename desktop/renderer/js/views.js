@@ -575,7 +575,7 @@
             : e.source === 'linked' ? 'already linked' : e.source === 'api' ? 'found · API call' : 'found · local' },
         cover: { head: 'Cover art', cell: (c) => !c ? '' : c.ok ? `ok · ${({ local: 'folder picture', embedded: 'in the file', gateway: 'downloaded', caa: 'Cover Art Archive' })[c.source] || c.source}` : `failed: ${c.error || 'no cover'}` },
         lyrics: { head: 'Lyrics', cell: (l) => !l ? '' : l.status === 'error' ? `failed: ${l.error || ''}` : l.status === 'unknown' ? 'not indexed yet' : l.status === 'missing' ? `none found${l.source === 'kept' ? ' · checked recently' : ''}`
-            : `${l.status}${l.status === 'instrumental' ? '' : ` · ${({ local: 'local', api: 'API request', kept: 'checked recently', none: 'none found' })[l.source] || l.source}`}` },
+            : `${l.status} · ${({ local: 'local', api: 'API request', kept: 'checked recently', none: 'none found', title: 'from the title', clap: 'from the sound' })[l.source] || l.source}` },
         compress: { head: 'Compression', cell: (c) => !c ? '' : c.error ? `failed: ${c.error}` : c.action === 'compressed' ? `AAC 128k · ${formatBytes(c.before)} → ${formatBytes(c.after)}` : `left alone: ${c.reason || ''}` },
         embed: { head: 'CLaMP 3', cell: (e) => !e ? '' : e.error ? `failed: ${e.error}` : e.queued ? 'queued' : 'embedded' },
     };
@@ -589,7 +589,7 @@
                 <div class="row">
                     <button class="btn btn-primary" data-job="tag-new" title="Songs never matched: catalog entry, cover art and lyrics">Tag New Songs</button>
                     <button class="btn" data-job="retag" title="Every song matched again, album.json links ignored">Re-Tag Whole Library</button>
-                    <button class="btn" data-job="lyrics" title="Songs with no lyrics yet, or missing ones not looked at for 30 days (instrumentals and synced ones stay)">Match Lyrics</button>
+                    <button class="btn" data-job="lyrics" title="Songs with no lyrics yet, or missing ones not looked at for 30 days (instrumentals and synced ones stay; a title such as (Instrumental) or Type Beat is never looked up)">Match Lyrics</button>
                     <button class="btn" data-job="covers" title="Album folders without a cover">Download Cover Art</button>
                 </div></div>
             <div class="panel"><div class="section-title">File Processing <small>AAC 128k · lossy ≤ 160k and files that would not shrink are left alone</small></div>

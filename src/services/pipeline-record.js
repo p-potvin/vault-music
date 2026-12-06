@@ -60,4 +60,13 @@ function set(file, step, value) {
     return written ? written.pipeline : null;
 }
 
-module.exports = { get, set, nowIso, ORIGINS, DEFAULT_ORIGIN, originOf, setOrigin };
+/**
+ * Whether the song is an instrumental (phase 5): its vocals verdict (the title, or vault-raggae's CLAP score), or
+ * LRCLIB marking it so. Its lyrics are never looked up again, and the app says "instrumental" instead of "missing".
+ */
+function isInstrumental(pipeline) {
+    const p = pipeline || {};
+    return (p.vocals && p.vocals.verdict === 'instrumental') || (p.lyrics && p.lyrics.status === 'instrumental') || false;
+}
+
+module.exports = { get, set, nowIso, ORIGINS, DEFAULT_ORIGIN, originOf, setOrigin, isInstrumental };

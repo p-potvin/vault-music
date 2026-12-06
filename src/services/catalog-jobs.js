@@ -26,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const record = require('./pipeline-record');
+const { titleSaysInstrumental } = require('./vocals');
 
 const LYRICS_RETRY_DAYS = 30;                 // vault-raggae's LRCLIB_RETRY_DAYS
 const FOLDERS_AT_ONCE = 3;
@@ -50,8 +51,9 @@ function needs(type, p) {
         case 'retag': case 'tag': return true;
         case 'lyrics': {
             const l = p.lyrics;
+            if (record.isInstrumental(p)) return false;     // phase 5: an instrumental is never asked about again
             if (!l) return true;
-            if (l.status === 'synced' || l.status === 'instrumental') return false;
+            if (l.status === 'synced') return false;
             return daysAgo(l.at) > LYRICS_RETRY_DAYS;
         }
         case 'covers': return !p.cover || !p.cover.ok;
@@ -236,7 +238,7 @@ class CatalogJobs extends EventEmitter {
             const l = lyrics.get(f);
             this.pipeline.set(f, 'matched', { source: e.source, mbid: e.mbid, error: e.error });
             this.pipeline.set(f, 'cover', cover);
-            if (l && l.status !== 'unknown') this.pipeline.set(f, 'lyrics', l);
+            this._saveLyrics(f, l);
             this._row(job, f, { entry: e, cover, lyrics: l || null }, e.error);
         }
     }
@@ -286,11 +288,23 @@ class CatalogJobs extends EventEmitter {
         return { release: mb.releaseMbid || t.releaseMbid || null, group: mb.releaseGroupMbid || t.releaseGroupMbid || null };
     }
 
-    /** vault-raggae's lyrics step for these songs (POST /v1/music/lyrics/check, 50 a call): path -> result. */
+    /**
+     * vault-raggae's lyrics step for these songs (POST /v1/music/lyrics/check, 50 a call): path -> result. An
+     * instrumental (phase 5) is not sent: a song already known to be one (`kept`), or one whose title, album or file
+     * name says so (`title`); `force` asks again. vault-raggae's verdict comes back as `vocals`.
+     */
     async _lyrics(files, force = false) {
         const out = new Map();
-        for (let i = 0; i < files.length; i += 50) {
-            const part = files.slice(i, i + 50);
+        const ask = [];
+        for (const f of files) {
+            const p = force ? {} : this.pipeline.get(f);
+            if (!force && record.isInstrumental(p)) out.set(f, { status: 'instrumental', source: 'kept', error: null });
+            else if (titleSaysInstrumental(path.basename(f, path.extname(f)), path.basename(path.dirname(f)))) {
+                out.set(f, { status: 'instrumental', source: 'title', error: null, vocals: { verdict: 'instrumental', score: null, source: 'title' } });
+            } else ask.push(f);
+        }
+        for (let i = 0; i < ask.length; i += 50) {
+            const part = ask.slice(i, i + 50);
             try {
                 const r = await this.fetch(`${this.raggaeUrl}/v1/music/lyrics/check`, {
                     method: 'POST',
@@ -300,12 +314,25 @@ class CatalogJobs extends EventEmitter {
                 });
                 if (!r.ok) throw new Error(r.status === 404 ? 'the gateway has no lyrics check (vault-raggae older than 0.53.0)' : `lyrics check: HTTP ${r.status}`);
                 const items = (await r.json()).items || [];
-                for (const it of items) out.set(it.path, { status: it.status, source: it.source, error: it.error || null });
+                for (const it of items) {
+                    const v = it.vocals && it.vocals.verdict ? { verdict: it.vocals.verdict, score: it.vocals.score ?? null, source: it.vocals.source } : null;
+                    // source "vocals": vault-raggae did not look it up, its vocals verdict says instrumental
+                    const source = it.source === 'vocals' && v ? v.source : it.source;
+                    out.set(it.path, { status: it.status, source, error: it.error || null, ...(v ? { vocals: v } : {}) });
+                }
             } catch (err) {
                 for (const f of part) out.set(f, { status: 'error', source: 'none', error: err.message.slice(0, 200) });
             }
         }
         return out;
+    }
+
+    /** The lyrics result into the sidecar, and the vocals verdict beside it; a song already known keeps its record. */
+    _saveLyrics(f, l) {
+        if (!l || l.status === 'unknown' || (l.source === 'kept' && l.status === 'instrumental')) return;
+        const { vocals, ...lyrics } = l;
+        if (vocals) this.pipeline.set(f, 'vocals', vocals);
+        this.pipeline.set(f, 'lyrics', lyrics);
     }
 
     async _lyricsOnly(job, dir, files) {
@@ -314,7 +341,7 @@ class CatalogJobs extends EventEmitter {
         for (const f of files) {
             const l = lyrics.get(f) || { status: 'error', source: 'none', error: 'no answer' };
             if (l.source === 'api') job.totals.lrclib += 1;
-            if (l.status !== 'unknown') this.pipeline.set(f, 'lyrics', l);
+            this._saveLyrics(f, l);
             const error = l.status === 'error' ? l.error : l.status === 'unknown' ? 'not in the media index yet' : null;
             this._row(job, f, { lyrics: l }, error);
         }
