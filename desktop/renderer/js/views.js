@@ -29,6 +29,12 @@
                 { label: 'Open', icon: target === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
             const nfm = window.NotForMe && NotForMe.groupEntry(songs, target, name);
             if (nfm) menu.push('sep', nfm);
+            const off = window.vm.offline;
+            if (off && songs.length) {
+                const kept = songs.filter(s => off.has(s)).length;
+                menu.push('sep', { label: kept === songs.length ? 'All on this device' : `Save on this device (${songs.length - kept} song${songs.length - kept === 1 ? '' : 's'})`, icon: 'download', onClick: () => off.save(songs) });
+                if (kept) menu.push({ label: `Remove from this device (${kept})`, icon: 'trash', onClick: () => off.remove(songs) });
+            }
             showMenu(e, menu);
         });
         return c;

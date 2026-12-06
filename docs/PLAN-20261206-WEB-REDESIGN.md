@@ -65,8 +65,7 @@ the like stay per device.
 - **Step 2 (Sun 06 Dec 2026, vault-music 1.25.0, desktop 0.20.0):** /app/ serves the renderer with js/vm-web.js; the
   history event shared (js/history-event.js); items carry `sidecar`. Checked in a browser on a test server: the
   library loads, favorites go to the server and columns stay in the browser, plays reach the sidecar, history is sent
-  anonymized, "Show in Explorer" is gone. Not done here: the desktop app does not read the shared settings yet (its
-  favorites stay in its own settings.json until it does; step 3 or 5).
+  anonymized, "Show in Explorer" is gone. The desktop app reads the shared settings since desktop 0.21.0 (below).
 - **Step 3 (Sun 06 Dec 2026, vault-music 1.26.0):** touch.css + js/touch.js (the web app only). Checked in the browser
   pane at 375x812 and 768x1024 on a test server: tabs, drawer, mini player, Now Playing, queue sheet closed by a tap
   outside it, two-line songs, a tap plays, a long press opens the song menu, the tablet's icon sidebar. Not checked on
@@ -76,8 +75,14 @@ the like stay per device.
   and playlist menus, "On this device". Checked in the browser pane on a test server: the worker installs and keeps
   the app's 23 files; three songs saved; a saved song answers byte ranges (206, 416 past the end); with the server
   stopped, the app loads, lists the library with only the saved songs playable, and plays one. Not checked on a real
-  iPhone yet (Safari keeps saved songs reliably only for an app added to the home screen). Albums have no "save all"
-  yet (their songs one by one, or a playlist).
+  iPhone yet (Safari keeps saved songs reliably only for an app added to the home screen).
+- **Cards and albums (Sun 06 Dec 2026, vault-music 1.28.0):** the management tables (Requests, Downloads, Catalog
+  Matching, Search & Download) show as cards on a phone, each value under its column's name; albums, artists and a
+  selection of songs can be saved on the device from their menus. Checked in the browser pane at 375x812: three
+  requests as cards with their Cancel button, an album's 14 songs saved from its card's menu.
+- **Shared settings in the desktop app (desktop 0.21.0):** desktop/src/shared-settings.js; the server's value wins, a
+  key it lacks is sent up from the PC, settings.json keeps a copy for when the server is out of reach. Tested against
+  the real route (tests/shared_settings_test.js); the desktop app itself is not rebuilt or tried yet.
 - Found on the way (PR #56, 1.23.1): offline saving never worked in the old web app (`window.VaultOfflineDB` was never
   set, the service worker never registered). Step 4 keeps that store; Safari keeps saved songs reliably only when the
   app is on the home screen.

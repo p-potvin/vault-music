@@ -156,6 +156,30 @@
         row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
     }
 
+    /**
+     * Requests, Downloads, Catalog Matching and the other management tables: each cell gets its column's header as
+     * data-label, and the table the class m-cards; touch.css shows such a table as cards on a phone.
+     */
+    let labelQueued = false;
+    function labelTables() {
+        labelQueued = false;
+        for (const t of $('view').querySelectorAll('table.table')) {
+            const heads = [...t.querySelectorAll(':scope > thead th')].map(th => th.textContent.trim());
+            if (!heads.length) continue;
+            t.classList.add('m-cards');
+            for (const tr of t.querySelectorAll(':scope > tbody > tr')) {
+                if (tr.dataset.mLabelled) continue;
+                tr.dataset.mLabelled = '1';
+                [...tr.children].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; });
+            }
+        }
+    }
+    function queueLabels() {
+        if (labelQueued) return;
+        labelQueued = true;
+        requestAnimationFrame(labelTables);
+    }
+
     function init() {
         build();
         layout();
@@ -170,6 +194,7 @@
         // the views change through App.go / App.open (and back / forward): the tab bar follows
         const view = $('view');
         new MutationObserver(currentTab).observe(view, { childList: true });
+        new MutationObserver(queueLabels).observe(view, { childList: true, subtree: true });
         // a queue or lyrics sheet open: the scrim behind it closes it
         const sheets = () => document.body.classList.toggle('m-sheet-open', phone.matches && ['queue-panel', 'lyrics-panel'].some(id => $(id) && !$(id).hidden));
         ['queue-panel', 'lyrics-panel'].forEach(id => $(id) && new MutationObserver(sheets).observe($(id), { attributes: true, attributeFilter: ['hidden'] }));

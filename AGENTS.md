@@ -275,6 +275,17 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     (`window.vm.offline`); "On this device" in the sidebar's Library group (`Views.offline`, a dynamic list).
   - A service worker needs HTTPS (music.vaultwares.ca) or localhost: over plain http to the tailnet IP there is no
     offline mode.
+- 1.28.0: **the management views as cards on a phone, and saving albums.** js/touch.js gives every cell of a
+  `#view table.table` with a header row its column's name (`data-label`) and the table the class `m-cards`;
+  touch.css shows those tables as two-column cards below 768 px (`td.wrap`, `td.clip` and unlabelled cells span
+  both). Tables without a header row are left alone. Album and artist cards' menus, and the menu of several selected
+  songs, have Save on / Remove from this device.
+- Desktop 0.21.0: **the desktop app shares its settings with the web app.** desktop/src/shared-settings.js
+  (`createSharedSettings({ serverUrl })`): `settings:get` lays the server's shared keys (GET /api/v1/app/settings) over
+  settings.json; a shared key the server lacks is sent up first (the first run hands the desktop's favorites to the
+  web app). `settings:save` writes settings.json (a copy of everything, for when the server is out of reach) and
+  PUTs only the shared keys that changed, null for one removed. Out of reach at start-up: the local copy, and saves
+  stay local until the next start. Same key list as src/routes/app.js `SHARED_KEYS` (tests/shared_settings_test.js).
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
