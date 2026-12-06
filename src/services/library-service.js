@@ -196,10 +196,14 @@ class LibraryService {
 
                         let origin = pipelineRecord.DEFAULT_ORIGIN;
                         let instrumental = false;
+                        let lyrics = null;
+                        let embedded = false;
                         try {
                             const pl = pipelineRecord.get(fullPath);
                             origin = pipelineRecord.originOf(pl);
                             instrumental = pipelineRecord.isInstrumental(pl);
+                            lyrics = (pl && pl.lyrics && pl.lyrics.status) || null;
+                            embedded = !!(pl && pl.embedded && pl.embedded.at && !pl.embedded.error);
                         } catch (_) { /* no readable sidecar: the operator's, not known to be instrumental */ }
 
                         const trackObj = {
@@ -208,6 +212,9 @@ class LibraryService {
                             origin,
                             // phase 5: no lyrics to look for (the title, vault-raggae's CLAP score, or LRCLIB says so)
                             instrumental,
+                            // phase 7 (search has:lyrics / has:synced / has:embedding): the pipeline record's lyrics status
+                            lyrics,
+                            embedded,
                             title: trackTitle,
                             artist: artistName,
                             album: albumTitle,

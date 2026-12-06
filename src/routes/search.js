@@ -6,8 +6,9 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  * The desktop sidebar's search (operator, Thu 03 Dec 2026): the library's words are matched in the app; meaning and
  * the whole catalog are vault-raggae's, relayed here. Loopback / tailnet only.
  *
- *   GET /api/v1/search/catalog?q=&mode=words|meaning|hybrid&limit=40
- *        the music reference (MusicBrainz releases): /v1/catalog/search?category=music, mode fts | semantic | hybrid
+ *   GET /api/v1/search/catalog?q=&mode=words|meaning|hybrid&limit=40&year_min=&year_max=&genre=
+ *        the music reference (MusicBrainz releases): /v1/catalog/search?category=music, mode fts | semantic | hybrid.
+ *        With no q but a filter (phase 7: `cat: y:2002 g:rock`): /v1/catalog/browse, most voted first, no model.
  *   GET /api/v1/search/songs?q=&k=60
  *        library songs whose sound is nearest the words (CLaMP 3, /v1/songs/search): { hits: [{ vw_id, path, score }] }
  */
@@ -28,10 +29,21 @@ function createSearchRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.R
 
     router.get('/search/catalog', tailnetOnly, (req, res) => {
         const q = String(req.query.q || '').trim();
-        if (!q) return res.status(400).json({ error: 'q: the words to look for' });
+        const filters = {};
+        for (const k of ['year_min', 'year_max']) {
+            const v = parseInt(req.query[k], 10);
+            if (Number.isFinite(v)) filters[k] = String(v);
+        }
+        if (String(req.query.genre || '').trim()) filters.genre = String(req.query.genre).trim().slice(0, 100);
+        if (!q && !Object.keys(filters).length) return res.status(400).json({ error: 'q: the words to look for (or a filter: year_min, year_max, genre)' });
         const mode = MODES[req.query.mode] || 'fts';
         const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 40));
-        const qs = new URLSearchParams({ q, category: 'music', mode, limit: String(limit) });
+        if (!q) {
+            // filters only: no words, no model (the plan's zero-inference bypass)
+            const qs = new URLSearchParams({ category: 'music', sort: 'votes', limit: String(limit), ...filters });
+            return relay(res, `${raggaeUrl}/v1/catalog/browse?${qs}`, 60000);
+        }
+        const qs = new URLSearchParams({ q, category: 'music', mode, limit: String(limit), ...filters });
         return relay(res, `${raggaeUrl}/v1/catalog/search?${qs}`, 60000);
     });
 

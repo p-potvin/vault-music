@@ -168,6 +168,10 @@ Suggestions on it:
 
 ## Status
 
+- **Phase 7 (Sun 06 Dec 2026, vault-music 1.22.0, desktop 0.18.0):** steps 1 and 2 in one go (the library already had
+  date added and plays). Agreed by the operator: words by default with meaning on Enter, no `all:`, library filters
+  in the app (it holds the PC's library). The pill replaces the toggles; `l:`, `like:` and macros are step 3.
+
 - **Phase 1 (Sun 06 Dec 2026, vault-music 1.17.0, desktop 0.13.0, vault-raggae 0.53.0):** the Catalog Matching tab,
   its six buttons, the sidecar's `pipeline` block (matched, cover, lyrics, compressed, embedded; `vocals` comes with
   phase 5, `origin` with phase 4) and the live job log (server-sent events, one row per song with its steps, errors in
