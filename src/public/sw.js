@@ -1,9 +1,10 @@
-const CACHE_NAME = 'vault-music-shell-v5';
+const CACHE_NAME = 'vault-music-shell-v6';
 const ASSETS = [
     '/',
     '/index.html',
     '/style.css',
     '/app.js',
+    '/search-query.js',
     '/offline-db.js',
     '/manifest.json',
     '/apple-touch-icon.png',

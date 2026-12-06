@@ -29,6 +29,12 @@ async function serve(router) {
     assert.strictEqual(r.status, 400, 'no words: 400');
     await fetch(`${base}/songs?q=rainy%20night`);
     assert.strictEqual(asked[3], 'http://gw/v1/songs/search?q=rainy+night&k=60');
+    // phase 7 filters: passed on with words; with no words, a browse (no model)
+    await fetch(`${base}/catalog?q=discovery&year_min=2001&year_max=2001&genre=house&limit=10`);
+    assert.strictEqual(asked[4], 'http://gw/v1/catalog/search?q=discovery&category=music&mode=fts&limit=10&year_min=2001&year_max=2001&genre=house');
+    r = await fetch(`${base}/catalog?year_min=abc&genre=rock`);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(asked[5], 'http://gw/v1/catalog/browse?category=music&sort=votes&limit=40&genre=rock', 'filters only: browse, a bad year dropped');
     s.close();
 
     s = await serve(createSearchRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }));

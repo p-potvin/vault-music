@@ -205,6 +205,24 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - `POST /api/v1/requests/:id/retry {kind, artist, album?, title?}`: a `not-found`, `failed` or `cancelled` request,
   edited in the Retry dialog, is searched again under the same id. Its earlier attempt is kept in `history`.
 
+## Search syntax (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 7, Sun 06 Dec 2026)
+
+- One grammar, `src/public/search-query.js` (UMD: the web app loads it, the server's tests require it). The desktop
+  keeps a byte-for-byte copy in `desktop/renderer/js/search-query.js`; `tests/search_query_test.js` fails when they
+  differ, so edit the one in `src/public` and copy it.
+- The desktop sidebar has no toggles any more: where and how are typed (`lib:` `cat:`, `w:` `sem:` `h:`; no `all:`)
+  and shown in the pill at the box's right edge, whose menu rewrites those tokens. Tokens are coloured as typed (a
+  transparent input over a coloured copy), `key:` opens suggestions (Ctrl+Space too), a bare year offers a
+  `y:1999` chip and is never used as a year by itself.
+- Default (operator, Sun 06 Dec 2026): words and filters as you type, the meaning half (CLaMP 3) added on Enter and
+  fused (RRF). A query with no words (only filters) never asks the sound model.
+- Library filters run in the app on the songs it has loaded from the PC (`a: al: t: y: g: d: dur: plays: has: sort:`).
+  Songs now carry `lyrics` (the pipeline record's status) and `embedded` for `has:`.
+- Catalog: years and one genre go to the gateway (`/api/v1/search/catalog` passes `year_min`, `year_max`, `genre`);
+  artist, album, title, `|` and negations are checked on its answers; filters only become a browse (most voted, no
+  model). `d: plays: has: dur:` only apply to the library (the result line says so).
+- Not done yet (the plan's step 3): `l:` lyrics text, `like:` anchors (`like:@playing`), macros.
+
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
 - Some taggers write ID3v2.3 UTF-16 text big-endian behind a little-endian byte-order mark, so every reader (ffmpeg,

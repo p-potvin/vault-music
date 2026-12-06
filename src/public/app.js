@@ -674,13 +674,22 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('tracks-count').innerText = tracks.length;
             return;
         }
+        // the desktop's query language (search-query.js, phase 7): words, "phrases", -not, a | b, a: al: t: y: g: d: dur:
+        const parsed = window.SearchQuery ? SearchQuery.parse(query) : null;
         const q = query.toLowerCase().trim();
-        const filtered = tracks.filter(t =>
-            (t.title && t.title.toLowerCase().includes(q)) ||
-            (t.artist && t.artist.toLowerCase().includes(q)) ||
-            (t.album && t.album.toLowerCase().includes(q)) ||
-            (t.fileName && t.fileName.toLowerCase().includes(q))
-        );
+        const now = Date.now();
+        const filtered = parsed && !parsed.errors.length
+            ? SearchQuery.sortSongs(parsed, tracks.map(t => Object.assign({ _t: t }, {
+                title: t.title, artist: t.artist, album: t.album, genre: t.genre, year: parseInt(t.year, 10) || null,
+                duration: t.duration || null, added: t.lastModified ? Date.parse(t.lastModified) : null,
+                lyrics: t.lyrics || null, embedded: !!t.embedded, cover: !!t.coverUrl,
+            })).filter(s => SearchQuery.matches(parsed, s, { now }))).map(s => s._t)
+            : tracks.filter(t =>
+                (t.title && t.title.toLowerCase().includes(q)) ||
+                (t.artist && t.artist.toLowerCase().includes(q)) ||
+                (t.album && t.album.toLowerCase().includes(q)) ||
+                (t.fileName && t.fileName.toLowerCase().includes(q))
+            );
         renderTrackList(filtered, tracksContainer);
         document.getElementById('tracks-count').innerText = `${filtered.length} of ${tracks.length}`;
     }
