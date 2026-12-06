@@ -67,6 +67,11 @@ the like stay per device.
   library loads, favorites go to the server and columns stay in the browser, plays reach the sidecar, history is sent
   anonymized, "Show in Explorer" is gone. Not done here: the desktop app does not read the shared settings yet (its
   favorites stay in its own settings.json until it does; step 3 or 5).
+- **Step 3 (Sun 06 Dec 2026, vault-music 1.26.0):** touch.css + js/touch.js (the web app only). Checked in the browser
+  pane at 375x812 and 768x1024 on a test server: tabs, drawer, mini player, Now Playing, queue sheet closed by a tap
+  outside it, two-line songs, a tap plays, a long press opens the song menu, the tablet's icon sidebar. Not checked on
+  a real phone yet. Left for later: the management views (Requests, Downloads, Catalog Matching) as cards; their
+  tables scroll sideways on a phone for now.
 - Found on the way (PR #56, 1.23.1): offline saving never worked in the old web app (`window.VaultOfflineDB` was never
   set, the service worker never registered). Step 4 keeps that store; Safari keeps saved songs reliably only when the
   app is on the home screen.

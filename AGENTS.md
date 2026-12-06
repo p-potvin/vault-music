@@ -256,6 +256,13 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   - History: js/history-event.js (UMD) builds the anonymized event for both; the browser queues it in localStorage
     while the PC does not answer (`device: web`, `source: vault-music-web`).
   - Edit the renderer once: the desktop and the web app are the same files.
+- Step 3 (1.26.0): **phones and tablets**, desktop/renderer/touch.css and js/touch.js, which only the web app loads
+  (web-app.js puts them after style.css). Below 768 px: a header (drawer button, the search box moved into it), a
+  tab bar (Listen, Library, For You, Requests, More = the sidebar as a drawer), the player as a mini player that
+  opens Now Playing full screen (`body.m-np-open`), the queue and lyrics as bottom sheets, songs as two lines.
+  768-1100 px: the sidebar starts as icons. On a touch screen a tap on a song plays it (the desktop's double click)
+  and a long press opens its menu (a synthetic `contextmenu`; Android's own one right after is dropped).
+  The search field is 16 px on a phone (iOS zooms into smaller fields), its coloured layer too.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
