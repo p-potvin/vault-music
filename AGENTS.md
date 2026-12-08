@@ -344,8 +344,11 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     queries, with no 12-artist cap; musicbrainz.org is only asked when the mirror lacks them. Songwriter tags are not
     added when MusicBrainz already names the writers.
 - 1.31.1, Tue 08 Dec 2026: the check for the mirror's credit tables (credits-service `_local`) is not remembered
-  when the gateway did not answer. A song opened during a gateway restart (or the mirror swap) used to keep credits
-  on musicbrainz.org for 10 minutes.
+  when the gateway did not answer. A failed check used to be remembered as "no credit tables" for 10 minutes
+  (`LOCAL_CHECK_MS`), so every song opened in those minutes was looked up on musicbrainz.org. Two caches, two
+  durations: that 10-minute answer is about the mirror as a whole; a song's credits, wherever they came from, are
+  kept 30 days (`RECORDING_TTL`, `data/credits-cache.json`) and read from there before the mirror is asked, so a
+  song looked up on musicbrainz.org keeps that answer until it expires.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
