@@ -352,6 +352,27 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   neither the file's tags nor its sidecar give one), so a song looked up on musicbrainz.org keeps that answer until
   it expires.
 
+- 1.32.0 (desktop 0.24.0), Tue 08 Dec 2026:
+  - **The queue is a timeline** (js/player.js `played` + `histPos`): Previous goes back along the songs played without
+    adding one, Next comes forward along them again, then the queue, then the list; the order holds. A new song played
+    from a list drops what was ahead. The queue panel (js/queue.js): Played, Playing, Back to (the songs gone back over),
+    Queued, Then; **a click plays a row** and the queue moves to it (`Player.playAt`, `playQueuedNow` drops the songs
+    queued before it, `playUpcoming(item, i)` the queue and the history ahead; `upcomingAt` gives list positions, since
+    a song queued from the list is in it twice). The playing row has 1 px lines, a tint and an accent bar, and the list
+    snaps to it (`scroll-snap-type: y proximity`).
+  - **Lyrics**: no source label; the head's buttons centred; `--fill` / `--dim` are registered (`@property`) so a line
+    switch animates (the line left finishes filling, the next dims in; the sung line's fill has no transition, it
+    follows the song); lines are lit `SETTINGS.lyricsLeadMs` early (0 / 50 / 100, default 100; settings menu).
+  - **Visualizer**: hidden while paused (`body.is-paused`), the player then fully opaque; settings menu "Visualizer at
+    the bottom" (`SETTINGS.visualizerBottom`): the canvas moves into `<body>` (out of the title bar's drag region),
+    fixed, full width, 150 px, masked to fade upwards, `pointer-events: none`.
+  - **Playlist covers are copied, never a path**: the chosen picture (`window.vm.pickImageData`, the web app too) goes
+    to `PUT /api/v1/app/playlist-cover {data}` -> vault-raggae `PUT /v1/music/playlist-covers` (0.58.0, loopback):
+    `G:\Catalogs\covers\playlists\<id>.avif` (600 px, plain sRGB, no metadata, AVIF q50), embedded with EG2. The
+    setting is `cover:<id>`, shown from `GET /api/v1/app/playlist-cover/:id` over the automatic cover (a picture that
+    does not load leaves the collage / abstract one). Covers chosen before are paths: copied once at start
+    (`Tracks.migrateCovers`, main `file:image-data` reads only a path the settings name); a file gone is dropped.
+
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
 - Some taggers write ID3v2.3 UTF-16 text big-endian behind a little-endian byte-order mark, so every reader (ffmpeg,

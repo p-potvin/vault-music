@@ -153,6 +153,7 @@
         indexLibrary(res.items);
         setStatus(`${res.items.length} songs · ${res.server.replace(/^https?:\/\//, '')}${res.raggae ? '' : ' · no vault-raggae tags'}`, true);
         await loadListening(fresh);
+        if (window.Tracks && Tracks.migrateCovers) Tracks.migrateCovers().catch(err => console.warn('[covers]', err.message));
         return true;
     }
 
@@ -325,6 +326,17 @@
                 await saveSettings();
                 showToast(SETTINGS.notForMePrompt ? 'A skip in your generated pages may offer "Not for me?" again' : '"Not for me?" will not be offered after skips');
             } },
+            // operator, Tue 08 Dec 2026: to try the visualizer along the bottom, and lyrics lit a little early
+            { label: 'Visualizer at the bottom', check: Boolean(SETTINGS.visualizerBottom), onClick: async () => {
+                SETTINGS.visualizerBottom = !SETTINGS.visualizerBottom;
+                if (window.placeVisualizer) placeVisualizer();
+                await saveSettings();
+            } },
+            ...(window.LyricsPanel ? LyricsPanel.LEADS_MS : []).map(ms => ({
+                label: ms ? `Lyrics: lit ${ms} ms early` : 'Lyrics: lit on time',
+                check: (SETTINGS.lyricsLeadMs ?? 100) === ms,
+                onClick: async () => { SETTINGS.lyricsLeadMs = ms; await saveSettings(); },
+            })),
         ]));
         el('btn-nav-toggle').addEventListener('click', () => App.toggleNav());
         window.SETTINGS = await window.vm.getSettings();

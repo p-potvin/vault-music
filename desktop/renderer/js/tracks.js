@@ -77,10 +77,21 @@
         return h >>> 0;
     }
     function artOf(it) { return it.artFile ? fileUrl(it.artFile) : (it.coverUrl || null); }
+    /** A chosen cover's picture: `cover:<id>` is in vault-raggae's covers store (every device); an older value is a
+     *  file path on the PC that chose it (until migrateCovers copies it), so the web app cannot show it. */
+    function chosenCover(key) {
+        const v = key && (SETTINGS.playlistCovers || {})[key];
+        if (!v || typeof v !== 'string') return null;
+        if (v.startsWith('cover:')) return `${window.SERVER || ''}/api/v1/app/playlist-cover/${encodeURIComponent(v.slice(6))}`;
+        return window.vm.isWeb ? null : fileUrl(v);
+    }
     function coverParts(key, items) {
-        const assigned = SETTINGS.playlistCovers || {};
-        // a cover chosen in the desktop app is a file on that PC: the web app shows the albums' instead
-        if (key && assigned[key] && !window.vm.isWeb) return { kind: 'image', srcs: [fileUrl(assigned[key])] };
+        const own = chosenCover(key);
+        const auto = autoCover(items);
+        // the chosen picture is drawn over the automatic cover: one that does not load leaves that one in view
+        return own ? { ...auto, own } : auto;
+    }
+    function autoCover(items) {
         const byAlbum = new Map();
         for (const it of items || []) {
             const art = artOf(it);
@@ -109,17 +120,49 @@
     function coverHtml(key, items, name, withName) {
         const c = coverParts(key, items);
         const img = (src) => `<img src="${escapeHtml(src)}" alt="" draggable="false" loading="lazy" onerror="this.style.visibility='hidden'">`;
-        if (c.kind === 'collage') return `<div class="mt-cover mt-cover--collage">${c.srcs.map(img).join('')}</div>`;
-        if (c.kind === 'image') return `<div class="mt-cover">${img(c.srcs[0])}</div>`;
-        return `<div class="mt-cover mt-cover--abstract" style="${abstractStyle(name)}">${withName ? `<span class="mt-cover__name">${escapeHtml(name)}</span>` : ''}</div>`;
+        const own = c.own ? `<img class="mt-cover__own" src="${escapeHtml(c.own)}" alt="" draggable="false" loading="lazy" onerror="this.remove()">` : '';
+        if (c.kind === 'collage') return `<div class="mt-cover mt-cover--collage">${c.srcs.map(img).join('')}${own}</div>`;
+        if (c.kind === 'image') return `<div class="mt-cover">${img(c.srcs[0])}${own}</div>`;
+        return `<div class="mt-cover mt-cover--abstract" style="${abstractStyle(name)}">${withName ? `<span class="mt-cover__name">${escapeHtml(name)}</span>` : ''}${own}</div>`;
+    }
+    /** The picture into vault-raggae's covers store (AVIF, no metadata, embedded): the setting is `cover:<id>`. */
+    async function uploadCover(data) {
+        const r = await api('/api/v1/app/playlist-cover', { method: 'PUT', body: { data }, timeout: 90000 });
+        return r.value;
     }
     async function assignCover(key) {
-        const file = await window.vm.pickImage();
-        if (!file) return;
-        SETTINGS.playlistCovers = { ...(SETTINGS.playlistCovers || {}), [key]: file };
+        const pic = await window.vm.pickImageData();
+        if (!pic) return;
+        if (pic.error) { showToast(pic.error, 'error'); return; }
+        let value;
+        try { value = await uploadCover(pic.data); } catch (err) { showToast(`The cover could not be saved: ${err.message}`, 'error'); return; }
+        SETTINGS.playlistCovers = { ...(SETTINGS.playlistCovers || {}), [key]: value };
         await saveSettings();
         showToast('Playlist cover updated', 'success');
         refresh();
+    }
+    /** Covers chosen before Tue 08 Dec 2026 are paths on this PC: copied into the covers store once (a file gone is
+     *  dropped, and the playlist shows its automatic cover). */
+    async function migrateCovers() {
+        if (window.vm.isWeb || !window.vm.readImageData) return;
+        const old = Object.entries(SETTINGS.playlistCovers || {}).filter(([, v]) => typeof v === 'string' && !v.startsWith('cover:'));
+        if (!old.length) return;
+        const next = { ...(SETTINGS.playlistCovers || {}) };
+        let moved = 0;
+        for (const [key, file] of old) {
+            const pic = await window.vm.readImageData(file);
+            if (!pic || pic.error) { delete next[key]; continue; }       // the file is gone: the automatic cover
+            try {
+                next[key] = await uploadCover(pic.data);
+                moved++;
+            } catch (err) {
+                console.warn('[covers] not moved yet:', key, err.message);   // the server down: tried at the next start
+            }
+        }
+        if (JSON.stringify(next) === JSON.stringify(SETTINGS.playlistCovers)) return;
+        SETTINGS.playlistCovers = next;
+        await saveSettings();
+        if (moved) refresh();
     }
     async function removeCover(key) {
         if (!(SETTINGS.playlistCovers || {})[key]) return;
@@ -1111,6 +1154,6 @@
     }
 
     window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
-        getPlaylists, reloadShared, requestTrack, pickAlbums, isFavorite, current: () => current,
+        getPlaylists, reloadShared, requestTrack, pickAlbums, isFavorite, migrateCovers, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

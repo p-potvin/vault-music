@@ -294,6 +294,7 @@
             const pic = await window.vm.pickImageData();
             if (!pic) return;
             if (pic.error) { showToast(pic.error, 'error'); return; }
+            if (!/^image\/(jpeg|png)$/.test(pic.mime)) { showToast('A song\'s picture is a JPEG or a PNG', 'error'); return; }
             st.picture = pic;
             paint();
         };

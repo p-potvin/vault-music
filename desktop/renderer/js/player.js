@@ -29,7 +29,10 @@
     let audioCtx = null;
     let analyser = null;
     let gainNode = null;
-    let played = [];                 // the songs played this session, oldest first (the queue panel shows them above)
+    // The songs played this session, oldest first, and where the one playing is in it (operator, Tue 08 Dec 2026:
+    // Previous goes back along it without adding anything, Next comes forward along it again; the order holds)
+    let played = [];
+    let histPos = -1;
     let upNext = [];                 // the queue: songs played before the rest of the list (Play Next / Play Later)
     let currentContext = null;       // what the song was played from (a list key), for the history and the title link
 
@@ -315,16 +318,18 @@
         return item.local ? fileUrl(item.path) : item.src;
     }
 
-    function playTrack(index, startTime = 0) {
+    function playTrack(index, startTime = 0, { history = false } = {}) {
         if (!currentPlaylist.length) return;
         commitPlay();                      // the song being left: its play now counts
         countedFor = null;
         currentIndex = (index + currentPlaylist.length) % currentPlaylist.length;
         const item = currentPlaylist[currentIndex];
         const a = getAudio();
-        if (item && played[played.length - 1] !== item) {
+        if (item && !history && played[histPos] !== item) {
+            played.splice(histPos + 1);    // a new song: what was ahead in the history is left behind
             played.push(item);
             if (played.length > 200) played.splice(0, played.length - 200);
+            histPos = played.length - 1;
         }
         if (isShuffle) {
             const pos = shuffleFor === currentPlaylist ? shuffledIndices.indexOf(currentIndex) : -1;
@@ -395,9 +400,21 @@
         return shuffledIndices[pos];
     }
 
+    /** Plays the song at that place of the history (Previous / Next along it, or a click in the queue panel). */
+    function playHistory(pos) {
+        const item = played[pos];
+        if (!item) return;
+        histPos = pos;
+        let i = currentPlaylist.indexOf(item);
+        if (i < 0) { insertAfterCurrent(item); i = currentIndex + 1; }   // from another list: played from here
+        playTrack(i, 0, { history: true });
+    }
+    const aheadInHistory = () => histPos >= 0 && histPos < played.length - 1;
+
     function nextTrack(fromEnd) {
         if (!currentPlaylist.length && !upNext.length) return;
         if (fromEnd !== true) noteSkip();
+        if (aheadInHistory()) { playHistory(histPos + 1); return; }
         if (upNext.length) {
             if (!currentPlaylist.length) { currentPlaylist = [upNext.shift()]; currentIndex = -1; playTrack(0); return; }
             insertAfterCurrent(upNext.shift());
@@ -412,7 +429,11 @@
         const a = getAudio();
         if (a && a.currentTime > startOf(currentPlaylist[currentIndex]) + 3) { a.currentTime = startOf(currentPlaylist[currentIndex]); updateProgress(); return; }
         if (!currentPlaylist.length) return;
-        playTrack(advance(-1));
+        if (histPos > 0) { playHistory(histPos - 1); return; }
+        // before the first song of the session: the one before it in the list, put at the start of the history
+        const i = advance(-1);
+        if (currentPlaylist[i]) { played.unshift(currentPlaylist[i]); histPos = 0; }
+        playTrack(i, 0, { history: true });
     }
 
     function handleEnded() {
@@ -420,7 +441,7 @@
         commitPlay();
         logEvent(repeatMode === 'one' ? 'repeat' : 'end');
         if (repeatMode === 'one') { a.currentTime = startOf(currentPlaylist[currentIndex]); a.play().catch(() => {}); return; }
-        if (repeatMode === 'all' || upNext.length) { nextTrack(true); return; }
+        if (repeatMode === 'all' || upNext.length || aheadInHistory()) { nextTrack(true); return; }
         const more = isShuffle ? shufflePos + 1 < shuffledIndices.length : currentIndex + 1 < currentPlaylist.length;
         if (more) nextTrack(true);
         else { isPlaying = false; updatePlayButton(); }
@@ -496,38 +517,57 @@
             queueChanged();
         },
         clearQueue() { upNext = []; queueChanged(); },
-        /** Plays a queued song now (the others stay queued). */
+        /** A click on a queued song (operator, Tue 08 Dec 2026): it plays, and the queue moves forward to it — the
+         *  songs queued before it and the history ahead are passed over. */
         playQueuedNow(i) {
-            const [it] = upNext.splice(i, 1);
+            const it = upNext[i];
             if (!it) return;
-            upNext.unshift(it);
+            upNext.splice(0, i);
+            histPos = played.length - 1;
             nextTrack();
         },
-        /** The songs that follow from the list (shuffle order when shuffling), after the queue. */
-        upcoming(n = 30) {
+        /** The songs that follow from the list (shuffle order when shuffling), after the history ahead and the queue. */
+        upcoming(n = 30) { return Player.upcomingAt(n).map(u => u.item); },
+        /** The same, with each song's place in the list (a song queued from the list is in it twice). */
+        upcomingAt(n = 30) {
             if (!currentPlaylist.length) return [];
-            const idx = isShuffle && shuffledIndices.length
-                ? shuffledIndices.slice(shufflePos + 1)
-                : currentPlaylist.map((_, i) => i).slice(currentIndex + 1);
-            return idx.slice(0, n).map(i => currentPlaylist[i]).filter(Boolean);
+            const ahead = played.slice(histPos + 1);
+            const last = ahead[ahead.length - 1];
+            let at = currentIndex;
+            if (last) {
+                // the copy after the one playing first (a queued song is also in the list further on)
+                const after = currentPlaylist.indexOf(last, Math.max(0, currentIndex));
+                const any = after >= 0 ? after : currentPlaylist.indexOf(last);
+                if (any >= 0) at = any;
+            }
+            let idx;
+            if (isShuffle && shuffledIndices.length) {
+                const p = shuffledIndices.indexOf(at);
+                idx = shuffledIndices.slice((p >= 0 ? p : shufflePos) + 1);
+            } else idx = currentPlaylist.map((_, i) => i).slice(at + 1);
+            return idx.slice(0, n).map(i => ({ item: currentPlaylist[i], i })).filter(u => u.item);
         },
-        /** The songs played before this one this session, oldest first (at most n). */
+        /** The songs played before this one, oldest first (at most n), with their place in the history. */
         previous(n = 50) {
-            const before = played[played.length - 1] === currentPlaylist[currentIndex] ? played.slice(0, -1) : played.slice();
-            return before.slice(-n);
+            const end = histPos >= 0 ? histPos : played.length;
+            return played.slice(Math.max(0, end - n), end).map((item, k) => ({ item, at: Math.max(0, end - n) + k }));
         },
-        /** Plays a song again from the history: in the list when it is there, otherwise right now. */
-        playPrevious(item) {
-            if (currentPlaylist.includes(item)) { Player.playUpcoming(item); return; }
-            upNext.unshift(item);
-            nextTrack();
+        /** The songs gone back over with Previous: Next plays them again, in this order. */
+        ahead() { return histPos < 0 ? [] : played.slice(histPos + 1).map((item, k) => ({ item, at: histPos + 1 + k })); },
+        /** A click on a song of the history (before or after this one): the history moves to it. */
+        playAt(at) {
+            if (at === histPos || !played[at]) return;
+            if (at > histPos) noteSkip();
+            playHistory(at);
         },
-        /** Jumps to a song of the list's "next from" part. */
-        playUpcoming(item) {
-            const i = currentPlaylist.indexOf(item);
+        /** A click on a song of the list's "then" part: it plays, the queue and the history ahead are passed over. */
+        playUpcoming(item, at = -1) {
+            const i = currentPlaylist[at] === item ? at : currentPlaylist.indexOf(item);
             if (i < 0) return;
             if (isShuffle) { const p = shuffledIndices.indexOf(i); if (p >= 0) shufflePos = p; }
             noteSkip();
+            upNext = [];
+            histPos = played.length - 1;
             playTrack(i);
         },
         contextKey: () => currentContext,
@@ -541,8 +581,21 @@
     // ── The visualizer, behind the player (operator, Tue 01 Dec 2026) ──
     let visualizerOn = false;
     let visualizerAnim = null;
+    /** Where the visualizer draws (operator, Tue 08 Dec 2026): behind the player (top), or along the bottom of the
+     *  window, full width, fading upwards, every click going through to what is under it. The canvas moves into
+     *  <body> at the bottom, out of the player's window-drag region. */
+    function placeVisualizer() {
+        const canvas = el('audio-visualizer-canvas');
+        const bottom = Boolean(window.SETTINGS && SETTINGS.visualizerBottom);
+        document.body.classList.toggle('visualizer-bottom', bottom);
+        const home = document.querySelector('.topbar');
+        if (bottom && canvas.parentNode !== document.body) document.body.appendChild(canvas);
+        else if (!bottom && home && canvas.parentNode !== home) home.prepend(canvas);
+    }
+    window.placeVisualizer = placeVisualizer;
     function setVisualizer(on) {
         visualizerOn = Boolean(on);
+        placeVisualizer();
         document.body.classList.toggle('visualizer-on', visualizerOn);
         el('audio-bar-visualizer').classList.toggle('is-on', visualizerOn);
         if (window.SETTINGS) { SETTINGS.visualizer = visualizerOn; if (window.saveSettings) saveSettings(); }
@@ -616,8 +669,10 @@
         applyIcons();
         a.addEventListener('timeupdate', updateProgress);
         a.addEventListener('ended', handleEnded);
-        a.addEventListener('play', () => { isPlaying = true; updatePlayButton(); });
-        a.addEventListener('pause', () => { isPlaying = false; updatePlayButton(); });
+        // paused: the visualizer steps aside, the player as if it were off (operator, Tue 08 Dec 2026)
+        document.body.classList.add('is-paused');
+        a.addEventListener('play', () => { isPlaying = true; updatePlayButton(); document.body.classList.remove('is-paused'); });
+        a.addEventListener('pause', () => { isPlaying = false; updatePlayButton(); document.body.classList.add('is-paused'); });
 
         el('audio-bar-prev').addEventListener('click', prevTrack);
         el('audio-bar-play').addEventListener('click', togglePlay);
