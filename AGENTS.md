@@ -343,6 +343,9 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     `mb_meta credits = 1`), the recording's artists, relationships, works and every legal name come from it in a few
     queries, with no 12-artist cap; musicbrainz.org is only asked when the mirror lacks them. Songwriter tags are not
     added when MusicBrainz already names the writers.
+- 1.31.1, Tue 08 Dec 2026: the check for the mirror's credit tables (credits-service `_local`) is not remembered
+  when the gateway did not answer. A song opened during a gateway restart (or the mirror swap) used to keep credits
+  on musicbrainz.org for 10 minutes.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
