@@ -789,6 +789,7 @@
     window.getAudioAnalyser = getAnalyser;
     window.getCurrentAudioItem = () => currentPlaylist[currentIndex] || null;
     window.getAudioElement = getAudio;
+    window.artOfItem = artOf;          // the lyrics' full screen shows the cover
     window.toggleAudioPlay = togglePlay;
 
     document.addEventListener('DOMContentLoaded', setupListeners);

@@ -186,9 +186,11 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     lists it again. An import with errors stays in qBittorrent.
   - **incomplete:** entries of `G:\Music\.incomplete` no torrent owns, whose audio all reads (ffprobe gives a
     duration), go through `FinishService.importLoose` (the same pipeline, recorded with `loose: true`). An entry already
-    in `finish-outcomes.jsonl` without errors is never imported twice; partial ones are listed and left. An entry
-    holding only song sidecars (`<song>.<ext>.json`) whose song is gone is deleted (operator, Sun 06 Dec 2026: the
-    hourly scan writes a new sidecar for a song that has none); anything else inside keeps the entry.
+    in `finish-outcomes.jsonl` without errors is never imported twice. Since 1.30.0, an unclaimed entry untouched for
+    an hour is deleted when it is partial (a file that does not read), already imported, or holds no audio (covers
+    only), and deleted after a clean import. An entry holding only song sidecars (`<song>.<ext>.json`) whose song is
+    gone is also deleted (operator, Sun 06 Dec 2026: the hourly scan writes a new sidecar for a song that has none).
+    An entry a torrent claims follows its torrent's state (see 1.30.0 below).
   - `parts` (body, a list) limits a run to some of finished / incomplete / stuck (left out: all three; an empty list
     or one naming no part is refused with 400 and does nothing in `run`, never read as "all"); the Downloads tab has a tick per
     part, stuck unticked by default (the operator waits for the request-origin phase before retrying stuck albums),
@@ -292,6 +294,30 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - 1.29.1: **background playback on phones.** The web app on a touch device (`pointer: coarse`) never routes the
   song through an AudioContext (js/player.js `NO_GRAPH`): iOS suspends it when the screen locks, which silenced
   the music. No visualizer and no per-song volume adjust there; the desktop and a mouse browser keep both.
+- 1.30.0 (desktop 0.22.0), Tue 08 Dec 2026:
+  - **Imports no longer fail on MP3s without a Xing header.** ffprobe estimates their duration from the bitrate,
+    trailing bytes included (191 s for 170 s of audio), so every encode failed "duration changed". 14 torrents were
+    never tagged `vm-imported` and Clean up kept them for a week. On a mismatch, `checkDuration`
+    (compression-service.js) decodes the source and compares with that.
+  - **Clean up torrents** (torrent-cleanup.js):
+    - It writes a line per step to `GET /api/v1/downloads/cleanup/progress?since=`, and the Downloads tab shows them
+      live.
+    - `.incomplete` is sorted by its torrent's state: downloading or stopped (left), finished (left to Finished),
+      stuck (deleted by Stuck).
+    - An entry no torrent claims and untouched for 1 h is deleted. One that reads whole is imported first; one that
+      is partial, already imported or holds no audio is deleted straight away.
+    - Uncategorised torrents in the music folder (added by hand) are listed, not touched.
+  - **Immersive lyrics.** The lyrics panel's expand button opens a full screen over the blurred, tinted cover (js/lyrics.js
+    `Stage`): the sung line fills left to right, the others fade and blur with their distance, 6 s or more without singing
+    (a line is taken as sung for 2.5–8 s by its length; LRC gives no end) shows filling dots, and after the last line the credits roll.
+  - **Credits** come from `GET /api/v1/tracks/:id/credits` (credits-service.js), with MusicBrainz relationships and
+    legal names:
+    - The recording ID comes from the file's MusicBrainz tag, then the sidecar's `pipeline.matched.mbid`, then the
+      mirror by title and artist.
+    - Up to 12 artist lookups per song, at the client's 1 request a second.
+    - The file's tags fill the gaps.
+    - Everything is cached in `data/credits-cache.json`.
+    - The panel shows the credits under the lyrics.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

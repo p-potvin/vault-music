@@ -9,8 +9,9 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *   PUT /api/v1/tracks/:id/tags    { tags?, lyrics?, picture?: { data: <base64>, mime } } written into the file (ffmpeg stream
  *                                  copy, modification time kept), then the library rescanned and vault-raggae asked
  *                                  to re-read the song's tags (POST /v1/music/tracks/refresh). Tailnet only.
+ *   GET /api/v1/tracks/:id/credits the song's credits for the end of the lyrics (src/services/credits-service.js)
  */
-function createTagsRouter({ libraryService, tagEditor, fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL } = {}) {
+function createTagsRouter({ libraryService, tagEditor, credits = null, fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL } = {}) {
     const router = express.Router();
 
     const trackOf = (req, res) => {
@@ -29,6 +30,17 @@ function createTagsRouter({ libraryService, tagEditor, fetchImpl = globalThis.fe
         if (!track) return;
         try {
             res.json({ trackId: track.id, path: track.filePath, ...(await tagEditor.read(track.filePath)) });
+        } catch (err) {
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    router.get('/tracks/:id/credits', tailnetOnly, async (req, res) => {
+        if (!credits) return res.status(503).json({ error: 'credits not available' });
+        const track = trackOf(req, res);
+        if (!track) return;
+        try {
+            res.json({ trackId: track.id, ...(await credits.credits(track)) });
         } catch (err) {
             res.status(500).json({ error: err.message });
         }

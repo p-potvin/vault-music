@@ -92,6 +92,12 @@ function createRequestsRouter({ requestService, finishService, compression, clea
 
     router.get('/downloads/finished', tailnetOnly, (req, res) => res.json({ recent: finishService.recent }));
 
+    /** The clean-up's lines as they come: ?since=<next of the last answer> -> { running, lines, next, done }. */
+    router.get('/downloads/cleanup/progress', tailnetOnly, (req, res) => {
+        if (!cleanup) return res.status(503).json({ error: 'clean-up not available' });
+        res.json(cleanup.progressSince(parseInt(req.query.since, 10) || 0));
+    });
+
     /**
      * "Clean up torrents" (torrent-cleanup.js): { dryRun?: true, parts?: [...] }. A dry run (the default) lists what each
      * part would do; { dryRun: false } does it and lists what was done. `parts` left out: every part; a list must name
