@@ -385,7 +385,9 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     (`tagCache`), and a folder's cover is looked for once, not seven checks per song.
   - **Clean up's `.incomplete` reads**: a file whose first 64 KB are zeros (room qBittorrent set aside and never
     wrote) is partial without ffprobe (`startsBlank`); the others are probed 4 at a time, 20 s at most each (12
-    never-written FLACs had taken 12 minutes at 60 s each).
+    never-written FLACs had taken 12 minutes at 60 s each). A probe cut by that cap leaves the entry for the next run
+    (a slow disk is not a broken file); only a file that does not read counts toward deleting it. Remote mode: a
+    scan from vault-raggae is the scan in progress too, so escan() waits for it and runs one more.
   - **Lyrics**: the move to the next line glides (`glide()`: the list is placed at once, then each line animates from
     where it was with the `translate` property, the lines below the sung one 45 ms later each, 0.7 s); lit 50 ms early
     by default (`LEAD_DEFAULT_MS`); lines in Dongle Bold (`fonts/dongle-bold-latin.ttf`, cut to Latin, 61 KB,

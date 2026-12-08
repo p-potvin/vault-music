@@ -186,11 +186,11 @@ class LibraryService {
      * caller that awaits it sees its own changes.
      */
     rescan() {
-        if (this.remote) return this.isScanning ? Promise.resolve() : this.scanRemote().catch(() => {});
         if (this.scanPromise) {
             if (!this.nextScan) this.nextScan = this.scanPromise.catch(() => {}).then(() => { this.nextScan = null; return this.rescan(); });
             return this.nextScan;
         }
+        if (this.remote) return this.scanRemote();
         if (this.isScanning) return Promise.resolve({ scanning: true, count: this.tracks.length });
         this.isScanning = true;
         this.scanPromise = (async () => {
@@ -373,9 +373,19 @@ class LibraryService {
      * (GET /v1/music/tracks). A track's id is its vw_id; its audio and picture are fetched through this server from
      * vault-raggae (routes/stream.js), so the browser and the desktop app only ever talk to this server.
      */
-    async scanRemote() {
-        if (this.isScanning) return { scanning: true, remote: true, count: this.tracks.length };
+    /** The remote library read again; while it runs it is the scan in progress, so rescan() waits for it (review, PR #67). */
+    scanRemote() {
+        if (this.isScanning) return Promise.resolve({ scanning: true, remote: true, count: this.tracks.length });
         this.isScanning = true;
+        const run = this._scanRemote().finally(() => {
+            this.isScanning = false;
+            if (this.scanPromise === run) this.scanPromise = null;
+        });
+        this.scanPromise = run;
+        return run;
+    }
+
+    async _scanRemote() {
         try {
             const r = await this.fetchImpl(`${this.raggaeUrl}/v1/music/tracks?limit=50000`, {
                 headers: { 'X-Raggae-Project': 'vault-music' }, signal: AbortSignal.timeout(120000),
@@ -389,8 +399,6 @@ class LibraryService {
             this.remoteError = err.message;
             console.warn(`[library] remote library unavailable: ${err.message}`);
             return { error: err.message, remote: true, count: this.tracks.length };
-        } finally {
-            this.isScanning = false;
         }
     }
 

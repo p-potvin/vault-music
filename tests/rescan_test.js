@@ -57,6 +57,61 @@ const { startsBlank } = require('../src/services/torrent-cleanup');
     assert.strictEqual(await startsBlank(real), false);
     assert.strictEqual(await startsBlank(late), true, 'only the head counts');
     fs.rmSync(dir, { recursive: true, force: true });
+
+    // review, PR #67: a probe cut by the timeout keeps the entry for a later run; a file that does not read deletes it
+    const { TorrentCleanup } = require('../src/services/torrent-cleanup');
+    const inc = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-inc-'));
+    const old = Date.now() - 3 * 60 * 60 * 1000;
+    const entry = (name, files) => {
+        const d = path.join(inc, name);
+        fs.mkdirSync(d);
+        for (const f of files) { const p = path.join(d, f); fs.writeFileSync(p, Buffer.from('fLaC' + f)); fs.utimesSync(p, old / 1000, old / 1000); }
+        fs.utimesSync(d, old / 1000, old / 1000);
+        return d;
+    };
+    const slowDir = entry('Slow Album', ['01 slow.flac', '02 fine.flac']);
+    const badDir = entry('Bad Album', ['01 bad.flac', '02 fine.flac']);
+    const compression = {
+        async probe(f) {
+            if (/slow/.test(f)) { const e = new Error('Command failed'); e.killed = true; e.signal = 'SIGTERM'; throw e; }
+            if (/bad/.test(f)) throw new Error('Invalid data found when processing input');
+            return { duration: 200 };
+        },
+    };
+    const cleanup = new TorrentCleanup({ qbit: {}, finishService: {}, requestService: {}, compression, incompleteDir: inc, outcomesPath: path.join(inc, 'none.jsonl') });
+    const items = await cleanup._incomplete([], false);
+    const act = (n) => items.find(i => i.name === n).action;
+    assert.match(act('Slow Album'), /^leave: 1 of 2 file\(s\) took over 20 s to read/);
+    assert.ok(fs.existsSync(slowDir), 'a timeout never deletes');
+    assert.match(act('Bad Album'), /^delete: no torrent will finish it: 1 of 2/);
+    assert.ok(!fs.existsSync(badDir));
+    fs.rmSync(inc, { recursive: true, force: true });
+
+    // review, PR #67: in remote mode too, a rescan asked for during a scan waits for one that starts after it
+    let answer = [];
+    let release;
+    let fetches = 0;
+    const remote = new LibraryService(lib.dir, [], {
+        remote: true, raggaeUrl: 'http://raggae.test',
+        fetchImpl: async () => {
+            fetches++;
+            const items = answer;
+            if (fetches === 1) await new Promise(r => { release = r; });
+            return new Response(JSON.stringify({ items }), { status: 200 });
+        },
+    });
+    const firstRemote = remote.scanRemote();
+    answer = [{ vw_id: 'a'.repeat(16), path: 'G:\\Music\\A\\B\\01 x.m4a', title: 'x', artist: 'A', album: 'B' }];
+    const waiting = remote.rescan();
+    let done = false;
+    waiting.then(() => { done = true; });
+    await new Promise(setImmediate);
+    assert.strictEqual(done, false, 'it waits for the running scan, then one more');
+    release();
+    await firstRemote;
+    await waiting;
+    assert.strictEqual(fetches, 2);
+    assert.strictEqual(remote.tracks.length, 1, 'the follow-up scan sees what changed');
     lib.cleanup();
     console.log('✓ rescans: the server keeps answering, one shared scan after; blank files are partial without ffprobe');
 })().catch((err) => { console.error(err); process.exit(1); });
