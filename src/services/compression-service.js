@@ -124,10 +124,7 @@ class CompressionService {
                         if (!info.hasCover) throw err;
                         await run(this.ffmpeg, this._encodeArgs(file, tmp, false, info.fixedTags));
                     }
-                    const out = await this.probe(tmp);
-                    if (Math.abs(out.duration - info.duration) > Math.max(1, info.duration * 0.01)) {
-                        throw new Error(`duration changed (${info.duration.toFixed(1)} s -> ${out.duration.toFixed(1)} s)`);
-                    }
+                    await this.checkDuration(file, info, await this.probe(tmp));
                     fs.renameSync(tmp, output);
                 } finally {
                     if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
@@ -188,6 +185,36 @@ class CompressionService {
         };
     }
 
+    /**
+     * Throws when the encode lost or gained audio. The probe's duration is not always the audio's: an MP3 without a
+     * Xing/Info header gets one estimated from its bitrate, and its embedded cover counts as audio there (Tue 08 Dec
+     * 2026: "11. Cutthroat.mp3" probed 191.1 s, decodes to 169.7 s, and every such file of 14 torrents failed the
+     * import as "duration changed", so they were never tagged imported and Clean up kept them). On a mismatch the
+     * source is decoded to measure it, and that is what the result must match.
+     */
+    async checkDuration(source, info, out) {
+        const close = (a, b) => Math.abs(a - b) <= Math.max(1, b * 0.01);
+        if (close(out.duration, info.duration)) return;
+        const real = await this.decodedDuration(source).catch(() => null);
+        if (real && close(out.duration, real)) return;
+        const measured = real ? `, ${real.toFixed(1)} s decoded` : '';
+        throw new Error(`duration changed (${info.duration.toFixed(1)} s${measured} -> ${out.duration.toFixed(1)} s)`);
+    }
+
+    /** The audio's length found by decoding it (ffmpeg's last "time=" of a null output), in seconds. */
+    decodedDuration(file) {
+        return new Promise((resolve, reject) => {
+            execFile(this.ffmpeg, ['-hide_banner', '-nostdin', '-i', file, '-map', '0:a:0', '-f', 'null', '-'],
+                { timeout: 10 * 60 * 1000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, _stdout, stderr) => {
+                    if (err) return reject(err);
+                    const times = String(stderr).match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g) || [];
+                    const last = times.length ? times[times.length - 1].slice(5).split(':').map(Number) : null;
+                    if (!last) return reject(new Error('no time= in the decode'));
+                    resolve(last[0] * 3600 + last[1] * 60 + last[2]);
+                });
+        });
+    }
+
     _encodeArgs(input, output, withCover, fixedTags = {}) {
         const args = ['-v', 'error', '-y', '-i', input, '-map', '0:a:0'];
         if (withCover) args.push('-map', '0:v:0?', '-c:v', 'copy', '-disposition:v:0', 'attached_pic');
@@ -240,9 +267,7 @@ class CompressionService {
                 await run(this.ffmpeg, this._encodeArgs(file, tmp, false)); // a cover ffmpeg cannot carry: drop it
             }
             const out = await this.probe(tmp);
-            if (Math.abs(out.duration - info.duration) > Math.max(1, info.duration * 0.01)) {
-                throw new Error(`duration changed (${info.duration.toFixed(1)} s -> ${out.duration.toFixed(1)} s)`);
-            }
+            await this.checkDuration(file, info, out);
             if (out.size >= info.size * 0.95) {
                 fs.unlinkSync(tmp);
                 return { file, action: 'skipped', reason: 'result was not smaller', before: info.size };

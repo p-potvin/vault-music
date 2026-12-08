@@ -511,7 +511,7 @@
     // lists what each part would do, Apply does it. Finished imports are listed in Catalog Matching.
     const CU_PARTS = {
         finished: ['Finished torrents', 'imported if they were not, then removed from qBittorrent; files kept'],
-        incomplete: ['.incomplete', 'complete entries no torrent claims are imported; orphaned sidecars deleted; partial ones are left'],
+        incomplete: ['.incomplete', 'by its torrent: downloading or finished ones are left; with no torrent, whole entries are imported then deleted, partial and imported ones deleted'],
         stuck: ['Stuck downloads', 'stalled 1 h or under 100 % after 2 h: removed with their partial files, searched again'],
     };
     V.downloads = function () {
@@ -521,6 +521,7 @@
                     <button class="btn btn-primary" id="cu-preview">Preview clean-up</button>
                     <button class="btn btn-danger" id="cu-apply" disabled title="Run the preview first">Apply</button></div>
                 <div class="row muted">Parts: ${Object.entries(CU_PARTS).map(([k, [head]]) => `<label><input type="checkbox" data-part="${k}" ${k === 'stuck' ? '' : 'checked'}> ${escapeHtml(head)}</label>`).join(' ')}</div>
+                <div id="cu-log" class="cu-log" hidden></div>
                 <div id="cu-out" class="muted">Preview lists what each ticked part would do; Apply does it and lists what was done.</div></div>
             <details class="panel" id="dl-panel"><summary class="section-title">qBittorrent (8082) <small id="dl-count">category music</small></summary><div id="dl-queue" class="muted">Loading…</div></details>`;
         const draw = async () => {
@@ -551,13 +552,42 @@
         // Apply does exactly the parts the preview showed: changing a tick asks for a new preview
         let previewed = null;
         view.querySelectorAll('[data-part]').forEach(c => c.addEventListener('change', () => { previewed = null; el('cu-apply').disabled = true; }));
+        // the server's lines as they come (GET .../cleanup/progress): a long Apply is not silent until it ends
+        let logNext = 0;
+        const follow = (untilDone = false) => {
+            const box = el('cu-log');
+            box.hidden = false;
+            box.innerHTML = '';
+            let busy = false;
+            const tick = async () => {
+                if (busy || !el('cu-log')) return;
+                busy = true;
+                try {
+                    const p = await api(`/api/v1/downloads/cleanup/progress?since=${logNext}`);
+                    logNext = p.next;
+                    const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+                    box.insertAdjacentHTML('beforeend', p.lines.map(l => `<div class="${/ERROR|^Stopped/.test(l.text) ? 'cu-err' : ''}"><span class="cu-at">${escapeHtml(new Date(l.at).toLocaleTimeString())}</span>${escapeHtml(l.text)}</div>`).join(''));
+                    if (atEnd) box.scrollTop = box.scrollHeight;
+                    if (untilDone && !p.running) clearInterval(timer);
+                } catch (_) { /* the next tick tries again */ }
+                busy = false;
+            };
+            const timer = setInterval(() => { if (!el('cu-log')) clearInterval(timer); else tick(); }, 1000);
+            return async () => { clearInterval(timer); busy = false; await tick(); };
+        };
+        // a clean-up already running (started before this view opened): follow it from its first line
+        api('/api/v1/downloads/cleanup/progress?since=0').then(p => {
+            logNext = p.running ? p.next - p.lines.length : p.next;
+            if (p.running) follow(true);
+        }).catch(() => {});
         const run = async (dryRun) => {
             const parts = dryRun ? [...view.querySelectorAll('[data-part]:checked')].map(c => c.dataset.part) : previewed;
             if (!parts || !parts.length) { showToast('Tick at least one part', 'error'); return; }
             el('cu-preview').disabled = el('cu-apply').disabled = true;
             el('cu-out').innerHTML = `<div class="muted">${dryRun ? 'Looking at qBittorrent and .incomplete…' : 'Cleaning up…'}</div>`;
+            const stop = follow();
             try {
-                const r = await api('/api/v1/downloads/cleanup', { method: 'POST', body: { dryRun, parts }, timeout: 3600000 });
+                const r = await api('/api/v1/downloads/cleanup', { method: 'POST', body: { dryRun, parts }, timeout: 3600000 }).finally(stop);
                 previewed = dryRun ? parts : null;
                 show(r);
                 el('cu-apply').disabled = !dryRun || !(r.counts && (r.counts.finished || r.counts.incomplete || r.counts.stuck));
@@ -567,7 +597,7 @@
         };
         el('cu-preview').onclick = () => run(true);
         el('cu-apply').onclick = () => {
-            const what = { finished: 'finished torrents leave qBittorrent (files kept)', incomplete: '.incomplete: whole entries imported, orphaned sidecars deleted', stuck: 'stuck torrents are deleted with their partial files and searched again' };
+            const what = { finished: 'finished torrents leave qBittorrent (files kept)', incomplete: '.incomplete: entries no torrent will finish are imported or deleted', stuck: 'stuck torrents are deleted with their partial files and searched again' };
             if (!confirm(`Apply the clean-up?\n\n${(previewed || []).map(p => `• ${what[p]}`).join('\n')}`)) return;
             run(false);
         };

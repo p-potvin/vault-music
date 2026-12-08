@@ -33,6 +33,8 @@ const testSuites = [
     { name: 'Names (case-insensitive)', script: 'tests/names_test.js' },
     { name: 'Cut Album Folders', script: 'tests/cut_album_folders_test.js' },
     { name: 'Tag Byte Order', script: 'tests/tag_byte_order_test.js' },
+    { name: 'Import Duration Check', script: 'tests/duration_check_test.js' },
+    { name: 'Song Credits', script: 'tests/credits_test.js' },
     { name: 'Search Query Language', script: 'tests/search_query_test.js' }
 ];
 

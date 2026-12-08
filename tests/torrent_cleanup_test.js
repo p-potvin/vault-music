@@ -37,7 +37,17 @@ async function main() {
     mk('Sidecar Only/01 a.mp3.json', '{}');
     mk('Sidecar And Cover/01 a.mp3.json', '{}');
     mk('Sidecar And Cover/cover.jpg');
+    mk('Stuck Entry/01 a.flac', 'partial');
+    mk('Finished Entry/01 a.flac');
     mk(`.${H('f')}.parts`);
+    // every entry untouched for a day (nothing writes it) but Fresh, written now
+    const old = new Date(NOW - 24 * 3600e3);
+    const age = (p) => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); if (e.isDirectory()) age(f); fs.utimesSync(f, old, old); } };
+    age(inc);
+    mk('Fresh/01 a.flac', 'partial');
+    const fresh = new Date(NOW - 5 * 60e3);
+    fs.utimesSync(path.join(inc, 'Fresh/01 a.flac'), fresh, fresh);
+    fs.utimesSync(path.join(inc, 'Fresh'), fresh, fresh);
     const outcomes = path.join(root, 'finish-outcomes.jsonl');
     fs.writeFileSync(outcomes, `${JSON.stringify({ contentPath: path.join(inc, 'Done Before'), imported: { scanned: 1, errors: 0 }, finishedAt: '2026-12-01T00:00:00Z' })}\n`);
 
@@ -46,13 +56,15 @@ async function main() {
         { hash: H('b'), name: 'Not imported', category: 'music', state: 'stalledUP', progress: 1, tags: '' },
         { hash: H('c'), name: 'Lost race', category: 'music', state: 'stalledUP', progress: 1, tags: '' },
         { hash: H('d'), name: 'Downloading', category: 'music', state: 'downloading', progress: 0.5, added_on: ago(0.5), save_path: root, download_path: inc },
-        { hash: H('e'), name: 'Stuck alone', category: 'music', state: 'metaDL', progress: 0, added_on: ago(3) },
+        { hash: H('e'), name: 'Stuck alone', category: 'music', state: 'metaDL', progress: 0, added_on: ago(3), content_path: path.join(inc, 'Stuck Entry') },
         { hash: H('f'), name: 'Stuck twice', category: 'music', state: 'stalledDL', progress: 0.1, added_on: ago(3), last_activity: ago(2) },
         { hash: H('1'), name: 'Stuck, sibling fine', category: 'music', state: 'metaDL', progress: 0, added_on: ago(3) },
         { hash: H('2'), name: 'Sibling', category: 'music', state: 'downloading', progress: 0.3, added_on: ago(0.2) },
         { hash: H('3'), name: 'By hand', category: 'music', state: 'metaDL', progress: 0, added_on: ago(3) },
         { hash: H('4'), name: 'Leftover', category: 'music', state: 'metaDL', progress: 0, added_on: ago(3) },
         { hash: H('9'), name: 'A film', category: 'movies', state: 'stalledUP', progress: 1 },
+        { hash: H('5'), name: 'Finished Entry', category: 'movies', state: 'checkingUP', progress: 1, content_path: path.join(inc, 'Finished Entry') },
+        { hash: H('6'), name: 'Gorillaz', category: '', state: 'stoppedUP', progress: 1, content_path: path.join(root, '.downloads', 'Gorillaz') },
     ];
     const removed = [];
     const qbit = { async torrents() { return torrents; }, async remove(h, o) { removed.push([h[0], o.deleteFiles]); } };
@@ -79,19 +91,34 @@ async function main() {
 
     // dry run: everything listed, nothing touched
     const dry = await cleanup.run({ dryRun: true, now: NOW });
-    assert.deepStrictEqual(dry.counts, { finished: 3, incomplete: 7, stuck: 5 });
+    assert.deepStrictEqual(dry.counts, { finished: 4, incomplete: 10, stuck: 5 });
     assert.deepStrictEqual([removed, finished, loose, triaged], [[], [], [], []], 'a dry run changes nothing');
     const act = (part, name) => dry[part].find(i => i.name === name).action;
     assert.match(act('finished', 'Imported'), /^remove from qBittorrent, keep the files/);
     assert.match(act('finished', 'Not imported'), /^import, then remove/);
-    assert.strictEqual(act('incomplete', 'Whole Album'), 'import 2 song(s)');
-    assert.match(act('incomplete', 'Half Album'), /1 of 2 file\(s\) do not read/);
-    assert.match(act('incomplete', 'Downloading'), /a torrent still has it/);
-    assert.match(act('incomplete', 'Done Before'), /already imported/);
-    assert.strictEqual(act('incomplete', 'Covers Only'), 'leave: no audio file');
-    assert.match(act('incomplete', 'Sidecar Only'), /^delete: only orphaned sidecars/);
-    assert.strictEqual(act('incomplete', 'Sidecar And Cover'), 'leave: no audio file', 'anything but sidecars keeps the entry');
+    assert.strictEqual(act('incomplete', 'Whole Album'), 'import 2 song(s), then delete');
+    assert.match(act('incomplete', 'Half Album'), /^delete: no torrent will finish it: 1 of 2 file\(s\) do not read/);
+    assert.match(act('incomplete', 'Downloading'), /^leave: still downloading \(50 %, downloading\)/);
+    assert.match(act('incomplete', 'Stuck Entry'), /^leave: its torrent is stuck \(no metadata for 3 h\); Stuck deletes both/);
+    assert.match(act('incomplete', 'Finished Entry'), /^leave: its torrent is finished/);
+    assert.match(act('incomplete', 'Fresh'), /^leave: no torrent, but written 5 min ago/);
+    assert.match(act('incomplete', 'Done Before'), /^delete: no torrent, already imported/);
+    assert.strictEqual(act('incomplete', 'Covers Only'), 'delete: no torrent, no audio file');
+    assert.match(act('incomplete', 'Sidecar Only'), /^delete: no torrent, only orphaned sidecars/);
+    assert.strictEqual(act('incomplete', 'Sidecar And Cover'), 'delete: no torrent, no audio file');
+    assert.match(act('finished', 'Gorillaz'), /^leave: no category/, 'a torrent added by hand in the music folder is listed, not touched');
     assert.ok(fs.existsSync(path.join(inc, 'Sidecar Only')), 'a dry run deletes nothing');
+    // progress: a line per step, read from where the client left off
+    const prog = cleanup.progressSince(0);
+    assert.strictEqual(prog.running, false);
+    assert.match(prog.lines[0].text, /^Dry run: finished, incomplete, stuck/);
+    assert.ok(prog.lines.some(l => /^incomplete: Half Album — delete: no torrent will finish it/.test(l.text)), 'each item is a line');
+    assert.match(prog.lines[prog.lines.length - 1].text, /^Dry run done: 4 finished, 10 incomplete, 5 stuck$/);
+    assert.deepStrictEqual(cleanup.progressSince(prog.next).lines, [], 'nothing new after next');
+    // when Stuck is not ticked, the entry of a stuck torrent says so
+    const noStuck = await cleanup.run({ dryRun: true, now: NOW, parts: ['incomplete'] });
+    assert.match(noStuck.incomplete.find(i => i.name === 'Stuck Entry').action, /tick Stuck to delete both/);
+    assert.strictEqual(cleanup.progressSince(prog.next).lines[0].text, 'Dry run: incomplete; asking qBittorrent for its torrents', 'a new run continues the count');
     assert.ok(!dry.incomplete.some(i => /\.parts$/.test(i.name)), "qBittorrent's piece files are not entries");
     assert.match(act('stuck', 'Stuck alone'), /search the request again/);
     assert.match(act('stuck', 'Stuck twice'), /fail the request/);
@@ -102,15 +129,18 @@ async function main() {
 
     // parts: stuck left out, nothing of it looked at
     const some = await cleanup.run({ dryRun: true, now: NOW, parts: ['finished', 'incomplete'] });
-    assert.deepStrictEqual([some.counts.stuck, some.counts.finished, some.parts], [0, 3, ['finished', 'incomplete']]);
+    assert.deepStrictEqual([some.counts.stuck, some.counts.finished, some.parts], [0, 4, ['finished', 'incomplete']]);
     // an empty list is nothing, never every part (review, PR #45): Apply with no tick would otherwise remove stuck ones
     const none = await cleanup.run({ dryRun: true, now: NOW, parts: [] });
     assert.deepStrictEqual([none.parts, none.counts.stuck, none.counts.finished], [[], 0, 0]);
 
     // apply
     const done = await cleanup.run({ dryRun: false, now: NOW });
-    assert.ok(!fs.existsSync(path.join(inc, 'Sidecar Only')), 'orphaned sidecars deleted');
-    assert.ok(fs.existsSync(path.join(inc, 'Sidecar And Cover')), 'an entry with anything else is kept');
+    for (const gone of ['Sidecar Only', 'Sidecar And Cover', 'Covers Only', 'Half Album', 'Done Before', 'Whole Album']) {
+        assert.ok(!fs.existsSync(path.join(inc, gone)), `${gone} deleted`);
+    }
+    for (const kept of ['Downloading', 'Stuck Entry', 'Finished Entry', 'Fresh']) assert.ok(fs.existsSync(path.join(inc, kept)), `${kept} kept`);
+    assert.strictEqual(done.incomplete.find(i => i.name === 'Whole Album').result, 'imported 2 file(s), 0 error(s), deleted');
     assert.deepStrictEqual(finished, [H('b'), H('c')], 'only the torrents not imported go through the finish hook');
     assert.deepStrictEqual(loose, ['Whole Album'], 'only the whole, unclaimed entry is imported');
     assert.deepStrictEqual(removed.sort(), [

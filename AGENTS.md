@@ -292,6 +292,30 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - 1.29.1: **background playback on phones.** The web app on a touch device (`pointer: coarse`) never routes the
   song through an AudioContext (js/player.js `NO_GRAPH`): iOS suspends it when the screen locks, which silenced
   the music. No visualizer and no per-song volume adjust there; the desktop and a mouse browser keep both.
+- 1.30.0 (desktop 0.22.0), Tue 08 Dec 2026:
+  - **Imports no longer fail on MP3s without a Xing header.** ffprobe estimates their duration from the bitrate,
+    trailing bytes included (191 s for 170 s of audio), so every encode failed "duration changed". 14 torrents were
+    never tagged `vm-imported` and Clean up kept them for a week. On a mismatch, `checkDuration`
+    (compression-service.js) decodes the source and compares with that.
+  - **Clean up torrents** (torrent-cleanup.js):
+    - It writes a line per step to `GET /api/v1/downloads/cleanup/progress?since=`, and the Downloads tab shows them
+      live.
+    - `.incomplete` is sorted by its torrent's state: downloading or stopped (left), finished (left to Finished),
+      stuck (deleted by Stuck).
+    - An entry no torrent claims and untouched for 1 h is deleted. One that reads whole is imported first; one that
+      is partial, already imported or holds no audio is deleted straight away.
+    - Uncategorised torrents in the music folder (added by hand) are listed, not touched.
+  - **Immersive lyrics.** The lyrics panel's expand button opens a full screen over the blurred, tinted cover (js/lyrics.js
+    `Stage`): the sung line fills left to right, the others fade and blur with their distance, breaks of 6 s or more
+    show filling dots, and after the last line the credits roll.
+  - **Credits** come from `GET /api/v1/tracks/:id/credits` (credits-service.js), with MusicBrainz relationships and
+    legal names:
+    - The recording ID comes from the file's MusicBrainz tag, then the sidecar's `pipeline.matched.mbid`, then the
+      mirror by title and artist.
+    - Up to 12 artist lookups per song, at the client's 1 request a second.
+    - The file's tags fill the gaps.
+    - Everything is cached in `data/credits-cache.json`.
+    - The panel shows the credits under the lyrics.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

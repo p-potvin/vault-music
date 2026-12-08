@@ -38,6 +38,7 @@ const { createRequestsRouter } = require('./routes/requests');
 const { createHistoryRouter } = require('./routes/history');
 const { createTasteRouter } = require('./routes/taste');
 const { createTagsRouter } = require('./routes/tags');
+const { CreditsService } = require('./services/credits-service');
 const { createSearchRouter } = require('./routes/search');
 const { createAppRouter } = require('./routes/app');
 const { createWebAppRouter } = require('./routes/web-app');
@@ -108,7 +109,9 @@ apiRouter.use('/', createTasteRouter());
 apiRouter.use('/', createSearchRouter());
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)
 apiRouter.use('/', createAppRouter({ libraryService }));
-apiRouter.use('/', createTagsRouter({ libraryService, tagEditor: new TagEditor() }));
+const tagEditor = new TagEditor();
+const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
+apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));
 apiRouter.use('/', createLibraryRouter(libraryService));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));
