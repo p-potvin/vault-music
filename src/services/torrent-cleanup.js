@@ -22,7 +22,8 @@
  *      by hand) is listed, not removed.
  *
  * qBittorrent's instance is shared with vault-streaming: only category `music` is touched. A torrent with no category
- * in the music folder (added by hand) is listed under Finished as left.
+ * whose files go to the music folder was added by hand: it is given category `music` first (adoptHandAdded), then
+ * cleaned up like the others. qBittorrent's "torrent added" hook (service/on-torrent-added.ps1) does it at once.
  *
  * Progress: every step is a line in `progress.lines` as it happens (GET /api/v1/downloads/cleanup/progress), so a
  * long run (imports compress whole albums) is not silent until it ends.
@@ -42,6 +43,29 @@ const ACTIVE = new Set(['queued', 'searching', 'downloading', 'waiting']);
 
 // the form isOwned compares (triage-service: normalized, no trailing separator, lower case)
 const normPath = (p) => path.normalize(String(p || '')).replace(/[\\/]+$/, '').toLowerCase();
+
+/**
+ * Torrents added by hand in qBittorrent's window (no category) whose files go to the music folder: they are the
+ * operator's music, so they get category `music` (and tag `vm-manual`) and are finished and cleaned up like the others.
+ * vault-streaming's torrents (the same qBittorrent) always carry their own category and go elsewhere: never touched.
+ */
+const MANUAL_TAG = 'vm-manual';
+function isHandAdded(t, musicDir) {
+    if (!t || t.category) return false;
+    const root = normPath(musicDir);
+    return [t.save_path, t.content_path, t.download_path].some((p) => {
+        const n = p ? normPath(p) : '';
+        return Boolean(n) && (n === root || n.startsWith(root + path.sep));
+    });
+}
+async function adoptHandAdded(qbit, torrents, musicDir, { dryRun = false } = {}) {
+    const mine = torrents.filter(t => isHandAdded(t, musicDir));
+    if (!mine.length || dryRun) return mine;
+    const hashes = mine.map(t => t.hash);
+    await qbit.setCategory(hashes, 'music');
+    await qbit.addTags(hashes, [MANUAL_TAG]);
+    return mine;
+}
 const MAX_LINES = 2000;
 const tagsOf = (t) => String(t.tags || '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -161,7 +185,11 @@ class TorrentCleanup {
         this.progress = { running: true, startedAt: new Date().toISOString(), dryRun, lines: [], total: (this.progress && this.progress.total) || 0, done: null };
         try {
             this._log(`${dryRun ? 'Dry run' : 'Clean-up'}: ${[...want].join(', ') || 'nothing ticked'}; asking qBittorrent for its torrents`);
-            const torrents = (await this.qbit.torrents()) || [];
+            const listed = (await this.qbit.torrents()) || [];
+            // added by hand (no category, files in the music folder): adopted, then cleaned up like the others
+            const adopted = new Set(await adoptHandAdded(this.qbit, listed, path.dirname(this.incompleteDir), { dryRun }));
+            for (const t of adopted) this._log(`added by hand: ${t.name} — ${dryRun ? 'would be given' : 'given'} category music`);
+            const torrents = listed.map(t => (adopted.has(t) ? { ...t, category: 'music', tags: [t.tags, MANUAL_TAG].filter(Boolean).join(', ') } : t));
             const music = torrents.filter(t => t.category === 'music');
             const requests = (this.requests && this.requests.requests) || [];
             const out = { dryRun, parts: [...want], finished: [], incomplete: [], stuck: [] };
@@ -170,11 +198,6 @@ class TorrentCleanup {
                 const done = music.filter(x => isComplete(x) || (x.progress || 0) >= 1);
                 this._log(`Finished: ${done.length} complete music torrent(s)`);
                 for (const [i, t] of done.entries()) out.finished.push(this._item(await this._finished(t, dryRun, `${i + 1}/${done.length}`)));
-                const musicDir = path.dirname(this.incompleteDir).toLowerCase();
-                for (const t of torrents.filter(x => !x.category && normPath(x.content_path || x.save_path).startsWith(musicDir))) {
-                    out.finished.push(this._item({ part: 'finished', hash: t.hash, name: t.name, state: t.state,
-                        action: 'leave: no category (added by hand, not by vault-music): give it category "music" to clean it up' }));
-                }
             }
             if (want.has('incomplete')) out.incomplete = await this._incomplete(torrents, dryRun, now, want.has('stuck'));
             if (want.has('stuck')) out.stuck = await this._stuck(music, requests, dryRun, now);
@@ -368,4 +391,4 @@ class TorrentCleanup {
     }
 }
 
-module.exports = { TorrentCleanup, stuckReason, PARTS, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };
+module.exports = { TorrentCleanup, isHandAdded, adoptHandAdded, MANUAL_TAG, stuckReason, PARTS, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };

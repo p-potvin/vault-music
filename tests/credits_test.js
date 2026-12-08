@@ -95,6 +95,40 @@ const artists = {
     assert.strictEqual(d.source, 'tags');
     assert.deepStrictEqual(d.sections.find(s => s.key === 'composer').people, [{ name: 'Someone Else' }]);
 
+    // the mirror has the export's credit tables (vault-raggae v0.56.0): musicbrainz.org is never asked
+    const sqls = [];
+    const localDb = {
+        isAvailable: true,
+        async query(sql, params) {
+            sqls.push(sql);
+            if (/FROM mb_meta/.test(sql)) return [{ value: '1' }];
+            if (/FROM recordings WHERE gid/.test(sql)) return params[0] === REC ? [{ id: 100, ac: 10 }] : [];
+            if (/FROM artist_credit_names/.test(sql)) return [{ credited: 'Kendrick Lamar', gid: KL, name: 'Kendrick Lamar' }];
+            if (/FROM l_artist_recording/.test(sql)) return [
+                { type: 'producer', gid: PROD, name: 'Sounwave', credit: null, attrs: null },
+                { type: 'vocal', gid: SZA, name: 'SZA', credit: null, attrs: 'background vocals' },
+            ];
+            if (/FROM l_recording_work/.test(sql)) return [{ type: 'writer', gid: KL, name: 'Kendrick Lamar', credit: 'K. Duckworth', attrs: null }];
+            if (/artist_legal_names/.test(sql)) return [
+                { gid: KL, type: 'Person', legal: 'Kendrick Lamar Duckworth', prim: 1 },
+                { gid: SZA, type: 'Person', legal: 'Solána Imani Rowe', prim: 0 },
+                { gid: PROD, type: 'Person', legal: null, prim: null },
+            ];
+            return [];
+        },
+    };
+    const remote = [];
+    const local = new CreditsService({ client: { host: 'musicbrainz.org', async _getJson(u) { remote.push(u); return null; } }, localDb, tagEditor });
+    const l = await local.credits(track);
+    assert.deepStrictEqual(remote, [], 'nothing asked of musicbrainz.org');
+    assert.deepStrictEqual(l.sections.map(x => [x.role, x.people.map(p => `${p.name}${p.legal ? ` (${p.legal})` : ''}${p.detail ? ` [${p.detail}]` : ''}`).join(' | ')]), [
+        ['Performed by', 'Kendrick Lamar (Kendrick Lamar Duckworth)'],
+        ['Vocals', 'SZA (Solána Imani Rowe) [background vocals]'],
+        ['Written by', 'K. Duckworth (Kendrick Lamar Duckworth)'],
+        ['Produced by', 'Sounwave'],
+    ]);
+    assert.strictEqual(sqls.filter(q => /artist_legal_names/.test(q)).length, 1, 'every legal name in one query');
+
     fs.rmSync(dir, { recursive: true, force: true });
     console.log('✓ credits: MusicBrainz sections with legal names, tags as fallback, cached');
 })().catch((err) => { console.error(err); process.exit(1); });

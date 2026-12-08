@@ -2,13 +2,13 @@ const express = require('express');
 const config = require('../config');
 const { tailnetOnly } = require('../middleware/tailnet-only');
 const { RequestService } = require('../services/request-service');
-const { PARTS } = require('../services/torrent-cleanup');
+const { PARTS, adoptHandAdded } = require('../services/torrent-cleanup');
 
 /**
  * Download requests from other apps (see request-service.js), and the hooks that act on finished torrents and on
  * the library's files. All loopback / tailnet only: music.vaultwares.ca is public.
  */
-function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null }) {
+function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null, qbit = null, musicDir = config.MUSIC_DIR }) {
     const router = express.Router();
 
     /** Queue a request: { kind: album|track|artist, artist, album?, title?, trackCount?, mbid?, source? }. */
@@ -87,6 +87,26 @@ function createRequestsRouter({ requestService, finishService, compression, clea
             // the hook's own log only keeps the status: the reason goes to the server's log
             console.error(`[finish] ${hash}: ${err && err.stack ? err.stack : err}`);
             res.status(400).json({ error: err.message });
+        }
+    });
+
+    /**
+     * qBittorrent's "torrent added" hook (service/on-torrent-added.ps1): { hash }. A torrent added by hand in its window
+     * (no category, saved in the music folder) gets category music, so it is finished and cleaned up like the others.
+     */
+    router.post('/downloads/added', tailnetOnly, async (req, res) => {
+        const hash = String((req.body && req.body.hash) || req.query.hash || '').toLowerCase();
+        if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(hash)) return res.status(400).json({ error: "hash: a torrent's info hash" });
+        if (!qbit) return res.status(503).json({ error: 'qBittorrent not available' });
+        try {
+            const list = await qbit.torrents({ hashes: hash });
+            if (!list.length) return res.status(404).json({ error: 'no such torrent' });
+            const adopted = await adoptHandAdded(qbit, list, musicDir);
+            if (adopted.length) console.log(`[added] ${list[0].name}: added by hand, given category music`);
+            res.json({ hash, name: list[0].name, adopted: adopted.length > 0, category: adopted.length ? 'music' : list[0].category || '' });
+        } catch (err) {
+            console.error(`[added] ${hash}: ${err && err.stack ? err.stack : err}`);
+            res.status(502).json({ error: err.message });
         }
     });
 

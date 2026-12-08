@@ -8,14 +8,18 @@
    sung fills from left to right as it goes, the lines around it fade and blur with their distance, an instrumental
    break shows three dots that fill until the voice comes back, and when the last line is sung the song's credits
    roll (GET /api/v1/tracks/:id/credits: performers, writers, producers, musicians, with their real names).
-   Unsynced lyrics scroll with the song. Esc or the button closes it. */
+   Unsynced lyrics scroll with the song. Esc or the button closes it.
+
+   The sidebar (operator, Tue 08 Dec 2026: "replicate it in the sidebar as well") is the same view, compact: the
+   blurred cover behind, the line filling as it is sung, the others fading with their distance, the break dots and the
+   credits at the end, in the 340 px panel. One renderer (makeStage) draws both. */
 (function () {
     const panel = () => el('lyrics-panel');
     const norm = (p) => String(p || '').replace(/\\/g, '/').toLowerCase();
     const STAMP = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
     const GAP_S = 6;                 // a pause this long between lines shows the dots
     const LAST_LINE_S = 5;           // how long the last line is sung when nothing follows it
-    let st = { path: null, lines: [], synced: false, source: '', loading: false, active: -1, userScrollUntil: 0 };
+    let st = { path: null, lines: [], synced: false, source: '', loading: false };
     let credits = { path: null, data: null, loading: false };
 
     /** LRC text -> [{ t: seconds, text }] sorted (a line may carry several stamps); [] when it has none. */
@@ -57,9 +61,9 @@
     }
 
     async function load(item) {
-        st = { path: item ? item.path : null, lines: [], synced: false, source: '', loading: Boolean(item), active: -1, userScrollUntil: 0 };
+        st = { path: item ? item.path : null, lines: [], synced: false, source: '', loading: Boolean(item) };
+        each(v => v.reset());
         paint();
-        Stage.reset();
         if (!item) return;
         const mine = st.path;
         loadCredits(item);
@@ -84,7 +88,6 @@
         }
         st = { ...st, lines, synced, source, loading: false };
         paint();
-        Stage.paint();
     }
 
     async function loadCredits(item) {
@@ -114,136 +117,90 @@
             <div class="ly-credits__src">${c.source === 'musicbrainz' ? 'Credits: MusicBrainz' : 'Credits: the file\'s tags'}</div>
         </div>`;
     }
-    function paintCredits() {
-        const slot = el('ly-credits-slot');
-        if (slot) slot.innerHTML = creditsHtml(null);
-        Stage.paintCredits();
-    }
+    /** Every view of the lyrics: the sidebar and the full screen paint the same song. */
+    const each = (fn) => [Side, Full].forEach(fn);
+    function paint() { each(s => s.paint()); }
+    function paintCredits() { each(s => s.paintCredits()); }
 
-    function paint() {
-        const p = panel();
-        if (!p || p.hidden) return;
-        const now = window.getCurrentAudioItem ? getCurrentAudioItem() : null;
-        p.innerHTML = `<div class="queue-panel__head"><h3>Lyrics</h3>
-            <button class="icon-btn" id="ly-full" title="Full screen">${icon('expand', 15)}</button>
-            <button class="icon-btn" id="ly-close" title="Close">${icon('close', 15)}</button></div>
-            ${now ? `<div class="lyrics-panel__song"><span>${escapeHtml(window.musicTitleOf ? musicTitleOf(now) : now.title)}</span>
-                <span class="muted">${escapeHtml(now.artist || '')}</span></div>` : ''}
-            <div class="lyrics-panel__body${st.synced ? ' is-synced' : ''}" id="ly-body"></div>
-            ${st.source ? `<div class="lyrics-panel__source">${escapeHtml(st.source)}</div>` : ''}`;
-        el('ly-close').onclick = () => LyricsPanel.toggle(false);
-        el('ly-full').onclick = () => Stage.open();
-        el('ly-full').disabled = !now;
-        const body = el('ly-body');
-        if (!now) body.innerHTML = '<div class="empty">Nothing is playing.</div>';
-        else if (st.loading) body.innerHTML = '<div class="empty">Looking for lyrics…</div>';
-        else if (!st.lines.length) body.innerHTML = (now.instrumental ? '<div class="empty">Instrumental: no lyrics to show.</div>' : '<div class="empty">No lyrics for this song.</div>') + '<div id="ly-credits-slot"></div>';
-        else {
-            body.innerHTML = st.lines.map((l, i) => `<p class="ly-line${l.text ? '' : ' is-gap'}" data-i="${i}">${escapeHtml(l.text || (st.synced ? '♪' : ''))}</p>`).join('')
-                + '<div id="ly-credits-slot"></div>';
-            if (st.synced) {
-                body.querySelectorAll('.ly-line').forEach(n => n.addEventListener('click', () => {
-                    const l = st.lines[+n.dataset.i];
-                    const a = window.getAudioElement && getAudioElement();
-                    if (a && l && l.t !== null) a.currentTime = Math.max(0, l.t - 0.15);
-                }));
-            }
-            body.addEventListener('wheel', () => { st.userScrollUntil = Date.now() + 4000; }, { passive: true });
-            st.active = -1;
-            follow();
-        }
-        const slot = el('ly-credits-slot');
-        if (slot) slot.innerHTML = creditsHtml(null);
-    }
-
-    /** Lights the line being sung and keeps it in view (unless the user scrolled in the last few seconds). */
-    function follow() {
-        if (!st.synced || !st.lines.length) return;
-        const p = panel();
-        if (!p || p.hidden) return;
-        const a = window.getAudioElement && getAudioElement();
-        if (!a) return;
-        const t = a.currentTime + 0.2;
-        let i = -1;
-        for (let k = 0; k < st.lines.length && st.lines[k].t <= t; k++) i = k;
-        if (i === st.active) return;
-        const body = el('ly-body');
-        if (!body) return;
-        const prev = body.querySelector('.ly-line.is-active');
-        if (prev) prev.classList.remove('is-active');
-        st.active = i;
-        const cur = i >= 0 ? body.querySelector(`.ly-line[data-i="${i}"]`) : null;
-        if (cur) {
-            cur.classList.add('is-active');
-            if (Date.now() > st.userScrollUntil) cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
-    }
-
-    // ── full screen ──
-    const Stage = (() => {
+    /**
+     * One view of the lyrics on the song's blurred cover. `compact`: the sidebar (in #lyrics-panel, beside the app);
+     * otherwise the full screen over the whole window.
+     */
+    function makeStage({ compact }) {
         let root = null, lines = [], active = -2, raf = 0, userScrollUntil = 0, inCredits = false, manual = false, coverFor = null, rolled = false, playShown = null;
         const audio = () => window.getAudioElement && getAudioElement();
-        const isOpen = () => root && !root.hidden;
+        const q = (name) => root.querySelector(`[data-lys="${name}"]`);
+        const isOpen = () => Boolean(root) && (compact ? root.isConnected && !panel().hidden : !root.hidden);
+        // the sidebar sits under the full screen while it is open: only the one in view is animated
+        const covered = () => compact && document.body.classList.contains('ly-stage-open');
 
         function build() {
-            if (root) return;
-            root = document.createElement('div');
-            root.id = 'lyrics-stage';
-            root.className = 'ly-stage';
-            root.hidden = true;
-            root.innerHTML = `<div class="ly-stage__bg"><div class="ly-stage__art" id="lys-art"></div><div class="ly-stage__tint"></div></div>
-                <div class="ly-stage__head">
-                    <div class="ly-stage__cover" id="lys-cover"></div>
-                    <div class="ly-stage__song"><div class="ly-stage__title" id="lys-title"></div><div class="ly-stage__artist" id="lys-artist"></div></div>
-                    <button class="icon-btn ly-stage__btn" id="lys-play" title="Play / pause (Space)">${icon('pause', 18)}</button>
-                    <button class="icon-btn ly-stage__btn" id="lys-credits" title="Credits">${icon('info', 18)}</button>
-                    <button class="icon-btn ly-stage__btn" id="lys-close" title="Leave full screen (Esc)">${icon('compress', 18)}</button>
-                </div>
-                <div class="ly-stage__body" id="lys-body"></div>
-                <div class="ly-stage__credits" id="lys-credits-box"><div class="ly-stage__roll" id="lys-roll"></div></div>
-                <div class="ly-stage__source" id="lys-source"></div>`;
-            document.body.appendChild(root);
-            root.querySelector('#lys-close').onclick = close;
-            root.querySelector('#lys-play').onclick = () => { const b = el('audio-bar-play'); if (b) b.click(); };
-            root.querySelector('#lys-credits').onclick = () => showCredits(!inCredits, true);
-            const body = root.querySelector('#lys-body');
-            for (const ev of ['wheel', 'touchmove']) body.addEventListener(ev, () => { userScrollUntil = Date.now() + 5000; }, { passive: true });
-            body.addEventListener('click', (e) => {
-                const n = e.target.closest('.lys-line');
-                const a = audio();
-                if (!n || !a || !st.synced) return;
-                const l = lines[+n.dataset.i];
-                if (l && l.t !== null) { a.currentTime = Math.max(0, l.t - 0.1); userScrollUntil = 0; }
-            });
+            if (!root) {
+                root = document.createElement('div');
+                root.className = compact ? 'ly-stage is-compact' : 'ly-stage';
+                if (!compact) { root.id = 'lyrics-stage'; root.hidden = true; }
+                const buttons = compact
+                    ? `<button class="icon-btn ly-stage__btn" data-lys="credits" title="Credits">${icon('info', 15)}</button>
+                       <button class="icon-btn ly-stage__btn" data-lys="full" title="Full screen">${icon('expand', 15)}</button>
+                       <button class="icon-btn ly-stage__btn" data-lys="close" title="Close (Esc)">${icon('close', 15)}</button>`
+                    : `<button class="icon-btn ly-stage__btn" data-lys="play" title="Play / pause (Space)">${icon('pause', 18)}</button>
+                       <button class="icon-btn ly-stage__btn" data-lys="credits" title="Credits">${icon('info', 18)}</button>
+                       <button class="icon-btn ly-stage__btn" data-lys="close" title="Leave full screen (Esc)">${icon('compress', 18)}</button>`;
+                root.innerHTML = `<div class="ly-stage__bg"><div class="ly-stage__art" data-lys="art"></div><div class="ly-stage__tint"></div></div>
+                    <div class="ly-stage__head">
+                        <div class="ly-stage__cover" data-lys="cover"></div>
+                        <div class="ly-stage__song"><div class="ly-stage__title" data-lys="title"></div><div class="ly-stage__artist" data-lys="artist"></div></div>
+                        ${buttons}
+                    </div>
+                    <div class="ly-stage__body" data-lys="body"></div>
+                    <div class="ly-stage__credits" data-lys="credits-box"><div class="ly-stage__roll" data-lys="roll"></div></div>
+                    <div class="ly-stage__source" data-lys="source"></div>`;
+                q('close').onclick = close;
+                if (q('play')) q('play').onclick = () => { const b = el('audio-bar-play'); if (b) b.click(); };
+                if (q('full')) q('full').onclick = () => Full.open();
+                q('credits').onclick = () => showCredits(!inCredits, true);
+                const body = q('body');
+                for (const ev of ['wheel', 'touchmove']) body.addEventListener(ev, () => { userScrollUntil = Date.now() + 5000; }, { passive: true });
+                body.addEventListener('click', (e) => {
+                    const n = e.target.closest('.lys-line');
+                    const a = audio();
+                    if (!n || !a || !st.synced) return;
+                    const l = lines[+n.dataset.i];
+                    if (l && l.t !== null) { a.currentTime = Math.max(0, l.t - 0.1); userScrollUntil = 0; }
+                });
+            }
+            if (compact && root.parentNode !== panel()) { panel().replaceChildren(root); coverFor = null; }
+            if (!compact && !root.isConnected) document.body.appendChild(root);
         }
 
         function open() {
             const now = window.getCurrentAudioItem ? getCurrentAudioItem() : null;
-            if (!now) return;
+            if (!compact && !now) return;
             build();
-            root.hidden = false;
-            document.body.classList.add('ly-stage-open');
-            if (!st.path || norm(now.path) !== norm(st.path)) load(now); else { loadCredits(now); paint(); }
+            if (!compact) { root.hidden = false; document.body.classList.add('ly-stage-open'); }
+            if (!now) { st = { path: null, lines: [], synced: false, source: '', loading: false }; paint(); }
+            else if (!st.path || norm(now.path) !== norm(st.path)) load(now);
+            else { loadCredits(now); paint(); }
             loop();
         }
         function close() {
+            if (compact) { LyricsPanel.toggle(false); return; }
             if (!root) return;
             root.hidden = true;
             document.body.classList.remove('ly-stage-open');
             cancelAnimationFrame(raf);
             raf = 0;
+            if (Side.isOpen()) { Side.seeked(); Side.loop(); }
         }
         function reset() { active = -2; inCredits = false; manual = false; rolled = false; if (root) root.classList.remove('is-credits'); }
 
         /** The cover, blurred behind everything, and its colours for the tint. */
         function paintCover(now) {
             const art = now && window.artOfItem ? artOfItem(now) : null;
-            if (coverFor === (art || '') ) return;
+            if (coverFor === (art || '')) return;
             coverFor = art || '';
-            const bg = root.querySelector('#lys-art');
-            const thumb = root.querySelector('#lys-cover');
-            bg.style.backgroundImage = art ? `url("${art.replace(/"/g, '%22')}")` : '';
-            thumb.innerHTML = art ? `<img src="${escapeHtml(art)}" alt="">` : icon('music', 26);
+            q('art').style.backgroundImage = art ? `url("${art.replace(/"/g, '%22')}")` : '';
+            q('cover').innerHTML = art ? `<img src="${escapeHtml(art)}" alt="">` : icon('music', compact ? 18 : 26);
             root.style.removeProperty('--lys-c1');
             root.style.removeProperty('--lys-c2');
             if (!art) return;
@@ -268,10 +225,11 @@
             if (!isOpen()) return;
             const now = window.getCurrentAudioItem ? getCurrentAudioItem() : null;
             paintCover(now);
-            root.querySelector('#lys-title').textContent = now ? (window.musicTitleOf ? musicTitleOf(now) : now.title || '') : '';
-            root.querySelector('#lys-artist').textContent = now ? now.artist || '' : '';
-            root.querySelector('#lys-source').textContent = st.source || '';
-            const body = root.querySelector('#lys-body');
+            q('title').textContent = now ? (window.musicTitleOf ? musicTitleOf(now) : now.title || '') : (compact ? 'Lyrics' : '');
+            q('artist').textContent = now ? now.artist || '' : '';
+            if (q('full')) q('full').disabled = !now;
+            q('source').textContent = st.source || '';
+            const body = q('body');
             const a = audio();
             lines = stageLines(st.lines, a && isFinite(a.duration) ? a.duration : 0);
             root.classList.toggle('is-synced', st.synced);
@@ -286,15 +244,15 @@
             }
             reset();
             paintCredits();
-            frame();
+            frame(true);
         }
 
         function paintCredits() {
             if (!root) return;
             const now = window.getCurrentAudioItem ? getCurrentAudioItem() : null;
             const html = creditsHtml(now);
-            root.querySelector('#lys-roll').innerHTML = html || (credits.loading ? '<div class="lys-empty">Looking for the credits…</div>' : '<div class="lys-empty">No credits for this song.</div>');
-            root.querySelector('#lys-credits').hidden = !html && !credits.loading;
+            q('roll').innerHTML = html || (credits.loading ? '<div class="lys-empty">Looking for the credits…</div>' : '<div class="lys-empty">No credits for this song.</div>');
+            q('credits').hidden = !html && !credits.loading;
             rolled = false;
             if (inCredits) roll();
             // nothing to sing: the credits are the page
@@ -311,8 +269,8 @@
         }
         /** The roll: from the bottom up over what is left of the song (at least 14 s), when it does not fit. */
         function roll(byHand = false) {
-            const box = root.querySelector('#lys-credits-box');
-            const r = root.querySelector('#lys-roll');
+            const box = q('credits-box');
+            const r = q('roll');
             r.style.animation = 'none';
             void r.offsetHeight;
             const over = r.scrollHeight - box.clientHeight * 0.8;
@@ -327,14 +285,14 @@
             rolled = true;
         }
 
-        function frame() {
-            if (!isOpen()) return;
+        function frame(force = false) {
+            if (!isOpen() || (covered() && !force)) return;
             const a = audio();
-            const body = root.querySelector('#lys-body');
-            const r = root.querySelector('#lys-roll');
+            const body = q('body');
+            const r = q('roll');
             if (r && rolled) r.style.animationPlayState = a && a.paused ? 'paused' : 'running';
             const paused = !a || a.paused;
-            if (paused !== playShown) { playShown = paused; root.querySelector('#lys-play').innerHTML = icon(paused ? 'play' : 'pause', 18); }
+            if (q('play') && paused !== playShown) { playShown = paused; q('play').innerHTML = icon(paused ? 'play' : 'pause', 18); }
             if (!a || !lines.length) return;
             const t = a.currentTime;
             if (!st.synced) {
@@ -379,15 +337,17 @@
         function loop() {
             cancelAnimationFrame(raf);
             const step = () => {
-                if (!isOpen()) { raf = 0; return; }
+                if (!isOpen() || covered()) { raf = 0; return; }
                 frame();
                 raf = requestAnimationFrame(step);
             };
             raf = requestAnimationFrame(step);
         }
 
-        return { open, close, paint, paintCredits, reset, isOpen, seeked() { userScrollUntil = 0; active = -2; } };
-    })();
+        return { open, close, paint, paintCredits, reset, isOpen, loop, seeked() { userScrollUntil = 0; active = -2; } };
+    }
+    const Side = makeStage({ compact: true });
+    const Full = makeStage({ compact: false });
 
     const LyricsPanel = {
         toggle(force) {
@@ -396,27 +356,26 @@
             if (open && window.QueuePanel) QueuePanel.toggle(false);       // one sidebar at a time
             p.hidden = !open;
             el('audio-bar-lyrics').classList.toggle('is-on', open);
-            if (!open) return;
-            const now = window.getCurrentAudioItem ? getCurrentAudioItem() : null;
-            if (!now || !st.path || norm(now.path) !== norm(st.path)) load(now); else paint();
+            if (open) Side.open();
         },
-        fullScreen: () => Stage.open(),
+        fullScreen: () => Full.open(),
         parseLrc,
         stageLines,
     };
     window.LyricsPanel = LyricsPanel;
-    window.addEventListener('vault-music-track', (e) => { if (!panel().hidden || Stage.isOpen()) load(e.detail && e.detail.item); });
+    window.addEventListener('vault-music-track', (e) => { if (Side.isOpen() || Full.isOpen()) load(e.detail && e.detail.item); });
     window.addEventListener('keydown', (e) => {
         if (e.code !== 'Escape' || el('dialog-root').childElementCount) return;
-        if (Stage.isOpen()) { Stage.close(); e.stopPropagation(); return; }
+        if (Full.isOpen()) { Full.close(); e.stopPropagation(); return; }
         if (!panel().hidden) LyricsPanel.toggle(false);
     }, true);
     document.addEventListener('DOMContentLoaded', () => {
         const a = window.getAudioElement && getAudioElement();
         if (a) {
-            a.addEventListener('timeupdate', follow);
-            a.addEventListener('seeked', () => { st.userScrollUntil = 0; follow(); Stage.seeked(); });
-            a.addEventListener('loadedmetadata', () => { if (Stage.isOpen() && st.lines.length) Stage.paint(); });
+            a.addEventListener('seeked', () => each(s => s.seeked()));
+            a.addEventListener('loadedmetadata', () => { if (st.lines.length) paint(); });
+            // a song started while the sidebar was open and paused: its loop starts again
+            a.addEventListener('play', () => each(s => { if (s.isOpen()) s.loop(); }));
         }
     });
 })();

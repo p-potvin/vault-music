@@ -51,6 +51,8 @@ function finishArtists(map) {
     }
 }
 
+const { detectMoves } = require('./follow-renames');
+
 class LibraryService {
     constructor(musicDir = config.MUSIC_DIR, additionalDirs = config.MUSIC_DIRS, { probeDurations = false, durationsPath = config.DURATIONS_PATH, probe = probeDuration, remote = config.LIBRARY_MODE === 'remote', raggaeUrl = config.RAGGAE_URL, fetchImpl = globalThis.fetch } = {}) {
         this.remote = remote;                 // Clopeux-Desktop's library through vault-raggae (scanRemote)
@@ -132,6 +134,11 @@ class LibraryService {
 
     generateId(input) {
         return crypto.createHash('md5').update(input).digest('hex').slice(0, 16);
+    }
+
+    /** fn({ tracks, moves }) after every scan; moves: folded old path -> new path (follow-renames.js). */
+    onScanned(fn) {
+        (this.scanListeners = this.scanListeners || []).push(fn);
     }
 
     scanLibrary() {
@@ -286,6 +293,9 @@ class LibraryService {
 
         finishArtists(newArtists);
 
+        // folders renamed since the last scan: who keeps songs by path (favorites) follows them (follow-renames.js)
+        const moves = detectMoves(this.tracks, newTracks);
+
         this.tracks = newTracks;
         this.tracksById = newTracksById;
         this.artists = newArtists;
@@ -293,6 +303,9 @@ class LibraryService {
         this.lastScanTime = Date.now();
         this.isScanning = false;
         this._applyDurations();
+        for (const fn of this.scanListeners || []) {
+            try { fn({ tracks: newTracks, moves }); } catch (err) { console.error(`[scan] listener: ${err.message}`); }
+        }
 
         return {
             totalTracks: this.tracks.length,

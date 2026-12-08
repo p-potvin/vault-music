@@ -111,6 +111,14 @@ class QbitClient {
         await this._call('torrents/addTags', { form });
     }
 
+    /** Gives torrents a category (it must exist, as `music` does); in manual mode their files stay where they are. */
+    async setCategory(hashes, category) {
+        const form = new FormData();
+        form.append('hashes', [].concat(hashes).join('|'));
+        form.append('category', category);
+        await this._call('torrents/setCategory', { form });
+    }
+
     /** Points a torrent at another folder (its files already there) and rechecks it. */
     async setLocation(hashes, location) {
         const form = new FormData();
