@@ -109,7 +109,7 @@ body.is-touch .mt-cell:hover > .mt-text.mt-slide { animation: none; }
 
 /* ── tablet: the desktop layout, the sidebar as icons by default (js/touch.js), the panels over the views ── */
 @media (min-width: 768px) and (max-width: 1100px) {
-  .queue-panel { width: min(380px, 60vw); }
+  .queue-panel { width: min(430px, 60vw); }
   .lcd { min-width: 200px; }
   .bar-volume, #audio-bar-visualizer { display: none; }
 }

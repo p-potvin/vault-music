@@ -395,8 +395,9 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   - **Visualizer**: at the bottom by default (`SETTINGS.visualizerBottom === false` puts it back behind the player);
     draws the playing row's wave (js/wave.js, shared with the row meter: `Wave.createWave({ mirror: false })`, rising
     from the bottom edge) unless `SETTINGS.visualizerStyle` is `bars` (settings menu).
-  - The lyrics button is coloured while its panel is open; the sidebar is 300 px (was 250), with bigger type and
-    32 px thumbnails.
+  - The lyrics button is coloured while its panel is open. 1.33.1 (desktop 0.25.1): the right sidebar (queue and
+    lyrics, `.queue-panel`) is 390 px (was 340; tablets `min(430px, 60vw)`); the queue has bigger type (13.5 px) and
+    thumbnails (36 px, playing row 44). The left sidebar is as before (1.33.0 had widened it by mistake).
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

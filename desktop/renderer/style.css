@@ -27,7 +27,7 @@ input, select, textarea { font-family: inherit; }
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-#app { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: var(--topbar-h) 1fr; height: 100vh; }
+#app { display: grid; grid-template-columns: 250px 1fr; grid-template-rows: var(--topbar-h) 1fr; height: 100vh; }
 .vwi { display: block; flex-shrink: 0; }
 
 /* ── Navigation + playlists sidebar ── */
@@ -39,10 +39,10 @@ input, select, textarea { font-family: inherit; }
 .icon-btn:hover { color: var(--vault-text); background: var(--vault-hover); }
 #nav-items { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; }
 .nav-item { display: flex; align-items: center; gap: 10px; text-align: left; background: transparent; border: none; color: var(--vault-text);
-  padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 14.5px; font-weight: 600; }
+  padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; }
 .nav-item:hover { background: var(--vault-hover); }
 .nav-item.active { background: linear-gradient(90deg, #8a6cff, #c9a6ff); color: var(--vt-primary); }
-.nav-item .ni { width: 20px; display: flex; justify-content: center; opacity: 0.85; }
+.nav-item .ni { width: 18px; display: flex; justify-content: center; opacity: 0.85; }
 .nav-sep { height: 1px; background: var(--vault-border); margin: 6px 4px; }
 #audio-sidebar { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 12px; border-top: 1px solid var(--vault-border); margin-top: 6px; }
 #audio-sidebar h4 { margin: 4px 0 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--vault-slate); font-family: var(--font-mono); letter-spacing: 0.05em; }
@@ -145,14 +145,14 @@ select.input option { background: var(--vault-console-surface); }
 .mt-new-playlist { margin: 0 0 10px; width: 100%; background: transparent; border: 1px dashed var(--vault-accent); color: var(--vault-accent); padding: 7px 10px;
   border-radius: 4px; cursor: pointer; font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .mt-new-playlist:hover { background: rgba(176,124,255,0.1); }
-.mt-side { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 13.5px; user-select: none; color: var(--vault-text); }
+.mt-side { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; user-select: none; color: var(--vault-text); }
 .mt-side:hover { background: var(--vault-hover); }
 .mt-side.active { background: var(--vault-accent); color: var(--vt-primary); font-weight: 600; }
 .mt-side.is-drop { outline: 2px dashed var(--vault-accent); }
-.mt-side__thumb { width: 32px; height: 32px; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
+.mt-side__thumb { width: 26px; height: 26px; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
 .mt-side__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.mt-side__count { font-size: 11px; font-family: var(--font-mono); opacity: 0.7; }
-.mt-side__heading { font-size: 10.5px; text-transform: uppercase; color: var(--vault-slate); font-family: var(--font-mono); margin: 10px 0 2px; letter-spacing: 0.05em; font-weight: 700;
+.mt-side__count { font-size: 10px; font-family: var(--font-mono); opacity: 0.7; }
+.mt-side__heading { font-size: 9.5px; text-transform: uppercase; color: var(--vault-slate); font-family: var(--font-mono); margin: 10px 0 2px; letter-spacing: 0.05em; font-weight: 700;
   display: flex; justify-content: space-between; cursor: pointer; }
 
 /* card grids (Listen Now, Artists, Albums, Playlists) */
@@ -250,13 +250,13 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .winctl .winctl__close:hover { background: #c42b1c; color: #fff; }
 
 /* the queue (Up Next), over the right side of the main area */
-.queue-panel { position: fixed; top: var(--topbar-h); right: 0; bottom: 0; width: 340px; z-index: 600; background: var(--vault-console-surface);
+.queue-panel { position: fixed; top: var(--topbar-h); right: 0; bottom: 0; width: 390px; z-index: 600; background: var(--vault-console-surface);
   border-left: 1px solid var(--vault-border); box-shadow: -12px 0 40px rgba(0,0,0,0.45); display: flex; flex-direction: column; }
 .queue-panel[hidden] { display: none; }
 .queue-panel__head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 8px; }
-.queue-panel__head h3 { margin: 0; flex: 1; font-size: 14px; }
+.queue-panel__head h3 { margin: 0; flex: 1; font-size: 15.5px; }
 .queue-panel__list { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
-.queue-panel__label { font-size: 9.5px; font-family: var(--font-mono); text-transform: uppercase; color: var(--vault-slate); letter-spacing: 0.05em; padding: 10px 8px 4px; }
+.queue-panel__label { font-size: 10.5px; font-family: var(--font-mono); text-transform: uppercase; color: var(--vault-slate); letter-spacing: 0.05em; padding: 10px 8px 4px; }
 /* the credits: the panel's foot and the full screen's roll (js/lyrics.js) */
 .ly-credits { margin: 28px 0 8px; padding-top: 16px; border-top: 1px solid var(--vault-hover); font-size: 12.5px; }
 .ly-credits__head { font-size: 9.5px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--vault-slate); margin-bottom: 10px; }
@@ -369,7 +369,7 @@ body.ly-stage-open .queue-panel { visibility: hidden; }
 .ly-stage.is-compact .ly-stage__roll .ly-credits__song { font-size: 17px; margin-bottom: 18px; }
 .ly-stage.is-compact .ly-stage__roll .ly-cr-sec { margin-bottom: 14px; }
 .ly-stage.is-compact .ly-stage__roll .ly-cr-p { font-size: 13.5px; }
-.q-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 5px; font-size: 12px; cursor: default; }
+.q-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 5px; font-size: 13.5px; cursor: default; }
 .q-row.is-playable { cursor: pointer; }
 .q-row:hover { background: var(--vault-hover); }
 /* the song playing stands out (operator, Tue 08 Dec 2026): a 1 px line above and below, tinted, an accent bar; the
@@ -380,14 +380,14 @@ body.ly-stage-open .queue-panel { visibility: hidden; }
   background: linear-gradient(90deg, rgba(176,124,255,0.22), rgba(176,124,255,0.06)); box-shadow: inset 3px 0 0 var(--vault-accent);
   scroll-snap-align: start; scroll-margin-top: 26px; }
 .q-row.is-now .q-row__text .muted { color: var(--vault-accent); font-weight: 400; }
-.q-row.is-now .q-row__art { width: 38px; height: 38px; }
+.q-row.is-now .q-row__art { width: 44px; height: 44px; }
 .q-row.is-previous { opacity: 0.6; }
 .q-row.is-previous:hover { opacity: 1; }
-.q-row__art { width: 30px; height: 30px; border-radius: 3px; overflow: hidden; background: var(--vault-console-raised); flex-shrink: 0; }
+.q-row__art { width: 36px; height: 36px; border-radius: 3px; overflow: hidden; background: var(--vault-console-raised); flex-shrink: 0; }
 .q-row__art img { width: 100%; height: 100%; object-fit: cover; }
 .q-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .q-row__text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.q-row__text .muted { font-size: 10.5px; }
+.q-row__text .muted { font-size: 12px; }
 .q-row.is-dragging { opacity: 0.4; }
 .q-row.is-drop { box-shadow: inset 0 2px 0 var(--vault-accent); }
 
@@ -438,7 +438,7 @@ body.nav-collapsed #server-status::before { content: '●'; font-size: 11px; }
 /* ── Tue 01 Dec 2026: the three sidebar sections fold (Library, Tools, Playlists; remembered) ── */
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
 .nav-section { display: flex; align-items: center; justify-content: space-between; width: 100%; background: transparent; border: none;
-  color: var(--vault-slate); font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+  color: var(--vault-slate); font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.05em; padding: 8px 10px 4px; cursor: pointer; }
 .nav-section:hover { color: var(--vault-text); }
 .nav-section .caret { transition: transform 0.15s; }
