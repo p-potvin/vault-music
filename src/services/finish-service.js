@@ -29,6 +29,7 @@ const path = require('path');
 const config = require('../config');
 const { isComplete } = require('./qbit-client');
 const pipelineRecord = require('./pipeline-record');
+const { rescanOf } = require('./library-service');
 
 const IMPORTED_TAG = 'vm-imported';
 const EXTRAS_TAG = 'vm-extras-imported';           // its extras are library songs (catalog_requested): cleanup need not wait for them
@@ -127,7 +128,7 @@ class FinishService {
         const summary = await this.compression.importPaths(extras, { libraryRoot: this.libraryRoot, fallbackAlbum });
         this._recordOrigin(summary.outputs, { origin: 'catalog_requested', request });
         if (this.postDownloadProcessor && summary.outputs.length) await this.postDownloadProcessor.processFiles(summary.outputs);
-        if (this.libraryService) this.libraryService.scanLibrary();
+        await rescanOf(this.libraryService);
         if (this.songVectors && summary.outputs.length) await this.queueSongVectors(summary.outputs, this.songVectors);
         return { scanned: summary.scanned, errors: summary.errors.length, outputs: summary.outputs.length };
     }
@@ -155,7 +156,7 @@ class FinishService {
             const tagged = await this.postDownloadProcessor.processFiles(summary.outputs);
             outcome.tagged = tagged.processedCount;
         }
-        if (this.libraryService) this.libraryService.scanLibrary();
+        await rescanOf(this.libraryService);
         if (this.songVectors && (summary.outputs.length || extras.length)) {
             outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors, extras);
         }

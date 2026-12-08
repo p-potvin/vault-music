@@ -14,3 +14,14 @@
   font-display: swap;
   src: url('suse-mono-100-800.ttf') format('truetype');
 }
+/* Dongle Bold (lyrics; operator, Tue 08 Dec 2026: "a rounder font"), SIL Open Font License 1.1 (Dongle-OFL.txt). Cut to
+   Latin and punctuation (61 KB, not 4.4 MB: the web app keeps its files offline); other scripts fall back to Manrope.
+   Its capitals are 0.40 em tall, Manrope's about 0.72: size-adjust keeps the lyrics' sizes as they were. */
+@font-face {
+  font-family: 'Dongle';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 172%;
+  src: url('dongle-bold-latin.ttf') format('truetype');
+}

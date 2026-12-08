@@ -54,10 +54,10 @@ class CompressionService {
         this.concurrency = concurrency;
     }
 
-    async probe(file) {
+    async probe(file, { timeout = 60000 } = {}) {
         const out = await run(this.ffprobe, [
             '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file,
-        ], { timeout: 60000 });
+        ], { timeout });
         const data = JSON.parse(out);
         const audio = (data.streams || []).find(s => s.codec_type === 'audio');
         const cover = (data.streams || []).find(s => s.codec_type === 'video');

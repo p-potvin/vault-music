@@ -19,12 +19,41 @@
     const STAMP = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
     const GAP_S = 6;                 // a pause this long between lines shows the dots
     const LAST_LINE_S = 5;           // how long the last line is sung when nothing follows it
-    // how early a line is lit and filled: 0, 50 or 100 ms (settings menu, "Lyrics timing"; 100 by default)
+    // how early a line is lit and filled: 0, 50 or 100 ms (settings menu, "Lyrics timing"; 50 by default, operator
+    // Tue 08 Dec 2026: "50ms is the right spot")
     const LEADS_MS = [0, 50, 100];
+    const LEAD_DEFAULT_MS = 50;
     const leadS = () => {
         const ms = window.SETTINGS && SETTINGS.lyricsLeadMs;
-        return (LEADS_MS.includes(ms) ? ms : 100) / 1000;
+        return (LEADS_MS.includes(ms) ? ms : LEAD_DEFAULT_MS) / 1000;
     };
+
+    /* The move to the next line (operator, Tue 08 Dec 2026: "too instant, you lose track"): the list is put where it
+       goes at once, then every line glides there from where it was (translate, not transform, which carries the
+       scale), the lines below the sung one a little later each, so the eye follows the next line in. A long jump (a
+       seek) or reduced motion just goes there. */
+    const GLIDE_MS = 700;
+    const GLIDE_LAG_MS = 45;
+    const reduceMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function glide(body, top, center) {
+        top = Math.max(0, Math.min(top, body.scrollHeight - body.clientHeight));
+        const delta = top - body.scrollTop;
+        if (Math.abs(delta) < 1) return;
+        if (reduceMotion() || Math.abs(delta) > body.clientHeight * 1.2 || !Element.prototype.animate) { body.scrollTop = top; return; }
+        body.scrollTop = top;
+        const view = body.getBoundingClientRect();
+        for (const n of body.querySelectorAll('.lys-line')) {
+            const r = n.getBoundingClientRect();
+            // only what can be seen, before the move (where it is drawn from) or after it
+            const seen = (off) => r.bottom + off >= view.top && r.top + off <= view.bottom;
+            if (!seen(0) && !seen(delta)) continue;
+            const k = +n.dataset.i;
+            const lag = Number.isFinite(k) ? Math.min(8, Math.max(0, k - center)) * GLIDE_LAG_MS : 0;
+            if (n._glide) n._glide.cancel();
+            n._glide = n.animate([{ translate: `0 ${delta}px` }, { translate: '0 0' }],
+                { duration: GLIDE_MS, delay: lag, easing: 'cubic-bezier(.25,.75,.25,1)', fill: 'backwards' });
+        }
+    }
     let st = { path: null, lines: [], synced: false, source: '', loading: false };
     let credits = { path: null, data: null, loading: false };
 
@@ -282,7 +311,8 @@
             const a = audio();
             const left = a && isFinite(a.duration) ? a.duration - a.currentTime : 20;
             const secs = byHand ? Math.max(18, over / 40) : Math.max(14, Math.min(left, over / 25));
-            r.style.setProperty('--lys-roll', `-${Math.round(over + box.clientHeight * 0.4)}px`);
+            // it ends a little above the middle, clear of the fade at the bottom (operator, Tue 08 Dec 2026: too dark at the end)
+            r.style.setProperty('--lys-roll', `-${Math.round(over + box.clientHeight * 0.55)}px`);
             r.style.animation = `lys-roll ${secs.toFixed(1)}s linear forwards`;
             r.style.animationPlayState = a && a.paused ? 'paused' : 'running';
             r.classList.add('is-rolling');
@@ -326,7 +356,7 @@
                 const cur = body.querySelector(`.lys-line[data-i="${Math.max(i, 0)}"]`);
                 if (cur && Date.now() > userScrollUntil) {
                     const top = cur.offsetTop - body.clientHeight * 0.38 + cur.offsetHeight / 2;
-                    body.scrollTo({ top, behavior: 'smooth' });
+                    glide(body, top, Math.max(i, 0));
                 }
             }
             if (i >= 0) {
@@ -365,6 +395,7 @@
         },
         fullScreen: () => Full.open(),
         LEADS_MS,
+        LEAD_DEFAULT_MS,
         parseLrc,
         stageLines,
     };

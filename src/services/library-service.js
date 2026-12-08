@@ -53,6 +53,16 @@ function finishArtists(map) {
 
 const { detectMoves } = require('./follow-renames');
 
+const COVER_NAMES = ['cover.jpg', 'cover.png', 'folder.jpg', 'folder.png', 'front.jpg', 'cover.jpeg', 'front.png'];
+const walkInto = (name) => name !== '.thumbs' && name !== 'node_modules' && !name.startsWith('.') && name.toLowerCase() !== 'applemusic_backup';
+const isSong = (entry) => entry.isFile() && config.SUPPORTED_AUDIO_EXT.has(path.extname(entry.name).toLowerCase());
+
+/** The library read again without holding the server (rescan), or at once for a stand-in that only has scanLibrary. */
+function rescanOf(library) {
+    if (!library) return Promise.resolve();
+    return Promise.resolve(typeof library.rescan === 'function' ? library.rescan() : library.scanLibrary());
+}
+
 class LibraryService {
     constructor(musicDir = config.MUSIC_DIR, additionalDirs = config.MUSIC_DIRS, { probeDurations = false, durationsPath = config.DURATIONS_PATH, probe = probeDuration, remote = config.LIBRARY_MODE === 'remote', raggaeUrl = config.RAGGAE_URL, fetchImpl = globalThis.fetch } = {}) {
         this.remote = remote;                 // Clopeux-Desktop's library through vault-raggae (scanRemote)
@@ -141,6 +151,10 @@ class LibraryService {
         (this.scanListeners = this.scanListeners || []).push(fn);
     }
 
+    /**
+     * The library read at once (start-up, tests, POST /library/scan). It holds the server for as long as it takes, so
+     * the running server rescans with rescan() instead.
+     */
     scanLibrary() {
         if (this.remote) {
             if (!this.isScanning) this.scanRemote().catch(() => {});
@@ -148,138 +162,177 @@ class LibraryService {
         }
         if (this.isScanning) return { scanning: true, count: this.tracks.length };
         this.isScanning = true;
+        try {
+            const acc = this._newScan();
+            const walk = (dir) => {
+                let entries = [];
+                try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+                for (const entry of entries) {
+                    const full = path.join(dir, entry.name);
+                    if (entry.isDirectory()) { if (walkInto(entry.name)) walk(full); } else if (isSong(entry)) this._addSong(acc, full, entry.name);
+                }
+            };
+            for (const dir of this.musicDirs) if (fs.existsSync(dir)) walk(dir);
+            return this._commitScan(acc);
+        } finally {
+            this.isScanning = false;
+        }
+    }
 
-        const newTracks = [];
-        const newTracksById = new Map();
-        const newArtists = new Map();
-        const newAlbums = new Map();
-
-        const walk = (currentDir) => {
-            let entries = [];
-            try {
-                entries = fs.readdirSync(currentDir, { withFileTypes: true });
-            } catch (_) {
-                return;
-            }
-
-            for (const entry of entries) {
-                const fullPath = path.join(currentDir, entry.name);
-                if (entry.isDirectory()) {
-                    if (entry.name !== '.thumbs' && entry.name !== 'node_modules' && !entry.name.startsWith('.') && entry.name.toLowerCase() !== 'applemusic_backup') {
-                        walk(fullPath);
-                    }
-                } else if (entry.isFile()) {
-                    const ext = path.extname(entry.name).toLowerCase();
-                    if (config.SUPPORTED_AUDIO_EXT.has(ext)) {
-                        const trackMeta = extractAudioFileMetadata(fullPath);
-                        const trackId = this.generateId(fullPath);
-                        const albumDir = path.dirname(fullPath);
-
-                        const artistName = trackMeta.effectiveArtist || 'Unknown Artist';
-                        const albumArtist = trackMeta.effectiveAlbumArtist || artistName;
-                        const albumTitle = trackMeta.effectiveAlbum || 'Unknown Album';
-                        const trackTitle = trackMeta.effectiveTitle || path.basename(fullPath, ext);
-
-                        // Use combined album title + album artist for unique album ID if metadata exists, else album directory
-                        // phase 6: the shared comparison, so "MF DOOM" / "MF Doom" or "Riot!" / "RIOT!" are one album
-                        const albumKey = (albumTitle && albumTitle !== 'Unknown Album')
-                            ? (groupKey(albumTitle) + '::' + groupKey(albumArtist))
-                            : albumDir;
-                        const albumId = this.generateId(albumKey);
-
-                        // Look for local album cover in album folder
-                        let coverPath = null;
-                        const potentialCovers = ['cover.jpg', 'cover.png', 'folder.jpg', 'folder.png', 'front.jpg', 'cover.jpeg', 'front.png'];
-                        for (const name of potentialCovers) {
-                            const p = path.join(albumDir, name);
-                            if (fs.existsSync(p)) {
-                                coverPath = p;
-                                break;
-                            }
-                        }
-
-                        let stats;
-                        try { stats = fs.statSync(fullPath); } catch (_) { stats = { size: 0, mtime: new Date() }; }
-
-                        let origin = pipelineRecord.DEFAULT_ORIGIN;
-                        let instrumental = false;
-                        let lyrics = null;
-                        let embedded = false;
-                        try {
-                            const pl = pipelineRecord.get(fullPath);
-                            origin = pipelineRecord.originOf(pl);
-                            instrumental = pipelineRecord.isInstrumental(pl);
-                            lyrics = (pl && pl.lyrics && pl.lyrics.status) || null;
-                            embedded = !!(pl && pl.embedded && pl.embedded.at && !pl.embedded.error);
-                        } catch (_) { /* no readable sidecar: the operator's, not known to be instrumental */ }
-
-                        const trackObj = {
-                            id: trackId,
-                            // who the song is here for (phase 4): catalog_requested ones are shown greyed out
-                            origin,
-                            // phase 5: no lyrics to look for (the title, vault-raggae's CLAP score, or LRCLIB says so)
-                            instrumental,
-                            // phase 7 (search has:lyrics / has:synced / has:embedding): the pipeline record's lyrics status
-                            lyrics,
-                            embedded,
-                            title: trackTitle,
-                            artist: artistName,
-                            album: albumTitle,
-                            albumId: albumId,
-                            year: trackMeta.embeddedYear || null,
-                            trackNumber: trackMeta.embeddedTrack || null,
-                            genre: trackMeta.embeddedGenre || null,
-                            filePath: fullPath,
-                            fileName: entry.name,
-                            fileSize: stats.size,
-                            lastModified: stats.mtime,
-                            isDownloaded: fullPath.toLowerCase().includes('\\downloads\\') || fullPath.toLowerCase().includes('/downloads/'),
-                            coverPath: coverPath,
-                            streamUrl: `/api/v1/stream/${trackId}`,
-                            coverUrl: coverPath ? `/api/v1/art/${albumId}` : null
-                        };
-
-                        newTracks.push(trackObj);
-                        newTracksById.set(trackId, trackObj);
-
-                        // Aggregate Album
-                        if (!newAlbums.has(albumId)) {
-                            newAlbums.set(albumId, {
-                                id: albumId,
-                                title: albumTitle,
-                                artist: albumArtist,
-                                albumDir: albumDir,
-                                year: trackObj.year,
-                                genre: trackObj.genre,
-                                coverPath: coverPath,
-                                coverUrl: coverPath ? `/api/v1/art/${albumId}` : null,
-                                trackCount: 0,
-                                tracks: []
-                            });
-                        }
-                        const albumObj = newAlbums.get(albumId);
-                        albumObj.trackCount++;
-                        albumObj.tracks.push(trackObj);
-                        if (!albumObj.coverPath && coverPath) {
-                            albumObj.coverPath = coverPath;
-                            albumObj.coverUrl = `/api/v1/art/${albumId}`;
-                        }
-                        if (!albumObj.year && trackObj.year) {
-                            albumObj.year = trackObj.year;
-                        }
-
-                        // Aggregate Artists (both track artist and primary album artist), one per nameKey (phase 6)
-                        addArtists(newArtists, [artistName, albumArtist], albumId);
+    /**
+     * The library read again while the server runs (Tue 08 Dec 2026: Clean up's imports each ran two whole scans with
+     * sync calls only, and with G: busy the server answered nothing for minutes). It goes back to the event loop after
+     * every song. Asked for during a scan, one more scan runs after it, shared by everyone who asked meanwhile, so a
+     * caller that awaits it sees its own changes.
+     */
+    rescan() {
+        if (this.remote) return this.isScanning ? Promise.resolve() : this.scanRemote().catch(() => {});
+        if (this.scanPromise) {
+            if (!this.nextScan) this.nextScan = this.scanPromise.catch(() => {}).then(() => { this.nextScan = null; return this.rescan(); });
+            return this.nextScan;
+        }
+        if (this.isScanning) return Promise.resolve({ scanning: true, count: this.tracks.length });
+        this.isScanning = true;
+        this.scanPromise = (async () => {
+            const acc = this._newScan();
+            const walk = async (dir) => {
+                let entries = [];
+                try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (_) { return; }
+                for (const entry of entries) {
+                    const full = path.join(dir, entry.name);
+                    if (entry.isDirectory()) { if (walkInto(entry.name)) await walk(full); } else if (isSong(entry)) {
+                        this._addSong(acc, full, entry.name);
+                        await new Promise(setImmediate);
                     }
                 }
-            }
+            };
+            for (const dir of this.musicDirs) if (fs.existsSync(dir)) await walk(dir);
+            return this._commitScan(acc);
+        })().finally(() => { this.isScanning = false; this.scanPromise = null; });
+        return this.scanPromise;
+    }
+
+    _newScan() {
+        return { tracks: [], byId: new Map(), artists: new Map(), albums: new Map(), covers: new Map() };
+    }
+
+    /** The folder's cover, looked for once per folder (it was seven checks per song). */
+    _coverIn(acc, albumDir) {
+        if (acc.covers.has(albumDir)) return acc.covers.get(albumDir);
+        let coverPath = null;
+        for (const name of COVER_NAMES) {
+            const p = path.join(albumDir, name);
+            if (fs.existsSync(p)) { coverPath = p; break; }
+        }
+        acc.covers.set(albumDir, coverPath);
+        return coverPath;
+    }
+
+    _addSong(acc, fullPath, fileName) {
+        const ext = path.extname(fileName).toLowerCase();
+        let stats;
+        try { stats = fs.statSync(fullPath); } catch (_) { stats = { size: 0, mtime: new Date(), mtimeMs: 0 }; }
+        // the tags read last time, while the file is the same size and age (a rescan read every file's tags again)
+        this.tagCache = this.tagCache || new Map();
+        const seen = this.tagCache.get(fullPath);
+        let trackMeta;
+        if (seen && stats.mtimeMs && seen.size === stats.size && seen.mtimeMs === stats.mtimeMs) trackMeta = seen.meta;
+        else {
+            trackMeta = extractAudioFileMetadata(fullPath);
+            if (stats.mtimeMs) this.tagCache.set(fullPath, { size: stats.size, mtimeMs: stats.mtimeMs, meta: trackMeta });
+        }
+        const trackId = this.generateId(fullPath);
+        const albumDir = path.dirname(fullPath);
+
+        const artistName = trackMeta.effectiveArtist || 'Unknown Artist';
+        const albumArtist = trackMeta.effectiveAlbumArtist || artistName;
+        const albumTitle = trackMeta.effectiveAlbum || 'Unknown Album';
+        const trackTitle = trackMeta.effectiveTitle || path.basename(fullPath, ext);
+
+        // Use combined album title + album artist for unique album ID if metadata exists, else album directory
+        // phase 6: the shared comparison, so "MF DOOM" / "MF Doom" or "Riot!" / "RIOT!" are one album
+        const albumKey = (albumTitle && albumTitle !== 'Unknown Album')
+            ? (groupKey(albumTitle) + '::' + groupKey(albumArtist))
+            : albumDir;
+        const albumId = this.generateId(albumKey);
+        const coverPath = this._coverIn(acc, albumDir);
+
+        let origin = pipelineRecord.DEFAULT_ORIGIN;
+        let instrumental = false;
+        let lyrics = null;
+        let embedded = false;
+        try {
+            const pl = pipelineRecord.get(fullPath);
+            origin = pipelineRecord.originOf(pl);
+            instrumental = pipelineRecord.isInstrumental(pl);
+            lyrics = (pl && pl.lyrics && pl.lyrics.status) || null;
+            embedded = !!(pl && pl.embedded && pl.embedded.at && !pl.embedded.error);
+        } catch (_) { /* no readable sidecar: the operator's, not known to be instrumental */ }
+
+        const trackObj = {
+            id: trackId,
+            // who the song is here for (phase 4): catalog_requested ones are shown greyed out
+            origin,
+            // phase 5: no lyrics to look for (the title, vault-raggae's CLAP score, or LRCLIB says so)
+            instrumental,
+            // phase 7 (search has:lyrics / has:synced / has:embedding): the pipeline record's lyrics status
+            lyrics,
+            embedded,
+            title: trackTitle,
+            artist: artistName,
+            album: albumTitle,
+            albumId: albumId,
+            year: trackMeta.embeddedYear || null,
+            trackNumber: trackMeta.embeddedTrack || null,
+            genre: trackMeta.embeddedGenre || null,
+            filePath: fullPath,
+            fileName,
+            fileSize: stats.size,
+            lastModified: stats.mtime,
+            isDownloaded: fullPath.toLowerCase().includes('\\downloads\\') || fullPath.toLowerCase().includes('/downloads/'),
+            coverPath: coverPath,
+            streamUrl: `/api/v1/stream/${trackId}`,
+            coverUrl: coverPath ? `/api/v1/art/${albumId}` : null
         };
 
-        for (const dir of this.musicDirs) {
-            if (fs.existsSync(dir)) {
-                walk(dir);
-            }
+        acc.tracks.push(trackObj);
+        acc.byId.set(trackId, trackObj);
+
+        // Aggregate Album
+        if (!acc.albums.has(albumId)) {
+            acc.albums.set(albumId, {
+                id: albumId,
+                title: albumTitle,
+                artist: albumArtist,
+                albumDir: albumDir,
+                year: trackObj.year,
+                genre: trackObj.genre,
+                coverPath: coverPath,
+                coverUrl: coverPath ? `/api/v1/art/${albumId}` : null,
+                trackCount: 0,
+                tracks: []
+            });
         }
+        const albumObj = acc.albums.get(albumId);
+        albumObj.trackCount++;
+        albumObj.tracks.push(trackObj);
+        if (!albumObj.coverPath && coverPath) {
+            albumObj.coverPath = coverPath;
+            albumObj.coverUrl = `/api/v1/art/${albumId}`;
+        }
+        if (!albumObj.year && trackObj.year) {
+            albumObj.year = trackObj.year;
+        }
+
+        // Aggregate Artists (both track artist and primary album artist), one per nameKey (phase 6)
+        addArtists(acc.artists, [artistName, albumArtist], albumId);
+    }
+
+    _commitScan(acc) {
+        const newTracks = acc.tracks;
+        const newTracksById = acc.byId;
+        const newArtists = acc.artists;
+        const newAlbums = acc.albums;
 
         // Sort tracks inside each album by track number or title
         for (const [_, alb] of newAlbums.entries()) {
@@ -422,7 +475,7 @@ class LibraryService {
             if (!dlDir || !fs.existsSync(dlDir) || this.isScanning) return;
             const stat = fs.statSync(dlDir);
             if (stat.mtimeMs > this.lastScanTime) {
-                this.scanLibrary();
+                this.rescan().catch(() => {});
             }
         } catch (_) {}
     }
@@ -533,4 +586,4 @@ class LibraryService {
     }
 }
 
-module.exports = { LibraryService };
+module.exports = { LibraryService, rescanOf };

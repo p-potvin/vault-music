@@ -37,6 +37,7 @@ const testSuites = [
     { name: 'Import Duration Check', script: 'tests/duration_check_test.js' },
     { name: 'Song Credits', script: 'tests/credits_test.js' },
     { name: 'Follow Renames', script: 'tests/follow_renames_test.js' },
+    { name: 'Rescans Without Holding the Server', script: 'tests/rescan_test.js' },
     { name: 'Search Query Language', script: 'tests/search_query_test.js' }
 ];
 
