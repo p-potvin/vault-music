@@ -1,4 +1,5 @@
 const express = require('express');
+const { rescanOf } = require('../services/library-service');
 
 function createLibraryRouter(libraryService) {
     const router = express.Router();
@@ -59,8 +60,8 @@ function createLibraryRouter(libraryService) {
         res.json({ ...artist, albums: albumList, tracks });
     });
 
-    router.post('/scan', (req, res) => {
-        const result = libraryService.scanLibrary();
+    router.post('/scan', async (req, res) => {
+        const result = await rescanOf(libraryService);
         res.json({ message: 'Library scanned successfully', ...result });
     });
 

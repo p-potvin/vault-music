@@ -1,6 +1,7 @@
 const express = require('express');
 const config = require('../config');
 const { tailnetOnly } = require('../middleware/tailnet-only');
+const { rescanOf } = require('../services/library-service');
 
 /**
  * A library song's tags for the desktop app's Song Info (operator, Tue 01 Dec 2026):
@@ -73,7 +74,7 @@ function createTagsRouter({ libraryService, tagEditor, credits = null, fetchImpl
             const out = await tagEditor.write(file, { tags: b.tags || {}, lyrics: b.lyrics === undefined ? null : b.lyrics, picture: b.picture });
             let raggae = null;
             if (out.changed) {
-                libraryService.scanLibrary();
+                await rescanOf(libraryService);
                 try {
                     const r = await fetchImpl(`${raggaeUrl}/v1/music/tracks/refresh`, {
                         method: 'POST',

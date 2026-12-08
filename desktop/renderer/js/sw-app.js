@@ -80,6 +80,8 @@ async function networkFirst(request, cacheName, mark) {
     try {
         const res = await fetch(request);
         if (res.ok) cache.put(request, res.clone());
+        // the PC is still indexing its library (503): the last answer, as when it is out of reach
+        if (res.status === 503 && mark) throw new Error('the PC is indexing');
         return res;
     } catch (err) {
         const kept = await cache.match(request, { ignoreSearch: false });

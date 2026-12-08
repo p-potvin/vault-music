@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const { MetadataService } = require('./metadata-service');
+const { rescanOf } = require('./library-service');
 
 /**
  * MusicBrainz data for newly imported songs (the finish hook) through the library's own tagger
@@ -60,7 +61,7 @@ class PostDownloadProcessor {
         }
         await this.metadata.running;
         const { matched, unmatched, coversDownloaded, nfosWritten } = this.metadata.status;
-        if (this.libraryService && matched > 0) this.libraryService.scanLibrary();
+        if (this.libraryService && matched > 0) await rescanOf(this.libraryService);
         return { processedCount: matched, unmatched, coversDownloaded, nfosWritten, tracks: files };
     }
 }

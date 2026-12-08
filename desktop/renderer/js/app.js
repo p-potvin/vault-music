@@ -327,14 +327,18 @@
                 showToast(SETTINGS.notForMePrompt ? 'A skip in your generated pages may offer "Not for me?" again' : '"Not for me?" will not be offered after skips');
             } },
             // operator, Tue 08 Dec 2026: to try the visualizer along the bottom, and lyrics lit a little early
-            { label: 'Visualizer at the bottom', check: Boolean(SETTINGS.visualizerBottom), onClick: async () => {
-                SETTINGS.visualizerBottom = !SETTINGS.visualizerBottom;
+            { label: 'Visualizer at the bottom', check: SETTINGS.visualizerBottom !== false, onClick: async () => {
+                SETTINGS.visualizerBottom = SETTINGS.visualizerBottom === false;
                 if (window.placeVisualizer) placeVisualizer();
                 await saveSettings();
             } },
+            ...[['waves', 'Visualizer: waves'], ['bars', 'Visualizer: bars']].map(([style, label]) => ({
+                label, check: (SETTINGS.visualizerStyle === 'bars' ? 'bars' : 'waves') === style,
+                onClick: async () => { SETTINGS.visualizerStyle = style; await saveSettings(); },
+            })),
             ...(window.LyricsPanel ? LyricsPanel.LEADS_MS : []).map(ms => ({
                 label: ms ? `Lyrics: lit ${ms} ms early` : 'Lyrics: lit on time',
-                check: (SETTINGS.lyricsLeadMs ?? 100) === ms,
+                check: (SETTINGS.lyricsLeadMs ?? LyricsPanel.LEAD_DEFAULT_MS) === ms,
                 onClick: async () => { SETTINGS.lyricsLeadMs = ms; await saveSettings(); },
             })),
         ]));

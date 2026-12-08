@@ -26,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const record = require('./pipeline-record');
+const { rescanOf } = require('./library-service');
 const { titleSaysInstrumental } = require('./vocals');
 
 const LYRICS_RETRY_DAYS = 30;                 // vault-raggae's LRCLIB_RETRY_DAYS
@@ -363,7 +364,7 @@ class CatalogJobs extends EventEmitter {
             this.pipeline.set(file, 'compressed', value);
             this._row(job, file, { compress: value }, r.action === 'error' ? r.reason : null);
         }
-        if (changed && this.library.scanLibrary) this.library.scanLibrary();
+        if (changed && this.library.scanLibrary) await rescanOf(this.library);
     }
 
     async _embed(job, todo) {

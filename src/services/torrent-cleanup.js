@@ -66,6 +66,23 @@ async function adoptHandAdded(qbit, torrents, musicDir, { dryRun = false } = {})
     await qbit.addTags(hashes, [MANUAL_TAG]);
     return mine;
 }
+const PROBE_MS = 20000;
+const PROBES_AT_ONCE = 4;
+const BLANK_HEAD = 64 * 1024;
+
+/** True when the file's first 64 KB (or all of it) are zeros: room qBittorrent set aside and never wrote. */
+async function startsBlank(file) {
+    const fh = await fs.promises.open(file, 'r');
+    try {
+        const buf = Buffer.alloc(BLANK_HEAD);
+        const { bytesRead } = await fh.read(buf, 0, BLANK_HEAD, 0);
+        for (let i = 0; i < bytesRead; i++) if (buf[i] !== 0) return false;
+        return true;
+    } finally {
+        await fh.close();
+    }
+}
+
 const MAX_LINES = 2000;
 const tagsOf = (t) => String(t.tags || '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -291,14 +308,34 @@ class TorrentCleanup {
                 continue;
             }
             this._log(`.incomplete: ${name} — reading ${songs.length} file(s)…`);
+            // Tue 08 Dec 2026: 12 never-written FLACs (zeros where qBittorrent set the room aside) each held ffprobe
+            // until its 60 s timeout, one after the other. A file that starts with zeros is partial without asking
+            // ffprobe; the others are read 4 at a time, 20 s at most each.
+            // A probe cut at PROBE_MS says nothing about the file (a busy disk is slow too): the entry is left for a
+            // later run, never deleted on a timeout (review, PR #67).
             const unread = [];
-            for (const f of songs) {
-                try {
-                    const info = await this.compression.probe(f);
-                    if (!(info.duration > 0)) unread.push(path.basename(f));
-                } catch (_) { unread.push(path.basename(f)); }
-            }
+            const slow = [];
+            const queue = songs.slice();
+            const worker = async () => {
+                for (let f = queue.shift(); f; f = queue.shift()) {
+                    try {
+                        if (await startsBlank(f)) { unread.push(path.basename(f)); continue; }
+                        const info = await this.compression.probe(f, { timeout: PROBE_MS });
+                        if (!(info.duration > 0)) unread.push(path.basename(f));
+                    } catch (err) {
+                        if (err && (err.killed || err.code === 'ETIMEDOUT')) slow.push(path.basename(f));
+                        else unread.push(path.basename(f));
+                    }
+                }
+            };
+            await Promise.all(Array.from({ length: Math.min(PROBES_AT_ONCE, songs.length) }, worker));
             item.songs = songs.length;
+            if (slow.length) {
+                item.slow = slow.slice(0, 10);
+                item.action = `leave: ${slow.length} of ${songs.length} file(s) took over ${PROBE_MS / 1000} s to read; the next run tries again`;
+                this._item(item);
+                continue;
+            }
             if (unread.length) {
                 item.unread = unread.slice(0, 10);
                 remove(item, `no torrent will finish it: ${unread.length} of ${songs.length} file(s) do not read (partial)`);
@@ -391,4 +428,4 @@ class TorrentCleanup {
     }
 }
 
-module.exports = { TorrentCleanup, isHandAdded, adoptHandAdded, MANUAL_TAG, stuckReason, PARTS, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };
+module.exports = { TorrentCleanup, startsBlank, isHandAdded, adoptHandAdded, MANUAL_TAG, stuckReason, PARTS, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };

@@ -27,7 +27,7 @@ input, select, textarea { font-family: inherit; }
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-#app { display: grid; grid-template-columns: 250px 1fr; grid-template-rows: var(--topbar-h) 1fr; height: 100vh; }
+#app { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: var(--topbar-h) 1fr; height: 100vh; }
 .vwi { display: block; flex-shrink: 0; }
 
 /* ── Navigation + playlists sidebar ── */
@@ -39,10 +39,10 @@ input, select, textarea { font-family: inherit; }
 .icon-btn:hover { color: var(--vault-text); background: var(--vault-hover); }
 #nav-items { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; }
 .nav-item { display: flex; align-items: center; gap: 10px; text-align: left; background: transparent; border: none; color: var(--vault-text);
-  padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 14.5px; font-weight: 600; }
 .nav-item:hover { background: var(--vault-hover); }
 .nav-item.active { background: linear-gradient(90deg, #8a6cff, #c9a6ff); color: var(--vt-primary); }
-.nav-item .ni { width: 18px; display: flex; justify-content: center; opacity: 0.85; }
+.nav-item .ni { width: 20px; display: flex; justify-content: center; opacity: 0.85; }
 .nav-sep { height: 1px; background: var(--vault-border); margin: 6px 4px; }
 #audio-sidebar { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 12px; border-top: 1px solid var(--vault-border); margin-top: 6px; }
 #audio-sidebar h4 { margin: 4px 0 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--vault-slate); font-family: var(--font-mono); letter-spacing: 0.05em; }
@@ -145,14 +145,14 @@ select.input option { background: var(--vault-console-surface); }
 .mt-new-playlist { margin: 0 0 10px; width: 100%; background: transparent; border: 1px dashed var(--vault-accent); color: var(--vault-accent); padding: 7px 10px;
   border-radius: 4px; cursor: pointer; font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .mt-new-playlist:hover { background: rgba(176,124,255,0.1); }
-.mt-side { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; user-select: none; color: var(--vault-text); }
+.mt-side { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 13.5px; user-select: none; color: var(--vault-text); }
 .mt-side:hover { background: var(--vault-hover); }
 .mt-side.active { background: var(--vault-accent); color: var(--vt-primary); font-weight: 600; }
 .mt-side.is-drop { outline: 2px dashed var(--vault-accent); }
-.mt-side__thumb { width: 26px; height: 26px; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
+.mt-side__thumb { width: 32px; height: 32px; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
 .mt-side__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.mt-side__count { font-size: 10px; font-family: var(--font-mono); opacity: 0.7; }
-.mt-side__heading { font-size: 9.5px; text-transform: uppercase; color: var(--vault-slate); font-family: var(--font-mono); margin: 10px 0 2px; letter-spacing: 0.05em; font-weight: 700;
+.mt-side__count { font-size: 11px; font-family: var(--font-mono); opacity: 0.7; }
+.mt-side__heading { font-size: 10.5px; text-transform: uppercase; color: var(--vault-slate); font-family: var(--font-mono); margin: 10px 0 2px; letter-spacing: 0.05em; font-weight: 700;
   display: flex; justify-content: space-between; cursor: pointer; }
 
 /* card grids (Listen Now, Artists, Albums, Playlists) */
@@ -219,7 +219,7 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .bar-btn--play { padding: 7px; }
 /* the right-hand buttons as white as the playback ones (operator, Thu 03 Dec 2026); purple when on */
 #audio-bar-shuffle, #audio-bar-repeat, #audio-bar-mute-btn, #audio-bar-visualizer, #audio-bar-lyrics, #audio-bar-queue { color: var(--vault-text); }
-#audio-bar-shuffle.is-on, #audio-bar-repeat.is-on, #audio-bar-mute-btn.is-on, #audio-bar-visualizer.is-on, #audio-bar-queue.is-on { color: var(--vault-accent); }
+#audio-bar-shuffle.is-on, #audio-bar-repeat.is-on, #audio-bar-mute-btn.is-on, #audio-bar-visualizer.is-on, #audio-bar-lyrics.is-on, #audio-bar-queue.is-on { color: var(--vault-accent); }
 #audio-bar-repeat-one-badge { display: none; position: absolute; font-size: 8px; font-weight: 800; top: 2px; right: 1px; color: var(--vault-accent); font-family: var(--font-mono); }
 .lcd { flex: 1; max-width: 640px; min-width: 260px; height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 0; margin: 0 auto;
   background: rgba(0,0,0,0.25); border: 1px solid var(--vault-border); border-radius: 6px; overflow: hidden; }
@@ -303,7 +303,8 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
    2026: the switch between two lines cut too hard) */
 @property --fill { syntax: '<number>'; inherits: true; initial-value: 0; }
 @property --dim { syntax: '<number>'; inherits: true; initial-value: 1; }
-.lys-line { --d: 3; --fill: 0; --dim: 1; margin: 0 0 0.55em; font-size: clamp(24px, 3.6vw, 46px); line-height: 1.22; font-weight: 800; letter-spacing: -0.01em;
+.lys-line { --d: 3; --fill: 0; --dim: 1; margin: 0 0 0.55em; font-size: clamp(24px, 3.6vw, 46px); line-height: 1.22; font-weight: 800; letter-spacing: 0;
+  font-family: 'Dongle', var(--font-sans);
   max-width: 1100px; transform-origin: left center; cursor: default; white-space: pre-wrap; overflow-wrap: anywhere;
   transition: opacity 0.6s ease, filter 0.6s ease, transform 0.6s cubic-bezier(.2,.7,.2,1), --dim 0.45s ease, --fill 0.18s linear; }
 .ly-stage.is-synced .lys-line.is-past { --fill: 1; }
@@ -328,7 +329,7 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .lys-gap.is-active span:nth-child(3) { background: rgba(255,255,255, calc(0.35 + clamp(0, var(--fill) * 3 - 2, 1) * 0.65)); animation-delay: 0.4s; }
 @keyframes lys-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.35); } }
 .ly-stage__credits { position: absolute; z-index: 1; left: 0; right: 0; top: 96px; bottom: 40px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 0.9s 0.2s;
-  display: flex; justify-content: center; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 85%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 85%, transparent 100%); }
+  display: flex; justify-content: center; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 91%, rgba(0,0,0,0.35) 100%); mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 91%, rgba(0,0,0,0.35) 100%); }
 .ly-stage.is-credits .ly-stage__credits { opacity: 1; pointer-events: auto; }
 .ly-stage.is-credits .ly-stage__body { opacity: 0; transform: translateY(-40px); pointer-events: none; }
 .ly-stage__roll { width: min(560px, 86vw); padding: 6vh 0 10vh; text-align: center; }
@@ -342,7 +343,7 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .ly-stage__roll .ly-cr-p { justify-content: center; font-size: 17px; }
 .ly-stage__roll .ly-cr-name { color: #fff; font-weight: 600; }
 .ly-stage__roll .ly-cr-legal, .ly-stage__roll .ly-cr-detail { color: rgba(255,255,255,0.6); }
-.ly-stage__roll .ly-credits__foot, .ly-stage__roll .ly-credits__src { color: rgba(255,255,255,0.5); }
+.ly-stage__roll .ly-credits__foot, .ly-stage__roll .ly-credits__src { color: rgba(255,255,255,0.62); }
 @media (prefers-reduced-motion: reduce) { .ly-stage__art, .lys-gap.is-active span { animation: none; } .lys-line { transition: none; } }
 body.ly-stage-open .queue-panel { visibility: hidden; }
 /* the sidebar: the same view, compact (lyrics.js makeStage({ compact: true })) */
@@ -437,7 +438,7 @@ body.nav-collapsed #server-status::before { content: '●'; font-size: 11px; }
 /* ── Tue 01 Dec 2026: the three sidebar sections fold (Library, Tools, Playlists; remembered) ── */
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
 .nav-section { display: flex; align-items: center; justify-content: space-between; width: 100%; background: transparent; border: none;
-  color: var(--vault-slate); font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  color: var(--vault-slate); font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.05em; padding: 8px 10px 4px; cursor: pointer; }
 .nav-section:hover { color: var(--vault-text); }
 .nav-section .caret { transition: transform 0.15s; }

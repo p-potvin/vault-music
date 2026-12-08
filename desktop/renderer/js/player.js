@@ -586,7 +586,8 @@
      *  <body> at the bottom, out of the player's window-drag region. */
     function placeVisualizer() {
         const canvas = el('audio-visualizer-canvas');
-        const bottom = Boolean(window.SETTINGS && SETTINGS.visualizerBottom);
+        // the bottom by default (operator, Tue 08 Dec 2026: "looks great at the bottom, make it the default")
+        const bottom = !(window.SETTINGS && SETTINGS.visualizerBottom === false);
         document.body.classList.toggle('visualizer-bottom', bottom);
         const home = document.querySelector('.topbar');
         if (bottom && canvas.parentNode !== document.body) document.body.appendChild(canvas);
@@ -608,12 +609,22 @@
         const bins = an ? new Uint8Array(an.frequencyBinCount) : null;
         const accent = (getComputedStyle(document.documentElement).getPropertyValue('--vault-accent') || '#B07CFF').trim();
         let peaks = null;
+        let wave = null;
         const draw = () => {
             if (!visualizerOn) return;
             const dpr = window.devicePixelRatio || 1;
             const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
             const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
             if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+            // the playing row's wave, wide, rising from the bottom edge (js/wave.js; operator, Tue 08 Dec 2026), unless
+            // the settings menu says bars
+            if (!(window.SETTINGS && SETTINGS.visualizerStyle === 'bars')) {
+                const points = Math.max(13, Math.min(41, Math.round(canvas.clientWidth / 60)));
+                if (!wave || wave.points !== points) { wave = Wave.createWave({ points, mirror: false, line: false, cycles: Math.max(1, Math.min(4, canvas.clientWidth / 520)) }); wave.points = points; }
+                wave.draw(ctx, w, h, an, isPlaying);
+                visualizerAnim = requestAnimationFrame(draw);
+                return;
+            }
             ctx.clearRect(0, 0, w, h);
             const numBars = Math.max(24, Math.min(160, Math.floor(canvas.clientWidth / 9)));
             if (!peaks || peaks.length !== numBars) peaks = new Float32Array(numBars);

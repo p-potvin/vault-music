@@ -98,7 +98,14 @@ setupSwagger(app);
 
 // Mount API Routes
 const apiRouter = express.Router();
-// Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
+// Tue 08 Dec 2026: the first scan runs without holding the server (rescan), so until it ends the song lists wait for
+// it a minute at most, then answer 503: never an empty library a client would keep (the web app keeps its last one).
+apiRouter.use(['/tracks', '/app/library'], async (req, res, next) => {
+    if (libraryService.remote || libraryService.lastScanTime || !libraryService.scanPromise) return next();
+    await Promise.race([libraryService.scanPromise.catch(() => {}), new Promise(r => setTimeout(r, 60000))]);
+    if (libraryService.lastScanTime) return next();
+    res.set('Retry-After', '30').status(503).json({ error: 'indexing the music library, try again shortly', indexing: true });
+});// Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
 const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression });
 apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup, libraryService, qbit }));
 // Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
@@ -183,8 +190,8 @@ if (require.main === module) {
                 : `✓ ${libraryService.tracks.length} track(s) across ${libraryService.albums.size} album(s) from Clopeux-Desktop.\n`));
         } else {
             console.log('Indexing music library in background...');
-            libraryService.scanLibrary();
-            console.log(`✓ Indexed ${libraryService.tracks.length} track(s) across ${libraryService.albums.size} album(s).\n`);
+            libraryService.rescan().then(() => console.log(`✓ Indexed ${libraryService.tracks.length} track(s) across ${libraryService.albums.size} album(s).\n`))
+                .catch(err => console.error(`✗ Indexing failed: ${err.message}`));
         }
     });
 

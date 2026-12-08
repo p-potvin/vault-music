@@ -373,6 +373,31 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     does not load leaves the collage / abstract one). Covers chosen before are paths: copied once at start
     (`Tracks.migrateCovers`, main `file:image-data` reads only a path the settings name); a file gone is dropped.
 
+- 1.33.0 (desktop 0.25.0), Tue 08 Dec 2026:
+  - **Rescans never hold the server.** `LibraryService.scanLibrary()` reads every song with sync calls; with G: busy
+    (the TMDB AVIF conversion) it ran at ~3.4 songs a second, and each Clean up import ran two whole scans, so the
+    server answered nothing for an hour. The running server now calls `rescan()` (through `rescanOf(lib)`, which falls
+    back to `scanLibrary` for test stand-ins): async, back to the event loop after every song; asked for during a
+    scan, one more scan runs after it, shared by every caller (who awaits it sees their change). `scanLibrary()` stays
+    sync for the tests and `POST /library/scan` is async. Start-up uses `rescan()` too: until the first scan ends,
+    `/api/v1/tracks` and `/api/v1/app/library` wait for it a minute at most, then answer 503 `{indexing: true}` (the
+    web app's service worker then shows its last library). Each song's tags are kept by size and mtime
+    (`tagCache`), and a folder's cover is looked for once, not seven checks per song.
+  - **Clean up's `.incomplete` reads**: a file whose first 64 KB are zeros (room qBittorrent set aside and never
+    wrote) is partial without ffprobe (`startsBlank`); the others are probed 4 at a time, 20 s at most each (12
+    never-written FLACs had taken 12 minutes at 60 s each). A probe cut by that cap leaves the entry for the next run
+    (a slow disk is not a broken file); only a file that does not read counts toward deleting it. Remote mode: a
+    scan from vault-raggae is the scan in progress too, so escan() waits for it and runs one more.
+  - **Lyrics**: the move to the next line glides (`glide()`: the list is placed at once, then each line animates from
+    where it was with the `translate` property, the lines below the sung one 45 ms later each, 0.7 s); lit 50 ms early
+    by default (`LEAD_DEFAULT_MS`); lines in Dongle Bold (`fonts/dongle-bold-latin.ttf`, cut to Latin, 61 KB,
+    `size-adjust: 172%`; other scripts fall back to Manrope); the credits roll ends higher, with a lighter fade.
+  - **Visualizer**: at the bottom by default (`SETTINGS.visualizerBottom === false` puts it back behind the player);
+    draws the playing row's wave (js/wave.js, shared with the row meter: `Wave.createWave({ mirror: false })`, rising
+    from the bottom edge) unless `SETTINGS.visualizerStyle` is `bars` (settings menu).
+  - The lyrics button is coloured while its panel is open; the sidebar is 300 px (was 250), with bigger type and
+    32 px thumbnails.
+
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
 - Some taggers write ID3v2.3 UTF-16 text big-endian behind a little-endian byte-order mark, so every reader (ffmpeg,
