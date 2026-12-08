@@ -129,6 +129,16 @@ const artists = {
     ]);
     assert.strictEqual(sqls.filter(q => /artist_legal_names/.test(q)).length, 1, 'every legal name in one query');
 
+    // the gateway restarting (query gives [] and the back-off starts): not remembered as "no credit tables"
+    const flaky = { isAvailable: true, down: true, async query(sql, params) {
+        if (this.down) { this.isAvailable = false; return []; }
+        return localDb.query(sql, params);
+    } };
+    const during = new CreditsService({ client: null, localDb: flaky, tagEditor });
+    assert.strictEqual(await during._local(), false);
+    flaky.down = false; flaky.isAvailable = true;
+    assert.strictEqual(await during._local(), true, 'asked again once the gateway answers, not 10 min later');
+
     fs.rmSync(dir, { recursive: true, force: true });
     console.log('✓ credits: MusicBrainz sections with legal names, tags as fallback, cached');
 })().catch((err) => { console.error(err); process.exit(1); });

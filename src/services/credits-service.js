@@ -178,7 +178,9 @@ class CreditsService {
         if (this.localKnown && this.now() - this.localKnown.at < LOCAL_CHECK_MS) return this.localKnown.ok;
         const rows = await this.localDb.query(`SELECT value FROM mb_meta WHERE key = 'credits'`);
         const ok = Boolean(rows[0] && rows[0].value === '1');
-        this.localKnown = { at: this.now(), ok };
+        // the gateway did not answer (restarting: query() gives [] and starts its back-off): asked again next time,
+        // not taken as "no credit tables" for LOCAL_CHECK_MS
+        if (ok || this.localDb.isAvailable) this.localKnown = { at: this.now(), ok };
         return ok;
     }
 
