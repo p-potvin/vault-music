@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('vm', {
     showInFolder: (p) => ipcRenderer.invoke('shell:show', p),
     pickImage: () => ipcRenderer.invoke('dialog:image'),
     pickImageData: () => ipcRenderer.invoke('dialog:image-data'),
+    readImageData: (p) => ipcRenderer.invoke('file:image-data', p),
     addHistory: (event) => ipcRenderer.invoke('history:add', event),
     playerState: (state) => ipcRenderer.send('player:state', state),
     windowMinimize: () => ipcRenderer.send('window:minimize'),

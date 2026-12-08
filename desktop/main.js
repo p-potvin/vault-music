@@ -222,13 +222,24 @@ function registerIpc() {
     ipcMain.handle('music:set-playback', (_e, p, playback) => setPlayback(p, playback));
     ipcMain.handle('shell:show', (_e, p) => { if (typeof p === 'string' && fs.existsSync(p)) shell.showItemInFolder(p); });
     // Song Info > Artwork: a picture chosen on this PC, as base64 for PUT /api/v1/tracks/:id/tags
-    ipcMain.handle('dialog:image-data', async () => {
-        const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png'] }] });
-        if (r.canceled || !r.filePaths[0]) return null;
-        const f = r.filePaths[0];
+    const imageData = (f) => {
+        if (!/\.(jpe?g|png|webp)$/i.test(f) || !fs.existsSync(f)) return { error: 'No such picture' };
         const buf = fs.readFileSync(f);
         if (buf.length > 12 * 1024 * 1024) return { error: 'The picture is over 12 MB' };
-        return { data: buf.toString('base64'), mime: /.png$/i.test(f) ? 'image/png' : 'image/jpeg', name: path.basename(f) };
+        const mime = /\.png$/i.test(f) ? 'image/png' : /\.webp$/i.test(f) ? 'image/webp' : 'image/jpeg';
+        return { data: buf.toString('base64'), mime, name: path.basename(f) };
+    };
+    ipcMain.handle('dialog:image-data', async () => {
+        const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
+        if (r.canceled || !r.filePaths[0]) return null;
+        return imageData(r.filePaths[0]);
+    });
+    // a playlist cover chosen before Tue 08 Dec 2026 (a path in the settings), copied once into the covers store;
+    // only a path that settings value names (the renderer's playlistCovers) is read
+    ipcMain.handle('file:image-data', (_e, f) => {
+        const covers = Object.values((readSettings() || {}).playlistCovers || {});
+        if (typeof f !== 'string' || !covers.includes(f)) return { error: 'Not a playlist cover' };
+        return imageData(f);
     });
     ipcMain.handle('dialog:image', async () => {
         const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });

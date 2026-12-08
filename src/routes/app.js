@@ -20,6 +20,8 @@ const { followPaths } = require('../services/follow-renames');
  *   PUT  /api/v1/app/playback {path, playback}   Song Info > Options: start / stop at, skip when shuffling, volume
  *   GET  /api/v1/app/settings              the settings every device shares (favorites, playlist covers, macros…)
  *   PUT  /api/v1/app/settings {…}          merged in; keys that are not shared are ignored
+ *   PUT  /api/v1/app/playlist-cover {data} a chosen picture (base64) into vault-raggae's covers store: {id, value}
+ *   GET  /api/v1/app/playlist-cover/:id    that cover (AVIF)
  *
  * A path must be a song of the library: nothing else on the PC is read or written through these.
  */
@@ -34,6 +36,8 @@ function createAppRouter({
     raggaeTracks = desktopLibrary.raggaeTracks,
     artDir = desktopLibrary.ART_DIR,
     settingsPath = config.SHARED_SETTINGS_PATH,
+    raggaeUrl = config.RAGGAE_URL,
+    fetchImpl = globalThis.fetch,
 } = {}) {
     const router = express.Router();
     // generous: one person's devices (a library load, then a listening batch per 400 songs); CodeQL wants a bound on
@@ -132,6 +136,40 @@ function createAppRouter({
         console.log(`[favorites] ${changed} followed a renamed folder`);
     };
     if (libraryService && typeof libraryService.onScanned === 'function') libraryService.onScanned(follow);
+
+    // Playlist covers (operator, Tue 08 Dec 2026): the picture is copied into vault-raggae's covers store
+    // (G:\Catalogs\covers\playlists, AVIF, no metadata, embedded) and the settings keep `cover:<id>`, not a path.
+    router.put('/app/playlist-cover', tailnetOnly, async (req, res) => {
+        const { data } = req.body || {};
+        if (typeof data !== 'string' || !data) return bad(res, 'data: the picture, base64');
+        const bytes = Buffer.from(data, 'base64');
+        if (!bytes.length || bytes.length > 12 * 1024 * 1024) return bad(res, 'a picture of at most 12 MB');
+        try {
+            const r = await fetchImpl(`${raggaeUrl}/v1/music/playlist-covers`, {
+                method: 'PUT', body: bytes, headers: { 'content-type': 'application/octet-stream' },
+                signal: AbortSignal.timeout(60000),
+            });
+            const out = await r.json().catch(() => ({}));
+            if (!r.ok) return res.status(r.status === 400 ? 400 : 502).json({ error: out.detail || `vault-raggae: HTTP ${r.status}` });
+            res.json({ id: out.id, value: `cover:${out.id}` });
+        } catch (err) {
+            res.status(502).json({ error: `vault-raggae is out of reach: ${err.message}` });
+        }
+    });
+
+    router.get('/app/playlist-cover/:id', tailnetOnly, async (req, res) => {
+        const id = String(req.params.id || '');
+        if (!/^[0-9a-f]{20}$/.test(id)) return bad(res, 'id: a playlist cover id');
+        try {
+            const r = await fetchImpl(`${raggaeUrl}/v1/music/playlist-covers/${id}`, { signal: AbortSignal.timeout(20000) });
+            if (!r.ok) return res.status(r.status === 404 ? 404 : 502).end();
+            res.set('Content-Type', r.headers.get('content-type') || 'image/avif');
+            res.set('Cache-Control', 'max-age=31536000, immutable');
+            res.end(Buffer.from(await r.arrayBuffer()));
+        } catch (_) {
+            res.status(502).end();
+        }
+    });
 
     router.get('/app/settings', tailnetOnly, (req, res) => res.json(readShared()));
 

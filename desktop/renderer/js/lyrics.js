@@ -19,6 +19,12 @@
     const STAMP = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
     const GAP_S = 6;                 // a pause this long between lines shows the dots
     const LAST_LINE_S = 5;           // how long the last line is sung when nothing follows it
+    // how early a line is lit and filled: 0, 50 or 100 ms (settings menu, "Lyrics timing"; 100 by default)
+    const LEADS_MS = [0, 50, 100];
+    const leadS = () => {
+        const ms = window.SETTINGS && SETTINGS.lyricsLeadMs;
+        return (LEADS_MS.includes(ms) ? ms : 100) / 1000;
+    };
     let st = { path: null, lines: [], synced: false, source: '', loading: false };
     let credits = { path: null, data: null, loading: false };
 
@@ -153,8 +159,7 @@
                         ${buttons}
                     </div>
                     <div class="ly-stage__body" data-lys="body"></div>
-                    <div class="ly-stage__credits" data-lys="credits-box"><div class="ly-stage__roll" data-lys="roll"></div></div>
-                    <div class="ly-stage__source" data-lys="source"></div>`;
+                    <div class="ly-stage__credits" data-lys="credits-box"><div class="ly-stage__roll" data-lys="roll"></div></div>`;
                 q('close').onclick = close;
                 if (q('play')) q('play').onclick = () => { const b = el('audio-bar-play'); if (b) b.click(); };
                 if (q('full')) q('full').onclick = () => Full.open();
@@ -228,7 +233,6 @@
             q('title').textContent = now ? (window.musicTitleOf ? musicTitleOf(now) : now.title || '') : (compact ? 'Lyrics' : '');
             q('artist').textContent = now ? now.artist || '' : '';
             if (q('full')) q('full').disabled = !now;
-            q('source').textContent = st.source || '';
             const body = q('body');
             const a = audio();
             lines = stageLines(st.lines, a && isFinite(a.duration) ? a.duration : 0);
@@ -294,7 +298,8 @@
             const paused = !a || a.paused;
             if (q('play') && paused !== playShown) { playShown = paused; q('play').innerHTML = icon(paused ? 'play' : 'pause', 18); }
             if (!a || !lines.length) return;
-            const t = a.currentTime;
+            // the sung line is lit a little early (operator, Tue 08 Dec 2026: exactly on time reads as late)
+            const t = a.currentTime + (st.synced ? leadS() : 0);
             if (!st.synced) {
                 // plain lyrics scroll with the song
                 if (Date.now() > userScrollUntil && isFinite(a.duration) && a.duration > 0) {
@@ -359,6 +364,7 @@
             if (open) Side.open();
         },
         fullScreen: () => Full.open(),
+        LEADS_MS,
         parseLrc,
         stageLines,
     };
