@@ -43,9 +43,10 @@
             const next = lines[i + 1];
             const end = next ? next.t : Math.min(l.t + LAST_LINE_S, duration || l.t + LAST_LINE_S);
             if (!l.text) { out.push({ t: l.t, end, text: '', gap: end - l.t >= 2 }); return; }
-            // a long line followed by silence: the line gets a few seconds, the rest is a break
-            if (next && next.t - l.t >= GAP_S * 2) {
-                const sung = Math.min(next.t - l.t - GAP_S, Math.max(4, l.text.length * 0.09));
+            // a line followed by silence: it is sung for about as long as its words take (LRC gives no end), and
+            // when the voice then stops for GAP_S or more before the next line, the rest is a break
+            const sung = Math.min(8, Math.max(2.5, l.text.length * 0.09));
+            if (next && next.t - l.t - sung >= GAP_S) {
                 out.push({ t: l.t, end: l.t + sung, text: l.text });
                 out.push({ t: l.t + sung, end: next.t, text: '', gap: true });
             } else {
