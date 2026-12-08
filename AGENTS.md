@@ -306,7 +306,7 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
       stuck (deleted by Stuck).
     - An entry no torrent claims and untouched for 1 h is deleted. One that reads whole is imported first; one that
       is partial, already imported or holds no audio is deleted straight away.
-    - Uncategorised torrents in the music folder (added by hand) are listed, not touched.
+    - Uncategorised torrents in the music folder (added by hand) are listed, not touched (until 1.31.0: now adopted).
   - **Immersive lyrics.** The lyrics panel's expand button opens a full screen over the blurred, tinted cover (js/lyrics.js
     `Stage`): the sung line fills left to right, the others fade and blur with their distance, 6 s or more without singing
     (a line is taken as sung for 2.5–8 s by its length; LRC gives no end) shows filling dots, and after the last line the credits roll.
@@ -318,6 +318,31 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     - The file's tags fill the gaps.
     - Everything is cached in `data/credits-cache.json`.
     - The panel shows the credits under the lyrics.
+- 1.31.0 (desktop 0.23.0), Tue 08 Dec 2026:
+  - **Torrents added by hand are cleaned up like the others** (operator: "users would have to keep a mental list of
+    the ones they added"). A torrent with no category whose save, content or download path is in the music folder
+    gets category `music` and tag `vm-manual` (torrent-cleanup.js `isHandAdded` / `adoptHandAdded`). That happens at
+    once through qBittorrent's "Run on torrent added" hook (`service/on-torrent-added.ps1` -> `POST
+    /api/v1/downloads/added {hash}`; `service/enable-finish-hook.ps1` sets both hooks, qBittorrent 4.6 or later), and
+    in every Clean up for the ones already there (a dry run only says it would). vault-streaming's torrents always
+    carry their own category and are never touched.
+  - **Favorites follow renamed folders** (src/services/follow-renames.js). The shared settings keep favorites by full
+    path, so renaming an artist or album folder in Explorer dropped them. After each scan `LibraryService.onScanned`
+    listeners get the moves (a path gone and one new with the same file name, size and date, unique only), and
+    routes/app.js rewrites `favorites`. After a restart, a favorite that is gone moves to the one song with its file
+    name whose album or artist folder still has the old name. Ambiguous cases are left alone. What else a rename
+    does (tested, Tue 08 Dec 2026): song ids change (md5 of the path: open queues and offline copies on phones point
+    at the old id); album and artist ids, plays, the sidecar (catalog match), album.json, credits and vault-raggae's
+    vw_id (NTFS stream + USN journal) all follow. Catalog and MusicBrainz matching read tags and album.json, never
+    folder names. A folder with a song being played or compressed cannot be renamed until it is closed.
+  - **The sidebar lyrics are the immersive view, compact** (operator: "replicate it in the sidebar as well"):
+    js/lyrics.js `makeStage({ compact })` draws both the 340 px panel and the full screen (blurred cover, line fill,
+    distance fade and blur, break dots, credits at the end). Elements are found by `data-lys`, not ids, so the two can
+    be on the page at once; only the one in view is animated.
+  - **Credits from the mirror.** When the MusicBrainz mirror carries the export's credit tables (vault-raggae 0.56.0,
+    `mb_meta credits = 1`), the recording's artists, relationships, works and every legal name come from it in a few
+    queries, with no 12-artist cap; musicbrainz.org is only asked when the mirror lacks them. Songwriter tags are not
+    added when MusicBrainz already names the writers.
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

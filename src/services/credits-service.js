@@ -6,14 +6,15 @@
  * Where it comes from:
  *   - the recording: the song's catalog match (its sidecar's pipeline.matched.mbid, or the file's MusicBrainz tag),
  *     else the local MusicBrainz mirror by title and artist;
- *   - its relationships, from musicbrainz.org (the mirror has none): GET /ws/2/recording/<mbid>?inc=artist-credits+
- *     artist-rels+work-rels+work-level-rels: performers, vocals, instruments, producers, engineers; the work's
- *     composers, lyricists and writers;
- *   - legal names: GET /ws/2/artist/<mbid>?inc=aliases (alias type "Legal name"), people only, at most
- *     MAX_ARTISTS per song;
+ *   - its relationships: performers, vocals, instruments, producers, engineers; the work's composers, lyricists
+ *     and writers. From the local mirror when it has them (vault-raggae v0.56.0 loads the export's relationship
+ *     tables; `mb_meta.credits = 1`), else from musicbrainz.org: GET /ws/2/recording/<mbid>?inc=artist-credits+
+ *     artist-rels+work-rels+work-level-rels;
+ *   - legal names: the mirror's artist_legal_names, else GET /ws/2/artist/<mbid>?inc=aliases (alias type "Legal
+ *     name"); people only, at most MAX_ARTISTS per song;
  *   - the file's tags (composer, lyricist, label, copyright) fill what MusicBrainz lacks, and stand alone without it.
- * Asked one song at a time when its lyrics open, through the client's rate limiter (1 request a second to
- * musicbrainz.org). Everything is cached in data/credits-cache.json (recordings 30 days, artists 180 days), so a song
+ * Asked one song at a time when its lyrics open; musicbrainz.org only without the mirror's tables, through the
+ * client's rate limiter (1 request a second). Everything is cached in data/credits-cache.json (recordings 30 days, artists 180 days), so a song
  * played again asks nothing.
  */
 
@@ -24,6 +25,7 @@ const pipelineRecord = require('./pipeline-record');
 const RECORDING_TTL = 30 * 24 * 3600e3;
 const ARTIST_TTL = 180 * 24 * 3600e3;
 const MAX_ARTISTS = 12;
+const LOCAL_CHECK_MS = 10 * 60 * 1000;      // how long "the mirror has / has not the credit tables" is trusted
 const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // recording-artist and work-artist relationship types -> the credits' sections, in the order they roll
@@ -123,8 +125,11 @@ class CreditsService {
             }
         }
         // the file's tags: only what MusicBrainz did not say
+        const has = (k) => Boolean(people.get(k) && people.get(k).size);
+        const writing = ['writer', 'composer', 'lyricist'];
+        const wroteKnown = rec && writing.some(has);         // MusicBrainz names the writers: a composer tag only repeats them
         for (const [tag, section] of Object.entries(TAG_SECTIONS)) {
-            if (!tags[tag] || (people.get(section) && people.get(section).size)) continue;
+            if (!tags[tag] || has(section) || (wroteKnown && writing.includes(section))) continue;
             for (const name of splitNames(tags[tag])) add(section, { name });
         }
         if (!people.has('performer') && (track.artist || tags.artist)) add('performer', { name: track.artist || tags.artist });
@@ -167,9 +172,50 @@ class CreditsService {
         return null;
     }
 
+    /** Whether the mirror holds the export's relationship tables (checked again every LOCAL_CHECK_MS). */
+    async _local() {
+        if (!this.localDb || !this.localDb.isAvailable) return false;
+        if (this.localKnown && this.now() - this.localKnown.at < LOCAL_CHECK_MS) return this.localKnown.ok;
+        const rows = await this.localDb.query(`SELECT value FROM mb_meta WHERE key = 'credits'`);
+        const ok = Boolean(rows[0] && rows[0].value === '1');
+        this.localKnown = { at: this.now(), ok };
+        return ok;
+    }
+
+    /** The recording's credits from the mirror, in the shape musicbrainz.org answers (`artist-credit`, `relations`). */
+    async _recordingLocal(mbid) {
+        const q = (sql, params) => this.localDb.query(sql, params);
+        const [rec] = await q(`SELECT id, artist_credit_id AS ac FROM recordings WHERE gid = ?`, [mbid]);
+        if (!rec) return null;
+        const credit = await q(`SELECT acn.name AS credited, a.gid AS gid, a.name AS name FROM artist_credit_names acn
+            JOIN artists a ON a.id = acn.artist WHERE acn.artist_credit = ? ORDER BY acn.position`, [rec.ac]);
+        const rel = `lt.name AS type, a.gid AS gid, a.name AS name, x.credit AS credit,
+            (SELECT group_concat(lat.name, '|') FROM link_attributes la JOIN link_attribute_types lat ON lat.id = la.attribute_type
+             WHERE la.link = x.link) AS attrs`;
+        const own = await q(`SELECT ${rel} FROM l_artist_recording x JOIN links k ON k.id = x.link
+            JOIN link_types lt ON lt.id = k.link_type JOIN artists a ON a.id = x.artist WHERE x.recording = ?`, [rec.id]);
+        const work = await q(`SELECT ${rel} FROM l_recording_work rw JOIN l_artist_work x ON x.work = rw.work
+            JOIN links k ON k.id = x.link JOIN link_types lt ON lt.id = k.link_type JOIN artists a ON a.id = x.artist
+            WHERE rw.recording = ?`, [rec.id]);
+        const asRel = (r) => ({ 'target-type': 'artist', type: r.type, attributes: r.attrs ? String(r.attrs).split('|') : [],
+            artist: { id: r.gid, name: r.name }, ...(r.credit ? { 'target-credit': r.credit } : {}) });
+        return {
+            'artist-credit': credit.map(c => ({ name: c.credited || c.name, artist: { id: c.gid, name: c.name } })),
+            relations: [...own.map(asRel), ...(work.length ? [{ 'target-type': 'work', work: { relations: work.map(asRel) } }] : [])],
+        };
+    }
+
     async _recording(mbid) {
         const hit = this.cache.recordings[mbid];
         if (hit && this.now() - hit.at < RECORDING_TTL) return hit.data;
+        if (await this._local()) {
+            const data = await this._recordingLocal(mbid);
+            if (data) {
+                this.cache.recordings[mbid] = { at: this.now(), data, local: true };
+                this._save();
+                return data;
+            }
+        }
         if (!this.client) return hit ? hit.data : null;
         try {
             const url = `https://${this.client.host}/ws/2/recording/${mbid}?inc=artist-credits+artist-rels+work-rels+work-level-rels&fmt=json`;
@@ -185,8 +231,26 @@ class CreditsService {
 
     /** Fills `legal` on people whose MusicBrainz artist has a legal name other than the one shown. */
     async _legalNames(list) {
-        const ids = [...new Set(list.map(p => p.id).filter(Boolean))].slice(0, MAX_ARTISTS);
+        let ids = [...new Set(list.map(p => p.id).filter(Boolean))];
         const legal = new Map();
+        if (ids.length && await this._local()) {
+            // the mirror: every artist at once, no cap
+            const fresh = ids.filter(id => !(this.cache.artists[id] && this.now() - this.cache.artists[id].at < ARTIST_TTL));
+            if (fresh.length) {
+                const rows = await this.localDb.query(`SELECT a.gid AS gid, a.type AS type, n.name AS legal, n.is_primary AS prim
+                    FROM artists a LEFT JOIN artist_legal_names n ON n.artist = a.id WHERE a.gid IN (${fresh.map(() => '?').join(',')})`, fresh);
+                const best = new Map();
+                for (const r of rows) {
+                    const people = !['Group', 'Orchestra', 'Choir'].includes(r.type);
+                    const had = best.get(r.gid);
+                    if (!had || (r.prim && !had.prim)) best.set(r.gid, { legal: people && r.legal ? r.legal : null, prim: r.prim });
+                }
+                for (const id of fresh) if (best.has(id)) this.cache.artists[id] = { at: this.now(), legal: best.get(id).legal };
+                this._save();
+            }
+        } else {
+            ids = ids.slice(0, MAX_ARTISTS);
+        }
         for (const id of ids) legal.set(id, await this._artistLegal(id));
         for (const p of list) {
             const l = p.id && legal.get(p.id);

@@ -35,6 +35,7 @@ const testSuites = [
     { name: 'Tag Byte Order', script: 'tests/tag_byte_order_test.js' },
     { name: 'Import Duration Check', script: 'tests/duration_check_test.js' },
     { name: 'Song Credits', script: 'tests/credits_test.js' },
+    { name: 'Follow Renames', script: 'tests/follow_renames_test.js' },
     { name: 'Search Query Language', script: 'tests/search_query_test.js' }
 ];
 

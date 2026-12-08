@@ -6,6 +6,7 @@ const config = require('../config');
 const { tailnetOnly } = require('../middleware/tailnet-only');
 const songStore = require('../../desktop/src/song-store');
 const desktopLibrary = require('../../desktop/src/library');
+const { followPaths } = require('../services/follow-renames');
 
 /**
  * What the desktop app's main process does on the PC, for the web app (docs/PLAN-20261206-WEB-REDESIGN.md, step 1):
@@ -114,6 +115,24 @@ function createAppRouter({
         }
     };
 
+    const writeShared = (next) => {
+        fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+        const tmp = `${settingsPath}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+        fs.renameSync(tmp, settingsPath);
+    };
+
+    // a folder renamed to fix a mistake: favorites (kept by path) follow their songs to the new path
+    const follow = ({ tracks, moves }) => {
+        if (!tracks.length) return;   // an empty scan (the drive not there): nothing to match against
+        const shared = readShared();
+        const { favorites, changed } = followPaths(shared.favorites, tracks, moves);
+        if (!changed) return;
+        writeShared({ ...shared, favorites });
+        console.log(`[favorites] ${changed} followed a renamed folder`);
+    };
+    if (libraryService && typeof libraryService.onScanned === 'function') libraryService.onScanned(follow);
+
     router.get('/app/settings', tailnetOnly, (req, res) => res.json(readShared()));
 
     router.put('/app/settings', tailnetOnly, (req, res) => {
@@ -125,10 +144,7 @@ function createAppRouter({
             if (body[k] === null) delete next[k];
             else next[k] = body[k];
         }
-        fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-        const tmp = `${settingsPath}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
-        fs.renameSync(tmp, settingsPath);
+        writeShared(next);
         res.json(next);
     });
 

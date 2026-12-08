@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { TorrentCleanup, stuckReason } = require('../src/services/torrent-cleanup');
+const { TorrentCleanup, stuckReason, isHandAdded } = require('../src/services/torrent-cleanup');
 const { RequestService } = require('../src/services/request-service');
 
 const H = (c) => c.repeat(40);
@@ -67,7 +67,13 @@ async function main() {
         { hash: H('6'), name: 'Gorillaz', category: '', state: 'stoppedUP', progress: 1, content_path: path.join(root, '.downloads', 'Gorillaz') },
     ];
     const removed = [];
-    const qbit = { async torrents() { return torrents; }, async remove(h, o) { removed.push([h[0], o.deleteFiles]); } };
+    const categorized = [];
+    const qbit = {
+        async torrents() { return torrents; },
+        async remove(h, o) { removed.push([h[0], o.deleteFiles]); },
+        async setCategory(h, c) { categorized.push([h, c]); },
+        async addTags(h, t) { categorized.push([h, t]); },
+    };
     const finished = [];
     const loose = [];
     const finishService = {
@@ -106,7 +112,9 @@ async function main() {
     assert.strictEqual(act('incomplete', 'Covers Only'), 'delete: no torrent, no audio file');
     assert.match(act('incomplete', 'Sidecar Only'), /^delete: no torrent, only orphaned sidecars/);
     assert.strictEqual(act('incomplete', 'Sidecar And Cover'), 'delete: no torrent, no audio file');
-    assert.match(act('finished', 'Gorillaz'), /^leave: no category/, 'a torrent added by hand in the music folder is listed, not touched');
+    assert.match(act('finished', 'Gorillaz'), /^import, then remove/, 'a torrent added by hand in the music folder is cleaned up like the others');
+    assert.deepStrictEqual(categorized, [], 'a dry run gives no category');
+    assert.strictEqual(torrents.find(t => t.name === 'Gorillaz').category, '', "qBittorrent's list is not changed in place");
     assert.ok(fs.existsSync(path.join(inc, 'Sidecar Only')), 'a dry run deletes nothing');
     // progress: a line per step, read from where the client left off
     const prog = cleanup.progressSince(0);
@@ -141,13 +149,15 @@ async function main() {
     }
     for (const kept of ['Downloading', 'Stuck Entry', 'Finished Entry', 'Fresh']) assert.ok(fs.existsSync(path.join(inc, kept)), `${kept} kept`);
     assert.strictEqual(done.incomplete.find(i => i.name === 'Whole Album').result, 'imported 2 file(s), 0 error(s), deleted');
-    assert.deepStrictEqual(finished, [H('b'), H('c')], 'only the torrents not imported go through the finish hook');
+    assert.deepStrictEqual(finished, [H('b'), H('c'), H('6')], 'only the torrents not imported go through the finish hook');
+    assert.deepStrictEqual(categorized, [[[H('6')], 'music'], [[H('6')], ['vm-manual']]], 'the one added by hand is given category music first');
     assert.deepStrictEqual(loose, ['Whole Album'], 'only the whole, unclaimed entry is imported');
     assert.deepStrictEqual(removed.sort(), [
         [H('1'), true],    // stuck, its sibling goes on
         [H('4'), true],    // leftover of a completed request
         [H('a'), false],   // imported: files kept
         [H('b'), false],   // imported now: files kept
+        [H('6'), false],   // added by hand, imported now: files kept
         [H('f'), true],    // stuck the third time
     ].sort(), 'the lost race was removed by claimFinished; "by hand" left; reject removes its own torrent');
     assert.deepStrictEqual(triaged, [['22222222', 'reject', H('e')], ['33333333', 'fail', null]]);
@@ -162,6 +172,14 @@ async function main() {
     const bad = await cleanup.run({ dryRun: false, now: NOW });
     assert.match(bad.finished[0].error, /kept in qBittorrent/);
     assert.deepStrictEqual(removed, []);
+
+    // added by hand: no category and files in the music folder; vault-streaming's never
+    const music = path.join(root);
+    assert.ok(isHandAdded({ category: '', save_path: path.join(music, '.downloads') }, music));
+    assert.ok(isHandAdded({ category: '', save_path: 'C:/Other', content_path: path.join(music, 'x') }, music));
+    assert.ok(!isHandAdded({ category: 'movies', save_path: path.join(music, '.downloads') }, music), 'a category is never changed');
+    assert.ok(!isHandAdded({ category: '', save_path: `${music}-films` }, music), 'a folder whose name starts the same is not inside');
+    assert.ok(!isHandAdded({ category: '', save_path: 'D:/Films' }, music));
 
     // one clean-up at a time
     cleanup.running = true;
