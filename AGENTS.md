@@ -400,7 +400,7 @@ escan() waits for it and runs one more.
     lyrics, `.queue-panel`) is 390 px (was 340; tablets `min(430px, 60vw)`); the queue has bigger type (13.5 px) and
     thumbnails (36 px, playing row 44). The left sidebar is as before (1.33.0 had widened it by mistake).
 
-## Taste pages as Listen Now rows, library delete, duplicate warning (Wed 09 Dec 2026, 1.34.0, desktop 0.26.0)
+## Taste pages as Listen Now rows, library delete, duplicate warning, lyrics, no seeding (Wed 09 Dec 2026, 1.34.0-1.35.0, desktop 0.26.0-0.27.0)
 - **For You / Discover / New Releases** show the sections vault-raggae builds (`app/music/sections.py` there, 8 a
   page): one visit is 5 drawn sections of 8 cards (`GET /api/v1/taste/pages/:page/view` -> gateway
   `/v1/taste/default/pages/:page/view`, recorded there so later visits vary), Shuffle draws again, a draw is kept
@@ -416,6 +416,18 @@ escan() waits for it and runs one more.
   triage-actions), takes it out of every playlist (`ProfileService.removeTrackEverywhere`) and rescans. Only files in
   `MUSIC_DIRS`, never dot folders; loopback / tailnet only; a remote library answers 409. Hidden in the web app.
   DEL in one of your playlists removes from the playlist (as the menu does).
+- The delete changes nothing else on disk and reads no folder: `LibraryService.removeTracks` takes the songs out of
+  the index (albums emptied leave, artists recounted, `lastScanTime` moves so other devices reload the list), the
+  deleting app drops them from its lists, the queue, the list playing and the history (`App.dropSongs`,
+  `Player.forget`) and skips its next reload. Playlists live in the server's store by track id (no sidecar needed).
+- **Lyrics**: LRC stamps are line starts only (none of the 8,571 synced lyrics has word stamps), so the sung line is
+  lit whole as it starts (a 0.25 s sweep) and stays lit until the next one; only a break's dots fill over time. The
+  lines already glide to the centre (700 ms, `glide()`).
+- **No seeding** (`REMOVE_AFTER_IMPORT`, default on): a finished torrent's songs are processed into
+  `G:\Music\.staging\<hash>` (`MUSIC_STAGING_DIR`, a dot folder) and published into `<artist>\<album>` together once
+  every song is done (`publishStaged`: renames, sidecars along, the library copy never overwritten); then the torrent
+  is removed with its files at once. Extras only embedded (`importExtras: false`) still wait in cleanup(), which now
+  takes any `vm-imported` torrent, limits or not. A crash mid-publish leaves files in `.staging` (not the library).
 - **Duplicates** (Add to Playlist menu, drag onto a sidebar playlist): a song whose file is already in the list is
   never added twice (the server keeps one) and you are told; another copy (same artist and title, another file) asks
   "Add anyway".

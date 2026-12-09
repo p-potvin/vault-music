@@ -317,7 +317,10 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .ly-stage.is-synced .lys-line .lys-text { color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(90deg, #fff calc(var(--fill) * 100% - 4%), rgba(255,255,255,var(--dim)) calc(var(--fill) * 100% + 4%)); }
 .ly-stage.is-synced .lys-line.is-active { --dim: 0.42;
-  transition: opacity 0.6s ease, filter 0.6s ease, transform 0.6s cubic-bezier(.2,.7,.2,1), --dim 0.45s ease; }   /* the fill follows the song, no lag */
+  transition: opacity 0.6s ease, filter 0.6s ease, transform 0.6s cubic-bezier(.2,.7,.2,1), --dim 0.45s ease; }   /* a break's dots follow the song, no lag */
+/* a sung line is lit whole as it starts (LRC has no word timing, Wed 09 Dec 2026): one quick sweep */
+.ly-stage.is-synced .lys-line.is-active:not(.lys-gap) {
+  transition: opacity 0.6s ease, filter 0.6s ease, transform 0.6s cubic-bezier(.2,.7,.2,1), --dim 0.45s ease, --fill 0.25s ease-out; }
 .ly-stage.is-synced .lys-line.is-active .lys-text { text-shadow: 0 0 30px rgba(255,255,255,0.12); }
 .ly-stage.is-plain .lys-line { font-size: clamp(20px, 2.6vw, 32px); font-weight: 700; opacity: 0.88; }
 .lys-line.is-blank { min-height: 0.6em; }

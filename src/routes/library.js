@@ -75,7 +75,8 @@ function createLibraryRouter(libraryService, { profileService = null, roots = co
 
     /**
      * Deletes songs from the library (operator, Wed 09 Dec 2026: "removed from existence", after the desktop app's
-     * confirmation): each file goes to the Windows recycle bin, leaves every playlist, then the library is read again.
+     * confirmation): each file goes to the Windows recycle bin, leaves every playlist and the index (no rescan:
+     * `removeTracks`; a stand-in without it is rescanned). The answer's `lastScan` lets the deleting app skip its reload.
      * Body { ids: [trackId] }. Loopback / tailnet only; a remote library (another device's) cannot delete.
      */
     router.delete('/tracks', tailnetOnly, async (req, res) => {
@@ -96,8 +97,11 @@ function createLibraryRouter(libraryService, { profileService = null, roots = co
             }
         }
         const playlists = deleted.length && profileService ? profileService.removeTrackEverywhere(deleted) : 0;
-        if (deleted.length) await rescanOf(libraryService).catch(() => {});
-        res.status(deleted.length || !failed.length ? 200 : 500).json({ deleted, failed, playlists });
+        if (deleted.length) {
+            if (typeof libraryService.removeTracks === 'function') libraryService.removeTracks(deleted);
+            else await rescanOf(libraryService).catch(() => {});
+        }
+        res.status(deleted.length || !failed.length ? 200 : 500).json({ deleted, failed, playlists, lastScan: libraryService.lastScanTime || null });
     });
 
     router.post('/scan', async (req, res) => {

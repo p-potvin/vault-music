@@ -307,7 +307,9 @@
 
     /**
      * Deletes songs from the library (operator, Wed 09 Dec 2026): after a confirmation the files go to the Windows
-     * recycle bin and leave every playlist (DELETE /api/v1/tracks), then the library is read again.
+     * recycle bin and leave every playlist (DELETE /api/v1/tracks); they leave the lists here and the queue in place
+     * (App.dropSongs), with no rescan or reload. Albums and the taste pages need nothing: a song no longer here shows
+     * greyed out there.
      */
     async function deleteFromLibrary(songs) {
         const list = [].concat(songs).filter(i => i && !i.missing && i.id);
@@ -326,7 +328,7 @@
         setSelection([]);
         if (!gone) return;
         await reloadShared();
-        await App.reloadLibrary();
+        App.dropSongs(out.deleted, out.lastScan);
     }
 
     /**

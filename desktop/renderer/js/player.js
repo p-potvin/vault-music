@@ -517,6 +517,33 @@
             queueChanged();
         },
         clearQueue() { upNext = []; queueChanged(); },
+        /** Songs deleted from the library (operator, Wed 09 Dec 2026) leave the queue, the list playing (its shuffle
+         *  order kept) and the history; the song playing now plays on. */
+        forget(ids) {
+            const gone = new Set([].concat(ids));
+            const isGone = (i) => Boolean(i && gone.has(i.id));
+            const cur = currentPlaylist[currentIndex];
+            upNext = upNext.filter(i => !isGone(i));
+            if (played.some(isGone)) {
+                const at = played[histPos];
+                played = played.filter(i => i === at || !isGone(i));
+                histPos = at ? played.indexOf(at) : Math.min(histPos, played.length - 1);
+            }
+            if (currentPlaylist.some(i => i !== cur && isGone(i))) {
+                const moved = new Map();
+                const next = [];
+                currentPlaylist.forEach((it, k) => { if (it === cur || !isGone(it)) { moved.set(k, next.length); next.push(it); } });
+                const shuffled = shuffleFor === currentPlaylist;
+                currentPlaylist = next;
+                currentIndex = cur ? next.indexOf(cur) : -1;
+                if (shuffled) {
+                    shuffledIndices = shuffledIndices.map(k => moved.get(k)).filter(k => k !== undefined);
+                    shufflePos = Math.max(0, shuffledIndices.indexOf(currentIndex));
+                    shuffleFor = currentPlaylist;
+                }
+            }
+            queueChanged();
+        },
         /** A click on a queued song (operator, Tue 08 Dec 2026): it plays, and the queue moves forward to it — the
          *  songs queued before it and the history ahead are passed over. */
         playQueuedNow(i) {

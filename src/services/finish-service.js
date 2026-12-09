@@ -16,7 +16,13 @@
  * (operator, Tue 01 Dec 2026) extras were only embedded and left with the torrent at cleanup; `importExtras: false`
  * still does that. Files a track request set to "do not download" never reach the disk, so they are not extras.
  *
- * Once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
+ * Operator, Wed 09 Dec 2026 (`stagingRoot`, `removeAfterImport`, both on in the live server): a torrent's songs are
+ * processed into a staging folder (G:\Music\.staging\<hash>, a dot folder: not the library) and its album folders move
+ * into the library together once every song is done; then the torrent is removed with its files at once, no
+ * seeding (a seeding torrent holds its files open). A torrent whose extras are only embedded (`importExtras: false`)
+ * still waits for them, through cleanup().
+ *
+ * Without removeAfterImport: once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
  * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept. It first waits for the
  * torrent's extras to be embedded, posting the missing ones again once a day, for up to 4 days from completion.
  *
@@ -45,8 +51,34 @@ function limitsReached(t) {
     return ratioDone || timeDone;
 }
 
+/**
+ * Moves everything a staging folder holds into the library, keeping its <artist>\<album> layout (renames on the
+ * same drive), the sidecars along; a file the library already has stays as it is there (the staged copy is dropped).
+ * Returns `outputs` as library paths. The staging folder is removed.
+ */
+function publishStaged(stage, libraryRoot, outputs = []) {
+    const moved = new Map();
+    const walk = (dir) => {
+        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            const from = path.join(dir, e.name);
+            if (e.isDirectory()) { walk(from); continue; }
+            if (/\.vwtmp\./.test(e.name)) continue;            // an encode that never finished
+            const to = path.join(libraryRoot, path.relative(stage, from));
+            fs.mkdirSync(path.dirname(to), { recursive: true });
+            if (!fs.existsSync(to)) fs.renameSync(from, to);
+            moved.set(path.resolve(from).toLowerCase(), to);
+        }
+    };
+    if (fs.existsSync(stage)) walk(stage);
+    fs.rmSync(stage, { recursive: true, force: true });
+    const inStage = (o) => path.resolve(o).toLowerCase().startsWith(path.resolve(stage).toLowerCase() + path.sep);
+    return outputs.map(o => moved.get(path.resolve(o).toLowerCase()) || (inStage(o) ? path.join(libraryRoot, path.relative(stage, o)) : o));
+}
+
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null } = {}) {
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null, stagingRoot = null, removeAfterImport = false } = {}) {
+        this.stagingRoot = stagingRoot;            // null: songs are written straight into the library
+        this.removeAfterImport = removeAfterImport;
         this.qbit = qbit;
         this.claim = claim;               // (torrent) => Promise<boolean>: false skips the import (a lost race)
         this.select = select;             // (torrent, files) => { keep, extras } | null (null: import everything)
@@ -106,6 +138,16 @@ class FinishService {
                 if (x.errors === 0) tags.push(EXTRAS_TAG);
             }
             if (tags.length) await this.qbit.addTags(key, tags);
+            // no seeding: gone with its files once its songs are in the library (extras only embedded wait for that)
+            const extrasSettled = !extras.length || tags.includes(EXTRAS_TAG);
+            if (this.removeAfterImport && tags.includes(IMPORTED_TAG) && extrasSettled) {
+                try {
+                    await this.qbit.remove([key], { deleteFiles: true });
+                    outcome.removed = true;
+                } catch (err) {
+                    outcome.removeError = err.message;          // cleanup() tries again every 10 min
+                }
+            }
             return this._done(outcome);
         } finally {
             this.inFlight.delete(key);
@@ -125,7 +167,7 @@ class FinishService {
 
     /** A torrent's extras into the library as catalog_requested: { scanned, errors, outputs }. */
     async _importExtras(extras, fallbackAlbum, request) {
-        const summary = await this.compression.importPaths(extras, { libraryRoot: this.libraryRoot, fallbackAlbum });
+        const summary = await this._staged(`extras-${Date.now()}`, extras, fallbackAlbum);
         this._recordOrigin(summary.outputs, { origin: 'catalog_requested', request });
         if (this.postDownloadProcessor && summary.outputs.length) await this.postDownloadProcessor.processFiles(summary.outputs);
         await rescanOf(this.libraryService);
@@ -141,7 +183,7 @@ class FinishService {
     }
 
     async _import(sources, extras, fallbackAlbum, outcome, asked = { origin: pipelineRecord.DEFAULT_ORIGIN, request: null }) {
-        const summary = await this.compression.importPaths(sources, { libraryRoot: this.libraryRoot, fallbackAlbum });
+        const summary = await this._staged(outcome.hash || `loose-${Date.now()}`, sources, fallbackAlbum);
         this._recordOrigin(summary.outputs, asked);
         outcome.origin = asked.origin;
         outcome.imported = {
@@ -160,6 +202,15 @@ class FinishService {
         if (this.songVectors && (summary.outputs.length || extras.length)) {
             outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors, extras);
         }
+        return summary;
+    }
+
+    /** importPaths, through the staging folder when there is one: every song processed first, then published. */
+    async _staged(id, sources, fallbackAlbum) {
+        if (!this.stagingRoot) return this.compression.importPaths(sources, { libraryRoot: this.libraryRoot, fallbackAlbum });
+        const stage = path.join(this.stagingRoot, String(id).replace(/[^A-Za-z0-9._-]/g, '_'));
+        const summary = await this.compression.importPaths(sources, { libraryRoot: stage, finalRoot: this.libraryRoot, fallbackAlbum });
+        summary.outputs = publishStaged(stage, this.libraryRoot, summary.outputs);
         return summary;
     }
 
@@ -254,9 +305,9 @@ class FinishService {
      * GET /v1/songs/failures). Without song vectors (not the live server) nothing waits.
      */
     async cleanup(now = Date.now()) {
-        if (!config.DELETE_AFTER_SEEDING) return [];
+        if (!config.DELETE_AFTER_SEEDING && !this.removeAfterImport) return [];
         const done = (await this.qbit.torrents({ tag: IMPORTED_TAG }))
-            .filter(t => t.category === 'music' && limitsReached(t));
+            .filter(t => t.category === 'music' && (this.removeAfterImport || limitsReached(t)));
         const go = [];
         this.waiting = this.waiting || new Map();       // hash -> { since, reposted, missing }
         for (const t of done) {
@@ -286,4 +337,4 @@ class FinishService {
     }
 }
 
-module.exports = { FinishService, limitsReached, IMPORTED_TAG, EXTRAS_TAG, EXTRAS_WAIT_MS };
+module.exports = { FinishService, limitsReached, publishStaged, IMPORTED_TAG, EXTRAS_TAG, EXTRAS_WAIT_MS };

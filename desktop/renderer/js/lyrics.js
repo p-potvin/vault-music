@@ -363,7 +363,11 @@
                 const l = lines[i];
                 const cur = body.querySelector(`.lys-line[data-i="${i}"]`);
                 const end = l.end || l.t + LAST_LINE_S;
-                const fill = Math.max(0, Math.min(1, (t - l.t) / Math.max(0.3, end - l.t)));
+                // LRC stamps say when a line starts, never when the voice stops (none of the 8,571 synced lyrics
+                // has word stamps, Wed 09 Dec 2026): a fill spread to the next line's start was half way when the
+                // singer had finished. The sung line is lit whole (a quick sweep, the --fill transition) and stays
+                // lit until the next one; only a break's dots fill over its length, which is known.
+                const fill = l.gap ? Math.max(0, Math.min(1, (t - l.t) / Math.max(0.3, end - l.t))) : 1;
                 if (cur) cur.style.setProperty('--fill', fill.toFixed(3));
             }
             if (!manual) showCredits(over && Boolean(credits.data && credits.data.sections && credits.data.sections.length));
