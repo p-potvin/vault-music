@@ -213,7 +213,7 @@
                 (it ? items : missing).push(row);
                 all.push(row);
             }
-            lists.set(key, { key, name: d.name, kind: d.kind, items, missing, all, ordered: true, nav: key, dynamic: true });
+            lists.set(key, { key, name: d.name, kind: d.kind, items, missing, all, ordered: true, nav: d.nav || key, dynamic: true });
         }
         for (const p of LIB.apple) {
             const key = `apple:${p.id}`;
@@ -278,6 +278,58 @@
     }
 
     /**
+     * Adding songs a playlist already has (operator, Wed 09 Dec 2026: warn about duplicates). A song counts as there
+     * when the same file is, or another copy of it (same artist and title). Returns the songs to add, or null.
+     */
+    async function withoutDuplicates(plId, name, songs) {
+        const pl = LIB.shared.find(p => p.id === plId);
+        const ids = new Set((pl && pl.trackIds) || []);
+        const same = new Set([...ids].map(id => LIB.byId.get(id)).filter(Boolean).map(i => `${normKey(i.artist)}|${normKey(musicTitleOf(i))}`));
+        const there = [];            // the very same file: a playlist lists it once, so it is never added again
+        const copy = [];             // another copy of a song the playlist has: added only if you say so
+        const add = [];
+        for (const i of songs) (ids.has(i.id) ? there : same.has(`${normKey(i.artist)}|${normKey(musicTitleOf(i))}`) ? copy : add).push(i);
+        if (!there.length && !copy.length) return add;
+        const names = (list) => list.slice(0, 4).map(i => `"${musicTitleOf(i)}"`).join(', ') + (list.length > 4 ? ` and ${list.length - 4} more` : '');
+        const is = (list) => (list.length === 1 ? 'is' : 'are');
+        if (!copy.length && !add.length) {
+            await showConfirmDialog(`${names(there)} ${is(there)} already in "${name}".`, 'Already in the playlist', 'OK');
+            return null;
+        }
+        const lines = [];
+        if (there.length) lines.push(`${names(there)} ${is(there)} already in "${name}" and will not be added again.`);
+        if (copy.length) lines.push(`"${name}" already has another copy of ${names(copy)}.`);
+        const withCopies = [...add, ...copy];
+        const ok = await showConfirmDialog(`${lines.join(' ')} Add ${withCopies.length === 1 ? 'the song' : `${withCopies.length} songs`}${copy.length ? ' anyway' : ''}?`,
+            'Already in the playlist', `Add ${withCopies.length}`);
+        return ok ? withCopies : null;
+    }
+
+    /**
+     * Deletes songs from the library (operator, Wed 09 Dec 2026): after a confirmation the files go to the Windows
+     * recycle bin and leave every playlist (DELETE /api/v1/tracks), then the library is read again.
+     */
+    async function deleteFromLibrary(songs) {
+        const list = [].concat(songs).filter(i => i && !i.missing && i.id);
+        if (!list.length) return;
+        const what = list.length === 1 ? `"${musicTitleOf(list[0])}"` : `these ${list.length} songs`;
+        const ok = await showConfirmDialog(`Delete ${what} from the library? ${list.length === 1 ? 'The file goes' : 'The files go'} to the Windows recycle bin and ${list.length === 1 ? 'leaves' : 'leave'} every playlist.`,
+            'Delete from Library', 'Delete', true);
+        if (!ok) return;
+        let out;
+        try {
+            out = await api('/api/v1/tracks', { method: 'DELETE', body: { ids: list.map(i => i.id) }, timeout: 180000 });
+        } catch (e) { showToast(`Delete failed: ${e.message}`, 'error'); return; }
+        const gone = (out.deleted || []).length;
+        if (gone) showToast(gone === 1 ? `Deleted "${musicTitleOf(list[0])}"` : `Deleted ${gone} songs`, 'success');
+        if ((out.failed || []).length) showToast(`${out.failed.length} not deleted: ${out.failed[0].error}`, 'error');
+        setSelection([]);
+        if (!gone) return;
+        await reloadShared();
+        await App.reloadLibrary();
+    }
+
+    /**
      * The song menu's "Add to Playlist" (operator, Tue 01 Dec 2026): a new one, the 3 playlists changed last, then
      * every other one by name. A playlist that already has the song (all the songs) is ticked.
      */
@@ -291,15 +343,15 @@
                 label: p.name,
                 check: has,
                 onClick: async () => {
-                    const add = list.filter(i => !ids.has(i.id));
-                    if (!add.length) { showToast(`Already in "${p.name}"`); return; }
+                    const add = await withoutDuplicates(p.id, p.name, list);
+                    if (!add || !add.length) return;
                     try {
                         await addToPlaylist(p.id, add);
                     } catch (e) {
                         showToast(`Could not add to "${p.name}": ${e.message}`, 'error');
                         return;
                     }
-                    showToast(`Added ${label} to "${p.name}"`, 'success');
+                    showToast(add.length === list.length ? `Added ${label} to "${p.name}"` : `Added ${add.length} of ${list.length} songs to "${p.name}"`, 'success');
                     if (current && current.key === `pl:${p.id}`) refresh(); else renderSidebar();
                 },
             };
@@ -344,6 +396,7 @@
         );
         if (window.NotForMe) items.push({ label: 'Not for me', icon: 'eye-off', submenu: () => NotForMe.submenu(item) });
         if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, [item]) });
+        if (item.id && !window.vm.offline) items.push({ label: 'Delete from Library…', icon: 'trash', danger: true, onClick: () => deleteFromLibrary([item]) });
         items.push(
             'sep',
             { label: `Go to Album "${item.album || '?'}"`, icon: 'layers', onClick: () => App.open(`album:${albumKeyOf(item)}`) },
@@ -382,6 +435,7 @@
                 } },
             );
             if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
+            if (!window.vm.offline) items.push({ label: `Delete ${have.length} songs from Library…`, icon: 'trash', danger: true, onClick: () => deleteFromLibrary(have) });
             items.push('sep', { label: `Song Info (${have.length} songs)`, icon: 'info', onClick: () => SongInfo.openBatch(have) });
             // the web app: keep them on this device
             const off = window.vm.offline;
@@ -738,6 +792,15 @@
         if (!el('audio-tracklist') || (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) || el('dialog-root').childElementCount) return;
         if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); setSelection(activeSortedTracks, 0); }
         else if (e.code === 'Escape' && selected.size) setSelection([]);
+        else if ((e.code === 'Delete' || (e.metaKey && e.code === 'Backspace')) && selected.size) {
+            // DEL (operator, Wed 09 Dec 2026): in one of your playlists it takes the songs out of it; elsewhere, and
+            // with Shift in a playlist, it deletes them from the library (after a confirmation)
+            e.preventDefault();
+            const songs = activeSortedTracks.filter(t => selected.has(norm(t.path)) && !t.missing);
+            if (!songs.length) return;
+            if (current && current.user && !e.shiftKey) removeFromPlaylist(current.plId, songs);
+            else if (!window.vm.offline) deleteFromLibrary(songs);
+        }
     });
 
     /** Shows a song in the open list: rendered, scrolled to, selected (the player's title link). */
@@ -1010,9 +1073,8 @@
                     let ids = [];
                     try { ids = JSON.parse(e.dataTransfer.getData('text/vault-tracks') || '[]'); } catch (_) {}
                     if (!ids.length) ids = [e.dataTransfer.getData('text/vault-track')].filter(Boolean);
-                    const have = new Set(pl.items.map(i => i.id));
-                    const add = ids.map(id => LIB.byId.get(id)).filter(it => it && !have.has(it.id));
-                    if (!add.length) return;
+                    const add = await withoutDuplicates(pl.plId, pl.name, ids.map(id => LIB.byId.get(id)).filter(Boolean));
+                    if (!add || !add.length) return;
                     await addToPlaylist(pl.plId, add);
                     showToast(add.length === 1 ? `Added to "${pl.name}"` : `Added ${add.length} songs to "${pl.name}"`, 'success');
                     if (current && current.key === pl.key) refresh(); else renderSidebar();
@@ -1067,6 +1129,6 @@
     }
 
     window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
-        getPlaylists, reloadShared, requestTrack, pickAlbums, isFavorite, migrateCovers, current: () => current,
+        getPlaylists, reloadShared, requestTrack, deleteFromLibrary, pickAlbums, isFavorite, migrateCovers, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

@@ -119,7 +119,7 @@ apiRouter.use('/', createAppRouter({ libraryService }));
 const tagEditor = new TagEditor();
 const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));
-apiRouter.use('/', createLibraryRouter(libraryService));
+apiRouter.use('/', createLibraryRouter(libraryService, { profileService }));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));
 apiRouter.use('/metadata', createMetadataRouter(metadataService, libraryService));

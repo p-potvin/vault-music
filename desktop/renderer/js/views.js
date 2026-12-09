@@ -726,111 +726,187 @@
         }
     };
 
-    // ── For You / Discover / New Releases (operator, Tue 01 Dec 2026; vault-raggae's taste profile) ──
-    // The lists come from GET /api/v1/taste/pages/:page (vault-music relays vault-raggae's app/music/taste.py). For You
-    // and Discover open as track lists (a song not in the library is listed greyed out with Request); New Releases is
-    // a grid of releases with Request album. A list is kept 10 min, then asked again.
+    // ── For You / Discover / New Releases as Listen Now rows (operator, Wed 09 Dec 2026) ──
+    // vault-raggae builds 8 sections a page (app/music/sections.py); a visit shows 5 of them as rows of 8 cards
+    // (GET /api/v1/taste/pages/:page/view), drawn again with Shuffle. A section's title opens it whole: songs as a track
+    // list (songs not in the library greyed out, with Request), releases as a grid. Request lives in the right-click
+    // menu and in those lists, not on the cards.
     const TASTE = {
-        for_you: { name: 'For You', kind: 'Made for you · near what you play, little of what you skip', limit: 50 },
-        discover: { name: 'Discover', kind: 'Discover · songs you barely know, close to your taste', limit: 60 },
-        new_releases: { name: 'New Releases', kind: 'New releases · the last 90 days, by your artists and genres', limit: 60 },
+        for_you: { name: 'For You', blurb: 'near what you play, little of what you skip' },
+        discover: { name: 'Discover', blurb: 'songs you barely know, close to your taste' },
+        new_releases: { name: 'New Releases', blurb: 'the last 90 days, by your artists and genres' },
     };
-    const tasteCache = new Map();
+    const TASTE_KEEP_MS = 10 * 60 * 1000;        // one draw kept 10 min, so Back shows the same rows
+    const tasteViews = new Map();
+    const tasteBuilds = new Map();
 
-    async function tastePage(page, { fresh = false } = {}) {
-        const hit = tasteCache.get(page);
-        if (hit && !fresh && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
-        const data = await api(`/api/v1/taste/pages/${page}?limit=${TASTE[page].limit}`, { timeout: 120000 });
-        tasteCache.set(page, { at: Date.now(), data });
+    async function tasteGet(cache, page, part, fresh) {
+        const hit = cache.get(page);
+        if (hit && !fresh && Date.now() - hit.at < TASTE_KEEP_MS) return hit.data;
+        const data = await api(`/api/v1/taste/pages/${page}/${part}`, { timeout: 60000 });
+        cache.set(page, { at: Date.now(), data });
         return data;
     }
 
-    function tasteLoading(page) {
-        el('view').innerHTML = `<h1 class="view-title">${escapeHtml(TASTE[page].name)}</h1>
-            <div class="empty">${page === 'new_releases' ? 'Ranking the last 90 days of releases… (up to half a minute the first time)' : 'Ranking the library by your taste…'}</div>`;
-    }
+    /** The library song a section item is, or null (a catalog song, or one no longer here). */
+    const libSong = (it) => (it && it.vw_id && LIB.byVw.get(it.vw_id)) || null;
 
-    function tasteError(page, e) {
-        el('view').innerHTML = `<h1 class="view-title">${escapeHtml(TASTE[page].name)}</h1>
-            <div class="empty">The taste profile did not answer: ${escapeHtml(e.message)}<br><small class="muted">vault-raggae's gateway builds it from the listening history (GET /api/v1/taste/pages/${page}).</small></div>`;
-    }
-
-    async function trackPage(page, fresh = false) {
-        tasteLoading(page);
-        let data;
-        try { data = await tastePage(page, { fresh }); } catch (e) { tasteError(page, e); return; }
-        if (App.currentKey() !== page && document.querySelector('.nav-item.active')?.dataset.view !== page) return;   // navigated away
-        LIB.dynamic.set(page, { name: TASTE[page].name, kind: TASTE[page].kind, raw: data.items || [] });
-        App.open(page, { replace: true });
-    }
-    V.for_you = () => trackPage('for_you');
-    V.discover = () => trackPage('discover');
-
-    V.new_releases = async function () {
-        const page = 'new_releases';
-        tasteLoading(page);
-        let data;
-        try { data = await tastePage(page); } catch (e) { tasteError(page, e); return; }
+    async function tastePageView(page, fresh = false) {
+        const T = TASTE[page];
         const view = el('view');
-        if (!view.querySelector('.view-title') || view.querySelector('.view-title').textContent !== TASTE[page].name) return;
-        const items = data.items || [];
-        view.innerHTML = `<div class="row"><h1 class="view-title grow">New Releases</h1>
-            <span class="muted">${items.length} releases · ${escapeHtml(TASTE[page].kind.split(' · ')[1])}</span></div>
-            <div class="grid" id="nr-grid"></div>`;
-        const grid = el('nr-grid');
-        if (!items.length) grid.outerHTML = '<div class="empty">No release of the last 90 days fits yet.</div>';
-        for (const r of items) grid.appendChild(V.releaseCard(r));
-    };
+        view.innerHTML = `<h1 class="view-title" data-taste-page="${page}">${escapeHtml(T.name)}</h1><div class="empty">Loading…</div>`;
+        let data;
+        let error = null;
+        try { data = await tasteGet(tasteViews, page, 'view', fresh); } catch (e) { error = e; }
+        if (!view.querySelector(`[data-taste-page="${page}"]`)) return;          // navigated away meanwhile
+        const secs = (data && data.sections) || [];
+        view.innerHTML = `<div class="row" data-taste-page="${page}"><h1 class="view-title grow">${escapeHtml(T.name)}</h1>
+            <span class="muted">${escapeHtml(T.blurb)}</span>
+            ${secs.length ? `<button class="btn btn-sm" id="taste-shuffle" title="Draw other sections and songs">${icon('shuffle', 12)} Shuffle</button>` : ''}</div>`;
+        if (el('taste-shuffle')) el('taste-shuffle').onclick = () => tastePageView(page, true);
+        if (!secs.length) {
+            const why = error ? `The taste pages did not answer: ${escapeHtml(error.message)}`
+                : (data && data.remote ? 'The taste pages are built on the PC that holds the library.' : 'Nothing built for this page yet.');
+            view.insertAdjacentHTML('beforeend', `<div class="empty">${why}<br><small class="muted">vault-raggae's Taste Pages Build makes them from the listening history.</small></div>`);
+            return;
+        }
+        for (const s of secs) {
+            const h = document.createElement('h2');
+            h.className = 'section-title section-title--link';
+            h.title = `Open "${s.title}" whole (${s.total || s.items.length})`;
+            h.innerHTML = `${escapeHtml(s.title)} <span class="section-title__more">${icon('chevron-right', 14)}</span>`;
+            h.addEventListener('click', () => openSection(page, s));
+            view.appendChild(h);
+            const g = document.createElement('div');
+            g.className = 'grid grid--row';
+            for (const it of s.items) g.appendChild(it.kind === 'release' ? V.releaseCard(it, { context: page }) : songCard(it, s, page));
+            view.appendChild(g);
+        }
+    }
+    V.for_you = () => tastePageView('for_you');
+    V.discover = () => tastePageView('discover');
+    V.new_releases = () => tastePageView('new_releases');
 
-    /** A release as a card: Request (or In the library), MB, right-click Not for me. New Releases and the catalog
-     *  search; `r`: { title, artist, type, date, cover, cover_file, rg_mbid?, mbUrl?, genres, known_artist? }. */
+    /** A section whole (all its items from the latest build): songs as a track list, releases as a grid. */
+    async function openSection(page, s) {
+        let full = s;
+        try {
+            const b = await tasteGet(tasteBuilds, page, 'sections', false);
+            full = (b.sections || []).find(x => x.type === s.type && x.title === s.title) || s;
+        } catch (_) { /* the drawn 8 then */ }
+        const items = full.items || [];
+        if (items.some(it => it.kind === 'release')) { releaseGrid(page, full); return; }
+        const key = `taste:${page}:${normKey(full.title)}`;
+        LIB.dynamic.set(key, { name: full.title, kind: `${TASTE[page].name} · ${items.length} songs`, nav: page,
+            raw: items.map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
+        App.open(key);
+    }
+
+    function releaseGrid(page, s) {
+        const view = el('view');
+        view.innerHTML = `<div class="row"><button class="btn btn-sm" id="taste-back">${icon('chevron-left', 12)} ${escapeHtml(TASTE[page].name)}</button>
+            <h1 class="view-title grow">${escapeHtml(s.title)}</h1><span class="muted">${s.items.length} releases · right-click to request</span></div>
+            <div class="grid" id="taste-grid"></div>`;
+        el('taste-back').onclick = () => App.go(page);
+        const grid = el('taste-grid');
+        for (const r of s.items) grid.appendChild(V.releaseCard(r, { context: page }));
+    }
+
+    /** Art for a card: `src` first, then `fallback`, then a generated cover (the overlay text stays). */
+    function cardArt(c, src, fallback, title) {
+        const art = c.querySelector('.card__art');
+        const generated = () => Tracks.coverHtml(null, [], title, false);
+        if (!src) { art.insertAdjacentHTML('afterbegin', generated()); return; }
+        const img = document.createElement('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.draggable = false;
+        img.src = src;
+        img.onerror = () => {
+            if (fallback && img.dataset.tried !== '1' && img.getAttribute('src') !== fallback) { img.dataset.tried = '1'; img.src = fallback; return; }
+            img.onerror = null;
+            img.insertAdjacentHTML('afterend', generated());
+            img.remove();
+        };
+        art.prepend(img);
+    }
+
+    const overlay = (title, sub, meta) => `<div class="card__overlay"><div class="card__title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+        <div class="card__sub">${escapeHtml(sub || '')}</div>${meta ? `<div class="card__meta">${meta}</div>` : ''}</div>`;
+
+    /** A song of a section: plays from the library, or (not in the library) right-click to Request. */
+    function songCard(it, s, page) {
+        const song = libSong(it);
+        const title = it.title || (song && musicTitleOf(song)) || '?';
+        const artist = it.artist || (song && song.artist) || '';
+        const c = document.createElement('div');
+        c.className = 'card card--song' + (song ? '' : ' is-missing');
+        if (song) {
+            c.innerHTML = `<div class="card__art">${Tracks.coverHtml(`song:${song.id}`, [song], title, false)}${overlay(title, artist)}</div>`;
+        } else {
+            c.innerHTML = `<div class="card__art"><span class="card__badge">Not in the library</span>${overlay(title, artist)}</div>`;
+            cardArt(c, it.release_mbid ? `https://coverartarchive.org/release/${it.release_mbid}/front-250` : null, null, title);
+        }
+        const playable = () => s.items.map(libSong).filter(Boolean);
+        const missingRow = { title, artist, album: it.album, missing: true, path: `missing:${it.recording_mbid || title}` };
+        const menu = (e) => {
+            e.preventDefault();
+            if (song) { const p = playable(); Tracks.showSongMenu(song, p, e); return; }
+            const on = window.NotForMe && NotForMe.has(missingRow, 'song');
+            showMenu(e, [{ heading: title },
+                { label: 'Request this song', icon: 'download', onClick: () => Tracks.requestTrack(missingRow) },
+                { label: `Open "${s.title}"`, icon: 'list', onClick: () => openSection(page, s) },
+                ...(window.NotForMe ? ['sep', { label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on, onClick: () => NotForMe.set(missingRow, 'song', !on) }] : [])]);
+        };
+        c.addEventListener('contextmenu', menu);
+        c.addEventListener('click', (e) => {
+            if (!song) { menu(e); return; }
+            const p = playable();
+            window.playAudio(song, p, Math.max(0, p.indexOf(song)));
+        });
+        return c;
+    }
+
+    /** A release as a card, its text over the art: opens the album when it is in the library; Request, Not for me
+     *  and MusicBrainz in the right-click menu (a click on a release not here opens the menu too). New Releases and
+     *  the catalog search; `r`: { title, artist, type, date, cover, cover_file, rg_mbid?, mbUrl?, genres, known_artist? }. */
     V.releaseCard = function (r, { context = 'new_releases' } = {}) {
         // the same album by the same (album) artist, compared whole: "The Beatles" must not match "The Who"
         const inLib = LIB.items.filter(i => normKey(i.album) === normKey(r.title)
             && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
         const c = document.createElement('div');
-        c.className = 'card card--release';
-        // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
-        const src = r.cover_file ? fileUrl(r.cover_file) : r.cover;
-        c.innerHTML = `<div class="card__art">${src ? `<img src="${escapeHtml(src)}" alt="" loading="lazy">` : Tracks.coverHtml(null, [], r.title, true)}</div>
-            <div class="card__title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
-            <div class="card__sub">${escapeHtml(r.artist)}</div>
-            <div class="card__meta">${escapeHtml([r.type, r.date].filter(Boolean).join(' · '))}${r.known_artist ? ' · <span class="badge" title="An artist you listen to">★ your artist</span>' : ''}</div>
-            <div class="card__actions">${inLib.length ? '<button class="btn btn-sm" data-a="open">In the library</button>' : '<button class="btn btn-sm btn-primary" data-a="req">Request</button>'}
-                <button class="btn btn-sm" data-a="mb" title="Open on musicbrainz.org">MB</button></div>`;
+        c.className = 'card card--release' + (inLib.length ? '' : ' is-missing');
+        const meta = escapeHtml([r.type, r.date].filter(Boolean).join(' · ')) + (r.known_artist ? ' · <span title="An artist you listen to">★</span>' : '');
+        c.innerHTML = `<div class="card__art">${inLib.length ? '<span class="card__badge card__badge--ok">In the library</span>' : ''}${overlay(r.title, r.artist, meta)}</div>`;
         c.title = (r.genres || []).join(', ');
-        const img = c.querySelector('.card__art img');
-        // our copy unreadable: the Cover Art Archive's, then a generated cover
-        if (img) img.onerror = () => {
-            if (r.cover && img.dataset.tried !== 'caa' && img.getAttribute('src') !== r.cover) {
-                img.dataset.tried = 'caa';
-                img.src = r.cover;
-            } else {
-                img.onerror = null;
-                img.parentElement.innerHTML = Tracks.coverHtml(null, [], r.title, true);
-            }
+        // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
+        cardArt(c, r.cover_file ? fileUrl(r.cover_file) : r.cover, r.cover, r.title);
+        const request = async () => {
+            try {
+                const out = await api('/api/v1/requests', { method: 'POST', body: { kind: 'album', artist: r.artist, album: r.title, ...(r.rg_mbid ? { mbid: r.rg_mbid } : {}), source: 'vault-music-desktop' } });
+                showToast(out.duplicate ? `"${r.title}" is already requested` : `Requested "${r.title}"`, 'success');
+                c.classList.add('is-requested');
+            } catch (err) { showToast(`Request failed: ${err.message}`, 'error'); }
         };
-        // Not for me on a release: by its release-group MBID alone (no names leave the app)
-        if (r.rg_mbid) c.addEventListener('contextmenu', (e) => {
+        const menu = (e) => {
             e.preventDefault();
-            showMenu(e, [{ heading: r.title }, { label: 'Not for me', icon: 'eye-off', onClick: () => {
+            const items = [{ heading: r.title }];
+            if (inLib.length) items.push({ label: 'Open the album', icon: 'layers', onClick: () => App.open(`album:${albumKeyOf(inLib[0])}`) },
+                { label: 'Play', icon: 'play', onClick: () => window.playAudio(inLib[0], inLib, 0) });
+            else items.push({ label: c.classList.contains('is-requested') ? 'Requested' : 'Request this album', icon: 'download', onClick: request });
+            // Not for me on a release: by its release-group MBID alone (no names leave the app)
+            if (r.rg_mbid) items.push('sep', { label: 'Not for me', icon: 'eye-off', onClick: () => {
                 if (window.logListeningEvent) window.logListeningEvent('not_for_me', { release_mbid: r.rg_mbid }, { target: 'album', context });
                 c.classList.add('is-dimmed');
                 showToast(`Not for me: "${r.title}" stays out of your generated pages`);
-            } }]);
-        });
-        c.addEventListener('click', async (e) => {
-            const a = e.target.dataset && e.target.dataset.a;
-            if (a === 'mb') { window.open(r.mbUrl || `https://musicbrainz.org/release-group/${r.rg_mbid}`); return; }
-            if (a === 'open' || (!a && inLib.length)) { App.open(`album:${albumKeyOf(inLib[0])}`); return; }
-            if (a === 'req') {
-                try {
-                    const out = await api('/api/v1/requests', { method: 'POST', body: { kind: 'album', artist: r.artist, album: r.title, ...(r.rg_mbid ? { mbid: r.rg_mbid } : {}), source: 'vault-music-desktop' } });
-                    showToast(out.duplicate ? `"${r.title}" is already requested` : `Requested "${r.title}"`, 'success');
-                    e.target.disabled = true;
-                    e.target.textContent = 'Requested';
-                } catch (err) { showToast(`Request failed: ${err.message}`, 'error'); }
-            }
+            } });
+            if (r.mbUrl || r.rg_mbid) items.push({ label: 'Open on musicbrainz.org', icon: 'external-link', onClick: () => window.open(r.mbUrl || `https://musicbrainz.org/release-group/${r.rg_mbid}`) });
+            showMenu(e, items);
+        };
+        c.addEventListener('contextmenu', menu);
+        c.addEventListener('click', (e) => {
+            if (inLib.length) App.open(`album:${albumKeyOf(inLib[0])}`);
+            else menu(e);
         });
         return c;
     };

@@ -18,6 +18,7 @@ const testSuites = [
     { name: 'Listening History Relay', script: 'tests/history_relay_test.js' },
     { name: 'Remote Library (another tailnet device)', script: 'tests/remote_library_test.js' },
     { name: 'Taste Profile Relay', script: 'tests/taste_relay_test.js' },
+    { name: 'Library Delete', script: 'tests/library_delete_test.js' },
     { name: 'Search Relay', script: 'tests/search_relay_test.js' },
     { name: 'Web App Routes', script: 'tests/app_routes_test.js' },
     { name: 'Playlist Covers', script: 'tests/playlist_cover_test.js' },

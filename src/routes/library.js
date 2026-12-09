@@ -1,7 +1,20 @@
 const express = require('express');
+const path = require('path');
+const config = require('../config');
 const { rescanOf } = require('../services/library-service');
+const { recycle } = require('../services/triage-actions');
+const { tailnetOnly } = require('../middleware/tailnet-only');
 
-function createLibraryRouter(libraryService) {
+/** Inside one of the library folders, and not in a dot folder (.downloads, .incomplete are not the library). */
+function inLibrary(file, roots) {
+    const f = path.resolve(String(file || '')).toLowerCase();
+    return roots.some((r) => {
+        const root = path.resolve(r).toLowerCase() + path.sep;
+        return f.startsWith(root) && !/(^|[\\/])\./.test(f.slice(root.length));
+    });
+}
+
+function createLibraryRouter(libraryService, { profileService = null, roots = config.MUSIC_DIRS, recycleImpl = recycle } = {}) {
     const router = express.Router();
 
     router.get('/tracks', (req, res) => {
@@ -60,6 +73,33 @@ function createLibraryRouter(libraryService) {
         res.json({ ...artist, albums: albumList, tracks });
     });
 
+    /**
+     * Deletes songs from the library (operator, Wed 09 Dec 2026: "removed from existence", after the desktop app's
+     * confirmation): each file goes to the Windows recycle bin, leaves every playlist, then the library is read again.
+     * Body { ids: [trackId] }. Loopback / tailnet only; a remote library (another device's) cannot delete.
+     */
+    router.delete('/tracks', tailnetOnly, async (req, res) => {
+        if (libraryService.remote) return res.status(409).json({ error: "this library is another device's: delete songs on the PC that holds them" });
+        const ids = [...new Set([].concat((req.body && req.body.ids) || []).map(String))].slice(0, 2000);
+        if (!ids.length) return res.status(400).json({ error: 'ids is required' });
+        const deleted = [];
+        const failed = [];
+        for (const id of ids) {
+            const t = libraryService.getTrack(id);
+            if (!t) { failed.push({ id, error: 'not in the library' }); continue; }
+            if (!inLibrary(t.path, roots)) { failed.push({ id, error: 'outside the library folders' }); continue; }
+            try {
+                await recycleImpl(t.path);
+                deleted.push(id);
+            } catch (err) {
+                failed.push({ id, error: err.message });
+            }
+        }
+        const playlists = deleted.length && profileService ? profileService.removeTrackEverywhere(deleted) : 0;
+        if (deleted.length) await rescanOf(libraryService).catch(() => {});
+        res.status(deleted.length || !failed.length ? 200 : 500).json({ deleted, failed, playlists });
+    });
+
     router.post('/scan', async (req, res) => {
         const result = await rescanOf(libraryService);
         res.json({ message: 'Library scanned successfully', ...result });
@@ -68,4 +108,4 @@ function createLibraryRouter(libraryService) {
     return router;
 }
 
-module.exports = { createLibraryRouter };
+module.exports = { createLibraryRouter, inLibrary };
