@@ -212,6 +212,27 @@ function classifyFiles({ entries = [], torrents = [], now = Date.now() } = {}) {
 }
 
 /**
+ * Part 2, the staging folder (G:\Music\.staging, operator Wed 09 Dec 2026): a torrent's songs are processed there and
+ * moved into the library together, so an entry left an hour after it was last touched was never published (a crash or
+ * a restart mid-import). Its songs are done, so it is reported, never recycled; an empty one is removed.
+ * `entries` as in classifyFiles (one per staging folder, named after its torrent's hash, loose-* or extras-*).
+ */
+function classifyStaging({ entries = [], torrents = [], now = Date.now() } = {}) {
+    const out = [];
+    const hashes = new Set(torrents.map(t => String(t.hash).toLowerCase()));
+    for (const e of entries) {
+        const base = { path: e.path, bytes: e.bytes || 0 };
+        if (e.isDir && e.empty) { out.push(finding(2, 'empty-folder', { ...base, action: 'remove', reason: 'empty staging folder' })); continue; }
+        const age = now - (e.newestMs || 0);
+        if (age < FRESH_MS) continue;                                   // still being processed
+        const live = hashes.has(String(e.name).toLowerCase());
+        out.push(finding(2, 'staging-leftover', { ...base, action: 'report',
+            reason: `processed songs never moved into the library${live ? ' (its torrent is still in qBittorrent)' : ''}; untouched for ${Math.floor(age / HOUR)} h` }));
+    }
+    return out;
+}
+
+/**
  * Part 3: imported torrents whose extras are not in vault-raggae's song store yet (`items`: [{ torrent, missing }],
  * `missing` null when the gateway could not tell), and the files vault-raggae could not embed (GET /v1/songs/failures).
  */
@@ -247,7 +268,7 @@ function summarize(findings, history = [], extra = {}) {
 }
 
 module.exports = {
-    parseFinishLog, requestOf, classifyTorrents, classifyRequests, classifyFiles, extrasFindings, failureFindings, summarize,
+    parseFinishLog, requestOf, classifyTorrents, classifyRequests, classifyFiles, classifyStaging, extrasFindings, failureFindings, summarize,
     ownedPaths, isOwned,
     AUDIO, IMPORTED_TAG, STALLED_REQUEST_MS, ORPHAN_AGE_MS, FRESH_MS,
 };

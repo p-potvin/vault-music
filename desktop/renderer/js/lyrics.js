@@ -31,15 +31,15 @@
     /* The move to the next line (operator, Tue 08 Dec 2026: "too instant, you lose track"): the list is put where it
        goes at once, then every line glides there from where it was (translate, not transform, which carries the
        scale), the lines below the sung one a little later each, so the eye follows the next line in. A long jump (a
-       seek) or reduced motion just goes there. */
+       seek) just goes there. Windows' "reduce motion" is not followed here (operator, Wed 09 Dec 2026: this PC has
+       animation effects off, so the lines jumped although the glide was asked for). */
     const GLIDE_MS = 700;
     const GLIDE_LAG_MS = 45;
-    const reduceMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     function glide(body, top, center) {
         top = Math.max(0, Math.min(top, body.scrollHeight - body.clientHeight));
         const delta = top - body.scrollTop;
         if (Math.abs(delta) < 1) return;
-        if (reduceMotion() || Math.abs(delta) > body.clientHeight * 1.2 || !Element.prototype.animate) { body.scrollTop = top; return; }
+        if (Math.abs(delta) > body.clientHeight * 1.2 || !Element.prototype.animate) { body.scrollTop = top; return; }
         body.scrollTop = top;
         const view = body.getBoundingClientRect();
         for (const n of body.querySelectorAll('.lys-line')) {
@@ -363,11 +363,10 @@
                 const l = lines[i];
                 const cur = body.querySelector(`.lys-line[data-i="${i}"]`);
                 const end = l.end || l.t + LAST_LINE_S;
-                // LRC stamps say when a line starts, never when the voice stops (none of the 8,571 synced lyrics
-                // has word stamps, Wed 09 Dec 2026): a fill spread to the next line's start was half way when the
-                // singer had finished. The sung line is lit whole (a quick sweep, the --fill transition) and stays
-                // lit until the next one; only a break's dots fill over its length, which is known.
-                const fill = l.gap ? Math.max(0, Math.min(1, (t - l.t) / Math.max(0.3, end - l.t))) : 1;
+                // LRC stamps are line starts only (none of the 8,571 synced lyrics has word stamps): the fill runs to
+                // the next line's start, pauses included, until line ends come from an alignment (operator, Wed 09 Dec
+                // 2026: progressive still looks better than lit whole)
+                const fill = Math.max(0, Math.min(1, (t - l.t) / Math.max(0.3, end - l.t)));
                 if (cur) cur.style.setProperty('--fill', fill.toFixed(3));
             }
             if (!manual) showCredits(over && Boolean(credits.data && credits.data.sections && credits.data.sections.length));

@@ -378,7 +378,7 @@
         const items = [];
         if (!item.missing && item.origin === 'catalog_requested') {
             // an extra (greyed out): asking for it keeps it as the operator's, with no download (phase 4)
-            items.push({ label: 'Keep this song (it came with another download)', icon: 'download', onClick: () => requestTrack(item) }, 'sep');
+            items.push({ label: 'Keep this song (it came with another download)', icon: 'package', onClick: () => requestTrack(item) }, 'sep');
         }
         if (item.missing) {
             items.push({ label: 'Request this song', icon: 'download', onClick: () => requestTrack(item) });
@@ -437,6 +437,8 @@
                 } },
             );
             if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
+            const extras = have.filter(t => t.origin === 'catalog_requested');
+            if (extras.length) items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (came with another download)`, icon: 'package', onClick: () => keepExtras(extras) });
             if (!window.vm.offline) items.push({ label: `Delete ${have.length} songs from Library…`, icon: 'trash', danger: true, onClick: () => deleteFromLibrary(have) });
             items.push('sep', { label: `Song Info (${have.length} songs)`, icon: 'info', onClick: () => SongInfo.openBatch(have) });
             // the web app: keep them on this device
@@ -505,7 +507,7 @@
     const isFavorite = (item) => (SETTINGS.favorites || []).includes(item.path);
     window.isFavorite = isFavorite;
 
-    async function requestTrack(t) {
+    async function requestTrack(t, { quiet = false } = {}) {
         try {
             const r = await api('/api/v1/requests', { method: 'POST', body: { kind: 'track', artist: t.artist, title: t.title, album: t.album || undefined, source: 'vault-music-desktop' } });
             if (r.inLibrary) {
@@ -515,14 +517,23 @@
                     if (it) it.origin = 'user_requested';
                 }
                 if (t.origin) t.origin = 'user_requested';
-                showToast(`"${t.title}" was already here: it is yours now`, 'success');
-                renderRows();
-                return;
+                if (!quiet) { showToast(`"${t.title}" was already here: it is yours now`, 'success'); renderRows(); }
+                return true;
             }
-            showToast(r.duplicate ? `"${t.title}" is already requested` : `Requested "${t.title}"`, 'success');
+            if (!quiet) showToast(r.duplicate ? `"${t.title}" is already requested` : `Requested "${t.title}"`, 'success');
+            return true;
         } catch (e) {
             showToast(`Request failed: ${e.message}`, 'error');
+            return false;
         }
+    }
+
+    /** Keep this song for several selected extras (operator, Wed 09 Dec 2026): each asked for in turn, one toast. */
+    async function keepExtras(songs) {
+        let kept = 0;
+        for (const t of songs) if (await requestTrack(t, { quiet: true })) kept++;
+        showToast(kept === 1 ? `"${songs[0].title}" is yours now` : `${kept} songs are yours now`, kept ? 'success' : 'error');
+        renderRows();
     }
 
     async function requestMissingAlbums(pl) {
@@ -719,7 +730,7 @@
                 if (col.key === 'actions') { row.appendChild(actionsCell(item)); continue; }
                 if (col.key === 'favorite') { row.appendChild(favoriteCell(item)); continue; }
                 if (col.key === 'art') { row.appendChild(artCell(item)); continue; }
-                if (col.key === 'meter') { row.appendChild(meterCell()); continue; }
+                if (col.key === 'meter') { row.appendChild(meterCell(item)); continue; }
                 const cell = document.createElement('span');
                 cell.className = `mt-cell mt-cell--${col.key}${col.num ? ' mt-cell--num' : ''}`;
                 cell.dataset.col = col.key;
@@ -828,9 +839,12 @@
     // ── The playing song's wave between # and the cover (js/wave.js: three layered spline waves, a lens about the
     // middle; operator, Thu 03 Dec 2026) ──
     const WAVE_W = 30, WAVE_H = 18;
-    function meterCell() {
+    function meterCell(item) {
         const cell = document.createElement('span');
         cell.className = 'mt-cell mt-cell--meter';
+        // an extra (came with a download, not asked for): a mark where the playing song's wave goes, so it reads
+        // apart from a song that is not here at all (operator, Wed 09 Dec 2026); the wave takes its place while it plays
+        if (item && item.origin === 'catalog_requested') cell.insertAdjacentHTML('beforeend', `<span class="mt-extra" title="Came with another download: right-click, Keep this song">${icon('package', 13)}</span>`);
         const c = document.createElement('canvas');
         const dpr = window.devicePixelRatio || 1;
         c.width = Math.round(WAVE_W * dpr);

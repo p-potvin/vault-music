@@ -317,10 +317,7 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .ly-stage.is-synced .lys-line .lys-text { color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(90deg, #fff calc(var(--fill) * 100% - 4%), rgba(255,255,255,var(--dim)) calc(var(--fill) * 100% + 4%)); }
 .ly-stage.is-synced .lys-line.is-active { --dim: 0.42;
-  transition: opacity 0.6s ease, filter 0.6s ease, transform 0.6s cubic-bezier(.2,.7,.2,1), --dim 0.45s ease; }   /* a break's dots follow the song, no lag */
-/* a sung line is lit whole as it starts (LRC has no word timing, Wed 09 Dec 2026): one quick sweep */
-.ly-stage.is-synced .lys-line.is-active:not(.lys-gap) {
-  transition: opacity 0.6s ease, filter 0.6s ease, transform 0.6s cubic-bezier(.2,.7,.2,1), --dim 0.45s ease, --fill 0.25s ease-out; }
+  transition: opacity 0.6s ease, filter 0.6s ease, transform 0.6s cubic-bezier(.2,.7,.2,1), --dim 0.45s ease; }   /* the fill follows the song, no lag */
 .ly-stage.is-synced .lys-line.is-active .lys-text { text-shadow: 0 0 30px rgba(255,255,255,0.12); }
 .ly-stage.is-plain .lys-line { font-size: clamp(20px, 2.6vw, 32px); font-weight: 700; opacity: 0.88; }
 .lys-line.is-blank { min-height: 0.6em; }
@@ -347,7 +344,7 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .ly-stage__roll .ly-cr-name { color: #fff; font-weight: 600; }
 .ly-stage__roll .ly-cr-legal, .ly-stage__roll .ly-cr-detail { color: rgba(255,255,255,0.6); }
 .ly-stage__roll .ly-credits__foot, .ly-stage__roll .ly-credits__src { color: rgba(255,255,255,0.62); }
-@media (prefers-reduced-motion: reduce) { .ly-stage__art, .lys-gap.is-active span { animation: none; } .lys-line { transition: none; } }
+/* Windows' reduce motion is not followed in the lyrics (operator, Wed 09 Dec 2026): see glide() in js/lyrics.js */
 body.ly-stage-open .queue-panel { visibility: hidden; }
 /* the sidebar: the same view, compact (lyrics.js makeStage({ compact: true })) */
 .lyrics-panel { overflow: hidden; }
@@ -414,6 +411,8 @@ body.ly-stage-open .queue-panel { visibility: hidden; }
 .mt-cell--meter { height: 18px; display: flex; align-items: center; justify-content: center; overflow: visible; }
 .mt-cell--meter canvas { width: 30px; height: 18px; display: block; }
 .audio-track-row:not(.is-current) .mt-cell--meter canvas { display: none; }
+.mt-extra { display: inline-flex; color: var(--vault-slate); }
+.audio-track-row.is-current .mt-extra { display: none; }
 .mt-cell--art { width: 32px; height: 32px; border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); }
 .mt-cell--art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mt-cell--art.is-empty::before { content: '♪'; color: var(--vault-slate); opacity: 0.5; font-size: 13px; }
