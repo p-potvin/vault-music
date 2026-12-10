@@ -213,7 +213,7 @@
                 (it ? items : missing).push(row);
                 all.push(row);
             }
-            lists.set(key, { key, name: d.name, kind: d.kind, items, missing, all, ordered: true, nav: key, dynamic: true });
+            lists.set(key, { key, name: d.name, kind: d.kind, items, missing, all, ordered: true, nav: d.nav || key, dynamic: true });
         }
         for (const p of LIB.apple) {
             const key = `apple:${p.id}`;
@@ -278,6 +278,60 @@
     }
 
     /**
+     * Adding songs a playlist already has (operator, Wed 09 Dec 2026: warn about duplicates). A song counts as there
+     * when the same file is, or another copy of it (same artist and title). Returns the songs to add, or null.
+     */
+    async function withoutDuplicates(plId, name, songs) {
+        const pl = LIB.shared.find(p => p.id === plId);
+        const ids = new Set((pl && pl.trackIds) || []);
+        const same = new Set([...ids].map(id => LIB.byId.get(id)).filter(Boolean).map(i => `${normKey(i.artist)}|${normKey(musicTitleOf(i))}`));
+        const there = [];            // the very same file: a playlist lists it once, so it is never added again
+        const copy = [];             // another copy of a song the playlist has: added only if you say so
+        const add = [];
+        for (const i of songs) (ids.has(i.id) ? there : same.has(`${normKey(i.artist)}|${normKey(musicTitleOf(i))}`) ? copy : add).push(i);
+        if (!there.length && !copy.length) return add;
+        const names = (list) => list.slice(0, 4).map(i => `"${musicTitleOf(i)}"`).join(', ') + (list.length > 4 ? ` and ${list.length - 4} more` : '');
+        const is = (list) => (list.length === 1 ? 'is' : 'are');
+        if (!copy.length && !add.length) {
+            await showConfirmDialog(`${names(there)} ${is(there)} already in "${name}".`, 'Already in the playlist', 'OK');
+            return null;
+        }
+        const lines = [];
+        if (there.length) lines.push(`${names(there)} ${is(there)} already in "${name}" and will not be added again.`);
+        if (copy.length) lines.push(`"${name}" already has another copy of ${names(copy)}.`);
+        const withCopies = [...add, ...copy];
+        const ok = await showConfirmDialog(`${lines.join(' ')} Add ${withCopies.length === 1 ? 'the song' : `${withCopies.length} songs`}${copy.length ? ' anyway' : ''}?`,
+            'Already in the playlist', `Add ${withCopies.length}`);
+        return ok ? withCopies : null;
+    }
+
+    /**
+     * Deletes songs from the library (operator, Wed 09 Dec 2026): after a confirmation the files go to the Windows
+     * recycle bin and leave every playlist (DELETE /api/v1/tracks); they leave the lists here and the queue in place
+     * (App.dropSongs), with no rescan or reload. Albums and the taste pages need nothing: a song no longer here shows
+     * greyed out there.
+     */
+    async function deleteFromLibrary(songs) {
+        const list = [].concat(songs).filter(i => i && !i.missing && i.id);
+        if (!list.length) return;
+        const what = list.length === 1 ? `"${musicTitleOf(list[0])}"` : `these ${list.length} songs`;
+        const ok = await showConfirmDialog(`Delete ${what} from the library? ${list.length === 1 ? 'The file goes' : 'The files go'} to the Windows recycle bin and ${list.length === 1 ? 'leaves' : 'leave'} every playlist.`,
+            'Delete from Library', 'Delete', true);
+        if (!ok) return;
+        let out;
+        try {
+            out = await api('/api/v1/tracks', { method: 'DELETE', body: { ids: list.map(i => i.id) }, timeout: 180000 });
+        } catch (e) { showToast(`Delete failed: ${e.message}`, 'error'); return; }
+        const gone = (out.deleted || []).length;
+        if (gone) showToast(gone === 1 ? `Deleted "${musicTitleOf(list[0])}"` : `Deleted ${gone} songs`, 'success');
+        if ((out.failed || []).length) showToast(`${out.failed.length} not deleted: ${out.failed[0].error}`, 'error');
+        setSelection([]);
+        if (!gone) return;
+        await reloadShared();
+        App.dropSongs(out.deleted, out.lastScan);
+    }
+
+    /**
      * The song menu's "Add to Playlist" (operator, Tue 01 Dec 2026): a new one, the 3 playlists changed last, then
      * every other one by name. A playlist that already has the song (all the songs) is ticked.
      */
@@ -291,15 +345,15 @@
                 label: p.name,
                 check: has,
                 onClick: async () => {
-                    const add = list.filter(i => !ids.has(i.id));
-                    if (!add.length) { showToast(`Already in "${p.name}"`); return; }
+                    const add = await withoutDuplicates(p.id, p.name, list);
+                    if (!add || !add.length) return;
                     try {
                         await addToPlaylist(p.id, add);
                     } catch (e) {
                         showToast(`Could not add to "${p.name}": ${e.message}`, 'error');
                         return;
                     }
-                    showToast(`Added ${label} to "${p.name}"`, 'success');
+                    showToast(add.length === list.length ? `Added ${label} to "${p.name}"` : `Added ${add.length} of ${list.length} songs to "${p.name}"`, 'success');
                     if (current && current.key === `pl:${p.id}`) refresh(); else renderSidebar();
                 },
             };
@@ -324,7 +378,7 @@
         const items = [];
         if (!item.missing && item.origin === 'catalog_requested') {
             // an extra (greyed out): asking for it keeps it as the operator's, with no download (phase 4)
-            items.push({ label: 'Keep this song (it came with another download)', icon: 'download', onClick: () => requestTrack(item) }, 'sep');
+            items.push({ label: 'Keep this song (it came with another download)', icon: 'package', onClick: () => requestTrack(item) }, 'sep');
         }
         if (item.missing) {
             items.push({ label: 'Request this song', icon: 'download', onClick: () => requestTrack(item) });
@@ -344,6 +398,7 @@
         );
         if (window.NotForMe) items.push({ label: 'Not for me', icon: 'eye-off', submenu: () => NotForMe.submenu(item) });
         if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, [item]) });
+        if (item.id && !window.vm.offline) items.push({ label: 'Delete from Library…', icon: 'trash', danger: true, onClick: () => deleteFromLibrary([item]) });
         items.push(
             'sep',
             { label: `Go to Album "${item.album || '?'}"`, icon: 'layers', onClick: () => App.open(`album:${albumKeyOf(item)}`) },
@@ -382,6 +437,9 @@
                 } },
             );
             if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
+            const extras = have.filter(t => t.origin === 'catalog_requested');
+            if (extras.length) items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (came with another download)`, icon: 'package', onClick: () => keepExtras(extras) });
+            if (!window.vm.offline) items.push({ label: `Delete ${have.length} songs from Library…`, icon: 'trash', danger: true, onClick: () => deleteFromLibrary(have) });
             items.push('sep', { label: `Song Info (${have.length} songs)`, icon: 'info', onClick: () => SongInfo.openBatch(have) });
             // the web app: keep them on this device
             const off = window.vm.offline;
@@ -449,7 +507,7 @@
     const isFavorite = (item) => (SETTINGS.favorites || []).includes(item.path);
     window.isFavorite = isFavorite;
 
-    async function requestTrack(t) {
+    async function requestTrack(t, { quiet = false } = {}) {
         try {
             const r = await api('/api/v1/requests', { method: 'POST', body: { kind: 'track', artist: t.artist, title: t.title, album: t.album || undefined, source: 'vault-music-desktop' } });
             if (r.inLibrary) {
@@ -459,14 +517,23 @@
                     if (it) it.origin = 'user_requested';
                 }
                 if (t.origin) t.origin = 'user_requested';
-                showToast(`"${t.title}" was already here: it is yours now`, 'success');
-                renderRows();
-                return;
+                if (!quiet) { showToast(`"${t.title}" was already here: it is yours now`, 'success'); renderRows(); }
+                return true;
             }
-            showToast(r.duplicate ? `"${t.title}" is already requested` : `Requested "${t.title}"`, 'success');
+            if (!quiet) showToast(r.duplicate ? `"${t.title}" is already requested` : `Requested "${t.title}"`, 'success');
+            return true;
         } catch (e) {
             showToast(`Request failed: ${e.message}`, 'error');
+            return false;
         }
+    }
+
+    /** Keep this song for several selected extras (operator, Wed 09 Dec 2026): each asked for in turn, one toast. */
+    async function keepExtras(songs) {
+        let kept = 0;
+        for (const t of songs) if (await requestTrack(t, { quiet: true })) kept++;
+        showToast(kept === 1 ? `"${songs[0].title}" is yours now` : `${kept} songs are yours now`, kept ? 'success' : 'error');
+        renderRows();
     }
 
     async function requestMissingAlbums(pl) {
@@ -663,7 +730,7 @@
                 if (col.key === 'actions') { row.appendChild(actionsCell(item)); continue; }
                 if (col.key === 'favorite') { row.appendChild(favoriteCell(item)); continue; }
                 if (col.key === 'art') { row.appendChild(artCell(item)); continue; }
-                if (col.key === 'meter') { row.appendChild(meterCell()); continue; }
+                if (col.key === 'meter') { row.appendChild(meterCell(item)); continue; }
                 const cell = document.createElement('span');
                 cell.className = `mt-cell mt-cell--${col.key}${col.num ? ' mt-cell--num' : ''}`;
                 cell.dataset.col = col.key;
@@ -738,6 +805,15 @@
         if (!el('audio-tracklist') || (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) || el('dialog-root').childElementCount) return;
         if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); setSelection(activeSortedTracks, 0); }
         else if (e.code === 'Escape' && selected.size) setSelection([]);
+        else if ((e.code === 'Delete' || (e.metaKey && e.code === 'Backspace')) && selected.size) {
+            // DEL (operator, Wed 09 Dec 2026): in one of your playlists it takes the songs out of it; elsewhere, and
+            // with Shift in a playlist, it deletes them from the library (after a confirmation)
+            e.preventDefault();
+            const songs = activeSortedTracks.filter(t => selected.has(norm(t.path)) && !t.missing);
+            if (!songs.length) return;
+            if (current && current.user && !e.shiftKey) removeFromPlaylist(current.plId, songs);
+            else if (!window.vm.offline) deleteFromLibrary(songs);
+        }
     });
 
     /** Shows a song in the open list: rendered, scrolled to, selected (the player's title link). */
@@ -763,9 +839,12 @@
     // ── The playing song's wave between # and the cover (js/wave.js: three layered spline waves, a lens about the
     // middle; operator, Thu 03 Dec 2026) ──
     const WAVE_W = 30, WAVE_H = 18;
-    function meterCell() {
+    function meterCell(item) {
         const cell = document.createElement('span');
         cell.className = 'mt-cell mt-cell--meter';
+        // an extra (came with a download, not asked for): a mark where the playing song's wave goes, so it reads
+        // apart from a song that is not here at all (operator, Wed 09 Dec 2026); the wave takes its place while it plays
+        if (item && item.origin === 'catalog_requested') cell.insertAdjacentHTML('beforeend', `<span class="mt-extra" title="Came with another download: right-click, Keep this song">${icon('package', 13)}</span>`);
         const c = document.createElement('canvas');
         const dpr = window.devicePixelRatio || 1;
         c.width = Math.round(WAVE_W * dpr);
@@ -1010,9 +1089,8 @@
                     let ids = [];
                     try { ids = JSON.parse(e.dataTransfer.getData('text/vault-tracks') || '[]'); } catch (_) {}
                     if (!ids.length) ids = [e.dataTransfer.getData('text/vault-track')].filter(Boolean);
-                    const have = new Set(pl.items.map(i => i.id));
-                    const add = ids.map(id => LIB.byId.get(id)).filter(it => it && !have.has(it.id));
-                    if (!add.length) return;
+                    const add = await withoutDuplicates(pl.plId, pl.name, ids.map(id => LIB.byId.get(id)).filter(Boolean));
+                    if (!add || !add.length) return;
                     await addToPlaylist(pl.plId, add);
                     showToast(add.length === 1 ? `Added to "${pl.name}"` : `Added ${add.length} songs to "${pl.name}"`, 'success');
                     if (current && current.key === pl.key) refresh(); else renderSidebar();
@@ -1067,6 +1145,6 @@
     }
 
     window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
-        getPlaylists, reloadShared, requestTrack, pickAlbums, isFavorite, migrateCovers, current: () => current,
+        getPlaylists, reloadShared, requestTrack, deleteFromLibrary, pickAlbums, isFavorite, migrateCovers, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

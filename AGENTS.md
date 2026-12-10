@@ -387,7 +387,8 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     wrote) is partial without ffprobe (`startsBlank`); the others are probed 4 at a time, 20 s at most each (12
     never-written FLACs had taken 12 minutes at 60 s each). A probe cut by that cap leaves the entry for the next run
     (a slow disk is not a broken file); only a file that does not read counts toward deleting it. Remote mode: a
-    scan from vault-raggae is the scan in progress too, so escan() waits for it and runs one more.
+    scan from vault-raggae is the scan in progress too, so 
+escan() waits for it and runs one more.
   - **Lyrics**: the move to the next line glides (`glide()`: the list is placed at once, then each line animates from
     where it was with the `translate` property, the lines below the sung one 45 ms later each, 0.7 s); lit 50 ms early
     by default (`LEAD_DEFAULT_MS`); lines in Dongle Bold (`fonts/dongle-bold-latin.ttf`, cut to Latin, 61 KB,
@@ -398,6 +399,43 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   - The lyrics button is coloured while its panel is open. 1.33.1 (desktop 0.25.1): the right sidebar (queue and
     lyrics, `.queue-panel`) is 390 px (was 340; tablets `min(430px, 60vw)`); the queue has bigger type (13.5 px) and
     thumbnails (36 px, playing row 44). The left sidebar is as before (1.33.0 had widened it by mistake).
+
+## Taste pages as Listen Now rows, library delete, duplicate warning, lyrics, no seeding (Wed 09 Dec 2026, 1.34.0-1.35.1, desktop 0.26.0-0.27.1)
+- **For You / Discover / New Releases** show the sections vault-raggae builds (`app/music/sections.py` there, 8 a
+  page): one visit is 5 drawn sections of 8 cards (`GET /api/v1/taste/pages/:page/view` -> gateway
+  `/v1/taste/default/pages/:page/view`, recorded there so later visits vary), Shuffle draws again, a draw is kept
+  10 min. A section title opens it whole (`/pages/:page/sections` -> the latest build): songs as a dynamic list keyed
+  `taste:<page>:<title>` (sidebar keeps the page lit; history context = the page; songs not in the library greyed
+  out with Request), releases as a grid. The old ranked list (`/pages/:page?limit=`) is still relayed, unused by the UI.
+- **Cards**: text over the art on every card but artists' round ones, bigger (grid min 196 px, rows 206 px). Release
+  cards: no buttons (the MB button is gone); badge "In the library"; click opens the album, or the menu when it is
+  not here; Request, Not for me and musicbrainz.org in the right-click menu. Song cards: click plays (library) or opens
+  the menu (Request, the section, Not for me).
+- **Delete from Library** (song menu, batch menu, DEL key outside your playlists, Shift+DEL inside one): after a
+  confirmation, `DELETE /api/v1/tracks {ids}` sends each file to the Windows recycle bin (`recycle` from
+  triage-actions), takes it out of every playlist (`ProfileService.removeTrackEverywhere`) and rescans. Only files in
+  `MUSIC_DIRS`, never dot folders; loopback / tailnet only; a remote library answers 409. Hidden in the web app.
+  DEL in one of your playlists removes from the playlist (as the menu does).
+- The delete changes nothing else on disk and reads no folder: `LibraryService.removeTracks` takes the songs out of
+  the index (albums emptied leave, artists recounted, `lastScanTime` moves so other devices reload the list), the
+  deleting app drops them from its lists, the queue, the list playing and the history (`App.dropSongs`,
+  `Player.forget`) and skips its next reload. Playlists live in the server's store by track id (no sidecar needed).
+- **Lyrics**: LRC stamps are line starts only (none of the 8,571 synced lyrics has word stamps), so the fill runs to
+  the next line's start, pauses included (kept progressive until line ends come from an alignment). The lines glide
+  to the centre (700 ms, `glide()`) whatever Windows' reduce-motion setting says: this PC has animation effects off,
+  which made every line change jump (1.35.1).
+- **Extras** (origin `catalog_requested`): a package mark in the wave column (the wave replaces it while it plays);
+  "Keep these N songs" in the menu of several selected songs (`keepExtras`, one toast).
+- **Triage** checks `.staging` too (`classifyStaging`): a folder untouched for an hour is `staging-leftover`, reported
+  only (its songs are processed, never recycled); an empty one is removed.
+- **No seeding** (`REMOVE_AFTER_IMPORT`, default on): a finished torrent's songs are processed into
+  `G:\Music\.staging\<hash>` (`MUSIC_STAGING_DIR`, a dot folder) and published into `<artist>\<album>` together once
+  every song is done (`publishStaged`: renames, sidecars along, the library copy never overwritten); then the torrent
+  is removed with its files at once. Extras only embedded (`importExtras: false`) still wait in cleanup(), which now
+  takes any `vm-imported` torrent, limits or not. A crash mid-publish leaves files in `.staging` (not the library).
+- **Duplicates** (Add to Playlist menu, drag onto a sidebar playlist): a song whose file is already in the list is
+  never added twice (the server keeps one) and you are told; another copy (same artist and title, another file) asks
+  "Add anyway".
 
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 

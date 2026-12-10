@@ -344,7 +344,7 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
 .ly-stage__roll .ly-cr-name { color: #fff; font-weight: 600; }
 .ly-stage__roll .ly-cr-legal, .ly-stage__roll .ly-cr-detail { color: rgba(255,255,255,0.6); }
 .ly-stage__roll .ly-credits__foot, .ly-stage__roll .ly-credits__src { color: rgba(255,255,255,0.62); }
-@media (prefers-reduced-motion: reduce) { .ly-stage__art, .lys-gap.is-active span { animation: none; } .lys-line { transition: none; } }
+/* Windows' reduce motion is not followed in the lyrics (operator, Wed 09 Dec 2026): see glide() in js/lyrics.js */
 body.ly-stage-open .queue-panel { visibility: hidden; }
 /* the sidebar: the same view, compact (lyrics.js makeStage({ compact: true })) */
 .lyrics-panel { overflow: hidden; }
@@ -411,6 +411,8 @@ body.ly-stage-open .queue-panel { visibility: hidden; }
 .mt-cell--meter { height: 18px; display: flex; align-items: center; justify-content: center; overflow: visible; }
 .mt-cell--meter canvas { width: 30px; height: 18px; display: block; }
 .audio-track-row:not(.is-current) .mt-cell--meter canvas { display: none; }
+.mt-extra { display: inline-flex; color: var(--vault-slate); }
+.audio-track-row.is-current .mt-extra { display: none; }
 .mt-cell--art { width: 32px; height: 32px; border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); }
 .mt-cell--art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mt-cell--art.is-empty::before { content: '♪'; color: var(--vault-slate); opacity: 0.5; font-size: 13px; }
@@ -632,3 +634,21 @@ details.panel > summary, .cu-part > summary { cursor: pointer; list-style: rever
 
 /* the web app (js/vm-web.js): no window of its own to minimize or close */
 .is-web .winctl { display: none; }
+
+/* ── Wed 09 Dec 2026: For You / Discover / New Releases as Listen Now rows; every card's text over its art, bigger ── */
+.grid { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 20px; }
+.grid--row { grid-template-columns: none; grid-auto-columns: 206px; }
+.card--song .card__art img, .card--release .card__art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card__overlay .card__title { font-size: 14px; }
+.card__overlay .card__sub { font-size: 12px; }
+.card__overlay .card__meta { color: rgba(255,255,255,0.68); margin-top: 1px; }
+.card.is-missing .card__art img, .card.is-missing .card__art .mt-cover { filter: saturate(0.6) brightness(0.82); }
+.card.is-missing:hover .card__art img { filter: saturate(0.9) brightness(0.95); }
+.card.is-requested .card__badge { display: none; }
+.card__badge { position: absolute; top: 8px; left: 8px; z-index: 1; font-size: 10px; font-family: var(--font-mono); padding: 2px 7px;
+  border-radius: 10px; background: rgba(0,0,0,0.62); color: rgba(255,255,255,0.85); pointer-events: none; }
+.card__badge--ok { color: #b8f5c9; }
+.section-title--link { cursor: pointer; display: flex; align-items: center; gap: 4px; width: fit-content; }
+.section-title--link:hover { color: #c9a6ff; }
+.section-title__more { display: inline-flex; color: var(--vault-slate); }
+.section-title--link:hover .section-title__more { color: inherit; }

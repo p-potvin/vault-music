@@ -232,6 +232,21 @@ class ProfileService {
         this._saveData();
         return playlist;
     }
+
+    /** A song deleted from the library leaves every playlist; returns how many lists held it. */
+    removeTrackEverywhere(trackIds) {
+        const ids = new Set([].concat(trackIds));
+        let changed = 0;
+        for (const pl of Object.values(this.data.playlists || {})) {
+            const kept = (pl.trackIds || []).filter(id => !ids.has(id));
+            if (kept.length === (pl.trackIds || []).length) continue;
+            pl.trackIds = kept;
+            pl.updatedAt = Date.now();
+            changed++;
+        }
+        if (changed) this._saveData();
+        return changed;
+    }
 }
 
 module.exports = { ProfileService };

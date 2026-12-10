@@ -28,6 +28,19 @@ async function serve(router) {
     r = await fetch(`${base}/not-for-me`);
     assert.strictEqual(r.status, 200);
     assert.strictEqual(asked[2], 'http://gw/v1/history/not-for-me', 'Not for me marks from the history');
+    r = await fetch(`${base}/pages/discover/view`);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(asked[3], 'http://gw/v1/taste/default/pages/discover/view', 'one visit: 5 drawn sections');
+    r = await fetch(`${base}/pages/new_releases/sections`);
+    assert.strictEqual(asked[4], 'http://gw/v1/taste/default/pages/new_releases', 'the whole build');
+    r = await fetch(`${base}/pages/discover/everything`);
+    assert.strictEqual(r.status, 404, 'unknown part');
+    assert.strictEqual(asked.length, 5, 'an unknown part asks nothing');
+    s.close();
+
+    s = await serve(createTasteRouter({ fetchImpl: okFetch, raggaeUrl: 'http://gw', remote: true }));
+    r = await fetch(`http://127.0.0.1:${s.address().port}/api/v1/taste/pages/for_you/view`);
+    assert.deepStrictEqual(await r.json(), { page: 'for_you', sections: [], remote: true }, 'a remote library has no sections');
     s.close();
 
     s = await serve(createTasteRouter({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); }, remote: false }));
@@ -35,6 +48,6 @@ async function serve(router) {
     r = await fetch(`${base}/pages/discover`);
     assert.strictEqual(r.status, 503, 'gateway down: 503');
     s.close();
-    console.log('✓ taste relay: lists and profile passed on from the gateway; unknown page 404; 503 when it is down');
+    console.log('✓ taste relay: lists, sections (view / whole build) and profile passed on from the gateway; unknown page 404; 503 when it is down');
     console.log('\nALL TASTE RELAY TESTS PASSED');
 })().catch((err) => { console.error(err); process.exit(1); });

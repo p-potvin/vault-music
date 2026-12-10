@@ -100,7 +100,7 @@
     /** After a skip: maybe offer "Not for me?" by the Next button. */
     function maybePrompt(item, contextKey) {
         const key = String(contextKey || '');
-        if (!item || item.missing || !(GENERATED.has(key) || key.startsWith('gen:'))) return;
+        if (!item || item.missing || !(GENERATED.has(key) || key.startsWith('gen:') || key.startsWith('taste:'))) return;
         if (window.SETTINGS && SETTINGS.notForMePrompt === false) return;
         const s = promptState();
         const now = Date.now();

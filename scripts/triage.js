@@ -107,6 +107,7 @@ async function main() {
     }
 
     const entries = [...listEntries(INCOMPLETE_DIR), ...listEntries(config.DOWNLOADS_DIR)];
+    const staged = listEntries(config.MUSIC_STAGING_DIR);
 
     // Part 3: the extras of imported torrents still seeding, against vault-raggae's song store (one read each, in turn)
     const store = new RequestService({ qbit, autoStart: false });             // read only: splitFiles
@@ -151,6 +152,7 @@ async function main() {
         ...triage.classifyTorrents({ torrents, requests, audio, finishLog }),
         ...triage.classifyRequests({ requests, torrents, finishLog }),
         ...triage.classifyFiles({ entries, torrents }),
+        ...triage.classifyStaging({ entries: staged, torrents }),
         ...triage.extrasFindings(extras),
         ...triage.failureFindings(failures),
         ...coverFindings,
@@ -181,7 +183,7 @@ async function main() {
             requests: requests.length,
             finishLogFrom: finishLog.firstLine,
             outcomesRecordedSince: finishLog.recordedSince ? stamp(new Date(finishLog.recordedSince)) : null,
-            folders: [INCOMPLETE_DIR, config.DOWNLOADS_DIR],
+            folders: [INCOMPLETE_DIR, config.DOWNLOADS_DIR, config.MUSIC_STAGING_DIR],
             tagCheck,
         },
         counts,

@@ -110,6 +110,13 @@ async function main() {
         { path: `G:\\Music\\.downloads\\.${H('e')}.parts`, name: `.${H('e')}.parts`, isDir: false, newestMs: NOW },
     ];
     const f2 = triage.classifyFiles({ entries, torrents: [owner], now: NOW });
+    // the staging folder: reported once untouched an hour, never recycled; fresh ones are being processed
+    const st = triage.classifyStaging({ now: NOW, torrents: [{ hash: 'e'.repeat(40) }], entries: [
+        { path: 'S/fresh', name: 'loose-1', isDir: true, newestMs: NOW - 10 * 60 * 1000, bytes: 5 },
+        { path: 'S/old', name: 'e'.repeat(40), isDir: true, newestMs: NOW - 5 * 3600 * 1000, bytes: 9 },
+        { path: 'S/empty', name: 'x', isDir: true, empty: true, newestMs: NOW - 5 * 3600 * 1000 } ] });
+    assert.deepStrictEqual(st.map(f => [f.kind, f.action]), [['staging-leftover', 'report'], ['empty-folder', 'remove']]);
+    assert.ok(/still in qBittorrent/.test(st[0].reason));
     const fk = (name) => (f2.find(f => path.basename(f.path) === name) || {}).kind;
     assert.strictEqual(fk('Album A'), undefined);
     assert.strictEqual(fk('album a'), undefined, 'the temp folder of a torrent is its own (case ignored)');

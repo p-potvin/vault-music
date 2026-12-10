@@ -67,6 +67,12 @@ module.exports = {
     // A finished music torrent keeps seeding; its compressed copy goes to the library. Once it reaches its share
     // limits it is deleted with its files (finish-service.js cleanup).
     DELETE_AFTER_SEEDING: (process.env.DELETE_AFTER_SEEDING || 'true').toLowerCase() !== 'false',
+    // Operator, Wed 09 Dec 2026: no seeding. Once a torrent's songs are in the library it is removed with its files at
+    // once (a seeding torrent holds its files open); cleanup() then takes any imported torrent, limits or not.
+    REMOVE_AFTER_IMPORT: (process.env.REMOVE_AFTER_IMPORT || 'true').toLowerCase() !== 'false',
+    // a torrent's songs are processed here (a dot folder: not the library), then its album folders move into the
+    // library together once every song is done (same drive: renames)
+    MUSIC_STAGING_DIR: process.env.MUSIC_STAGING_DIR || path.join(primaryMusicDir, '.staging'),
     FFMPEG_PATH: process.env.FFMPEG_PATH || 'ffmpeg',
     FFPROBE_PATH: process.env.FFPROBE_PATH || 'ffprobe',
 

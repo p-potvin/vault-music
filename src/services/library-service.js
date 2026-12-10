@@ -328,6 +328,31 @@ class LibraryService {
         addArtists(acc.artists, [artistName, albumArtist], albumId);
     }
 
+    /**
+     * Songs deleted from the library leave the index in place, without reading the folders again (operator, Wed 09
+     * Dec 2026): their albums (dropped when empty) and the artists' counts follow. lastScanTime moves, so the other
+     * devices reload the list (a read of this index, not a scan). Returns how many songs left.
+     */
+    removeTracks(ids) {
+        const gone = new Set([].concat(ids));
+        const removed = this.tracks.filter(t => gone.has(t.id));
+        if (!removed.length) return 0;
+        this.tracks = this.tracks.filter(t => !gone.has(t.id));
+        for (const t of removed) this.tracksById.delete(t.id);
+        for (const [id, alb] of this.albums) {
+            if (!alb.tracks.some(t => gone.has(t.id))) continue;
+            alb.tracks = alb.tracks.filter(t => !gone.has(t.id));
+            alb.trackCount = alb.tracks.length;
+            if (!alb.trackCount) this.albums.delete(id);
+        }
+        const artists = new Map();
+        for (const alb of this.albums.values()) for (const t of alb.tracks) addArtists(artists, [t.artist, alb.artist], alb.id);
+        finishArtists(artists);
+        this.artists = artists;
+        this.lastScanTime = Date.now();
+        return removed.length;
+    }
+
     _commitScan(acc) {
         const newTracks = acc.tracks;
         const newTracksById = acc.byId;

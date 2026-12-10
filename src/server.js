@@ -81,7 +81,9 @@ const postDownloadProcessor = new PostDownloadProcessor({
 });
 const qbit = new QbitClient();
 const compression = new CompressionService();
-const finishService = new FinishService({ qbit, compression, postDownloadProcessor, libraryService, autoCleanup: require.main === module, songVectors: require.main === module ? globalThis.fetch : null, outcomesPath: require.main === module ? config.FINISH_OUTCOMES_PATH : null });
+const finishService = new FinishService({ qbit, compression, postDownloadProcessor, libraryService, autoCleanup: require.main === module,
+    // operator, Wed 09 Dec 2026: albums published whole from a staging folder, torrents removed once imported (live server only)
+    stagingRoot: require.main === module ? config.MUSIC_STAGING_DIR : null, removeAfterImport: require.main === module && config.REMOVE_AFTER_IMPORT, songVectors: require.main === module ? globalThis.fetch : null, outcomesPath: require.main === module ? config.FINISH_OUTCOMES_PATH : null });
 const requestService = new RequestService({
     reconstructor: localReconstructor,
     qbit,
@@ -119,7 +121,7 @@ apiRouter.use('/', createAppRouter({ libraryService }));
 const tagEditor = new TagEditor();
 const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));
-apiRouter.use('/', createLibraryRouter(libraryService));
+apiRouter.use('/', createLibraryRouter(libraryService, { profileService }));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));
 apiRouter.use('/metadata', createMetadataRouter(metadataService, libraryService));

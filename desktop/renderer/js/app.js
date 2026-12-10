@@ -219,6 +219,15 @@
 
     const App = {
         reloadApple,
+        /** Songs deleted from the library (operator, Wed 09 Dec 2026): out of the lists here and the player, no
+         *  reload; `scan` is the server's lastScan after the delete, so the next live refresh does not reload either. */
+        dropSongs(ids, scan) {
+            const gone = new Set([].concat(ids));
+            indexLibrary(LIB.items.filter(i => !gone.has(i.id)));
+            if (window.Player && Player.forget) Player.forget([...gone]);
+            if (scan) lastScan = scan;
+            rerender();
+        },
         async reloadLibrary() {
             await reloadLibrary();
             App.go(currentView || 'listen', {}, { replace: true });

@@ -94,7 +94,7 @@ class CompressionService {
      * (`fallbackAlbum`, the torrent's name, when it has none). Its full-name sidecar (`song.flac.json`) is copied
      * along. Returns { file, action: 'compressed'|'copied'|'skipped'|'error', reason, output, before, after }.
      */
-    async importFile(file, { libraryRoot, fallbackAlbum = 'Unknown Album' }) {
+    async importFile(file, { libraryRoot, fallbackAlbum = 'Unknown Album', finalRoot = null }) {
         let info;
         try {
             info = await this.probe(file);
@@ -109,6 +109,10 @@ class CompressionService {
         const stem = path.basename(file, path.extname(file));
         const output = decision.compress ? path.join(destDir, `${stem}.m4a`) : path.join(destDir, path.basename(file));
         if (fs.existsSync(output)) return { file, action: 'skipped', reason: 'already in the library', output, before: info.size };
+        // written to a staging folder (finish-service): the song may already be in the library it is headed for
+        if (finalRoot && fs.existsSync(path.join(finalRoot, path.relative(libraryRoot, output)))) {
+            return { file, action: 'skipped', reason: 'already in the library', output: path.join(finalRoot, path.relative(libraryRoot, output)), before: info.size };
+        }
         fs.mkdirSync(destDir, { recursive: true });
         try {
             if (!decision.compress) {
@@ -139,14 +143,14 @@ class CompressionService {
     }
 
     /** importFile for every audio file under `paths`, `concurrency` at a time. */
-    async importPaths(paths, { libraryRoot, fallbackAlbum, onResult = null } = {}) {
+    async importPaths(paths, { libraryRoot, fallbackAlbum, finalRoot = null, onResult = null } = {}) {
         const files = this.collect(paths, { skipHidden: false });
         const results = [];
         let cursor = 0;
         const worker = async () => {
             while (cursor < files.length) {
                 const file = files[cursor++];
-                const r = await this.importFile(file, { libraryRoot, fallbackAlbum });
+                const r = await this.importFile(file, { libraryRoot, fallbackAlbum, finalRoot });
                 results.push(r);
                 if (onResult) onResult(r, results.length, files.length);
             }

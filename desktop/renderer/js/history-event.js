@@ -21,7 +21,8 @@
         if (k === 'all' || k === 'songs') return 'library';
         if (k === 'favorites') return 'playlist';
         if (['search', 'for_you', 'discover', 'new_releases', 'generated'].includes(k)) return k;
-        if (k.startsWith('gen:')) return 'generated';             // a playlist we made (vault-raggae counts its skips)
+        if (k.startsWith('gen:')) return 'generated';
+        if (k.startsWith('taste:')) return k.split(':')[1];     // a section of For You / Discover / New Releases             // a playlist we made (vault-raggae counts its skips)
         return k ? 'other' : null;
     }
 

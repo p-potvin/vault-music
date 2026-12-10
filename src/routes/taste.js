@@ -8,12 +8,15 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  * tailnet only, like the history they come from.
  *
  *   GET /api/v1/taste                        the profile: clusters, anti-taste per genre / decade / language
- *   GET /api/v1/taste/pages/:page?limit=40   for_you | discover | new_releases
+ *   GET /api/v1/taste/pages/:page?limit=40   for_you | discover | new_releases (the old ranked list)
+ *   GET /api/v1/taste/pages/:page/view       one visit: 5 of the page's built sections, 8 items each (Listen Now rows)
+ *   GET /api/v1/taste/pages/:page/sections   the page's whole build: every section with all its items ("See all")
  *   GET /api/v1/taste/not-for-me             the active Not for me marks and the library songs they hide from
  *                                            generated content ({ marks, library_hidden: { vw_id: [targets] } });
  *                                            marks are set and lifted as history events (not_for_me / _clear)
  */
 const PAGES = new Set(['for_you', 'discover', 'new_releases']);
+const PARTS = new Set(['view', 'sections']);
 
 function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote' } = {}) {
     const router = express.Router();
@@ -25,6 +28,10 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         router.get('/taste/pages/:page', tailnetOnly, (req, res) => {
             if (!PAGES.has(String(req.params.page || ''))) return res.status(404).json({ error: 'page: for_you, discover or new_releases' });
             res.json({ page: req.params.page, items: [], remote: true });
+        });
+        router.get('/taste/pages/:page/:part', tailnetOnly, (req, res) => {
+            if (!PAGES.has(String(req.params.page || '')) || !PARTS.has(req.params.part)) return res.status(404).json({ error: 'page: for_you, discover or new_releases; then view or sections' });
+            res.json({ page: req.params.page, sections: [], remote: true });
         });
         return router;
     }
@@ -51,6 +58,15 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         if (!PAGES.has(page)) return res.status(404).json({ error: 'page: for_you, discover or new_releases' });
         const limit = Math.max(1, Math.min(200, parseInt(req.query.limit, 10) || 40));
         return relay(res, `${raggaeUrl}/v1/taste/${profile}/page/${page}?limit=${limit}`);
+    });
+
+    // the sections the gateway builds (vault-raggae app/music/sections.py; operator, Wed 09 Dec 2026: the pages as
+    // Listen Now rows). A page not built yet answers 404 from the gateway, passed on.
+    router.get('/taste/pages/:page/:part', tailnetOnly, (req, res) => {
+        const page = String(req.params.page || '');
+        const part = String(req.params.part || '');
+        if (!PAGES.has(page) || !PARTS.has(part)) return res.status(404).json({ error: 'page: for_you, discover or new_releases; then view or sections' });
+        return relay(res, `${raggaeUrl}/v1/taste/${profile}/pages/${page}${part === 'view' ? '/view' : ''}`);
     });
 
     return router;
