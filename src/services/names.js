@@ -50,4 +50,45 @@ function displayName(spellings) {
     return best;
 }
 
-module.exports = { nameKey, groupKey, sameName, displayName };
+/** The first name of a credit ("A feat. B", "A, B", "A & B", "A x B" -> "A"). Splits "Tyler, The Creator" too: use it
+ *  to tell artists apart, and albumArtist() for the name to show or search for. */
+function primaryArtist(s) {
+    return String(s || '').split(/[,;&/]|\s(?:x|feat\.?|ft\.?|featuring|with)\s/i)[0].trim();
+}
+
+/**
+ * The album's own artist, from the credits of its tracks: the shortest credit that every other one starts with
+ * ("Metro Boomin" for "Metro Boomin", "Metro Boomin & 21 Savage", "Metro Boomin, Future & Chris Brown"), else the
+ * first track's primary artist. A playlist gives only per-track credits; grouping on those split HEROES & VILLAINS
+ * into 13 "albums" and asked for "Playboi Carti & Travis Scott - MUSIC", which exists nowhere (Wed 09 Dec 2026).
+ */
+function albumArtist(credits) {
+    const list = [...new Set((credits || []).map(c => String(c || '').trim()).filter(Boolean))];
+    if (!list.length) return '';
+    const keyed = list.map(c => [c, nameKey(c)]).sort((a, b) => a[1].length - b[1].length);
+    for (const [credit, key] of keyed) {
+        if (key && keyed.every(([, k]) => k === key || k.startsWith(key + ' '))) return credit;
+    }
+    return primaryArtist(list[0]);
+}
+
+/**
+ * A query as torrent indexers understand it. They match words, so a dash between artist and title ("Atmosphere –
+ * La vida", copied from a page or typed by the OS) became a word of its own and matched nothing real (Wed 09 Dec
+ * 2026). Dashes of every kind and a spaced " - " separator become spaces (in-word hyphens stay: Jay-Z, Wu-Tang),
+ * curly quotes become straight ones, runs of spaces become one.
+ */
+function searchQuery(q) {
+    return String(q || '')
+        .normalize('NFC')
+        .replace(/[‐-―−﹘﹣－]/g, ' ')
+        .replace(/[‘’‚‛′]/g, "'")
+        .replace(/[“”„‟″]/g, '"')
+        .replace(/\s+/g, ' ')
+        .replace(/ -+ /g, ' ')
+        .replace(/^-+ | -+$/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+module.exports = { nameKey, groupKey, sameName, displayName, primaryArtist, albumArtist, searchQuery };

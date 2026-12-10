@@ -5,6 +5,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const config = require('../config');
 const { LidarrService } = require('./lidarr-service');
+const { searchQuery } = require('./names');
 
 class DownloadService {
     constructor(options = {}) {
@@ -173,6 +174,7 @@ class DownloadService {
      * Search torrents / releases via Jackett, qBittorrent search plugins, and/or Lidarr.
      */
     async searchTorrents(query, { indexer = 'all', category = 3000, filterMusic = false, timeout = 8000 } = {}) {
+        query = searchQuery(query);          // "Atmosphere – La vida": indexers match words, a dash matched nothing
         let results = [];
 
         // If indexer is explicitly 'lidarr', search Lidarr releases only
