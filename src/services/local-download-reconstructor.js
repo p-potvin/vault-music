@@ -3,7 +3,7 @@ const path = require('path');
 const http = require('http');
 const { execFile } = require('child_process');
 const config = require('../config');
-const { nameKey } = require('./names');
+const { nameKey, primaryArtist, albumArtist, searchQuery } = require('./names');
 
 class LocalDownloadReconstructor {
     constructor(options = {}) {
@@ -98,6 +98,7 @@ class LocalDownloadReconstructor {
     }
 
     _searchQbitPlugin(engine, query, { timeout = 6500 } = {}) {
+        query = searchQuery(query);          // dashes and curly quotes as indexers read them
         return new Promise((resolve) => {
             const localAppData = process.env.LOCALAPPDATA || 'C:\\Users\\Administrator\\AppData\\Local';
             const novaScript = path.join(localAppData, 'qBittorrent', 'nova3', 'nova2.py');
@@ -126,6 +127,7 @@ class LocalDownloadReconstructor {
     }
 
     _searchIndexer(indexerId, query, { category = 3000, timeout = 5500 } = {}) {
+        query = searchQuery(query);          // dashes and curly quotes as indexers read them
         return new Promise((resolve) => {
             try {
                 const encodedQuery = encodeURIComponent(query);
@@ -527,28 +529,34 @@ class LocalDownloadReconstructor {
             const artistKey = this._normalizeKey(track.artist);
             const titleKey = this._normalizeKey(track.title);
             const albumKey = this._normalizeKey(track.album);
-            if (artistKey && titleKey) {
-                ownedAnyTracks.add(`${artistKey}|${titleKey}`);
-                if (albumKey) {
-                    ownedExactTracks.add(`${artistKey}|${albumKey}|${titleKey}`);
+            // a song is owned under its full credit and under its primary artist: the library may tag
+            // "Metro Boomin & 21 Savage" where the playlist says "Metro Boomin", or the other way round
+            const primaryKey = this._normalizeKey(primaryArtist(track.artist));
+            for (const aKey of new Set([artistKey, primaryKey])) {
+                if (aKey && titleKey) {
+                    ownedAnyTracks.add(`${aKey}|${titleKey}`);
+                    if (albumKey) ownedExactTracks.add(`${aKey}|${albumKey}|${titleKey}`);
                 }
-            }
-            if (artistKey && albumKey) {
-                ownedAlbums.add(`${artistKey}|${albumKey}`);
+                if (aKey && albumKey) ownedAlbums.add(`${aKey}|${albumKey}`);
             }
         }
 
+        // one album per (album, primary artist): a playlist credits each track ("Metro Boomin & 21 Savage"), and
+        // grouping on those credits split one album into one "album" per featured artist (Wed 09 Dec 2026)
         const albums = new Map();
         for (const track of playlist.tracks || []) {
             if (!track.title && !track.album) continue;
             const artist = track.artist || '';
             const album = track.album || track.title;
-            const key = `${this._normalizeKey(artist)}|${this._normalizeKey(album)}`;
-            if (!albums.has(key)) albums.set(key, { artist, album, tracks: [] });
+            const albumKey = this._normalizeKey(album);
+            const key = `${this._normalizeKey(primaryArtist(artist))}|${albumKey}`;
+            if (!albums.has(key)) albums.set(key, { album, credits: [], tracks: [] });
+            albums.get(key).credits.push(artist);
 
-            const exactKey = `${this._normalizeKey(artist)}|${this._normalizeKey(album)}|${this._normalizeKey(track.title)}`;
-            const genericKey = `${this._normalizeKey(artist)}|${this._normalizeKey(track.title)}`;
-            const isOwned = ownedExactTracks.has(exactKey) || (!track.album && ownedAnyTracks.has(genericKey));
+            const titleKey = this._normalizeKey(track.title);
+            const artistKeys = [...new Set([this._normalizeKey(artist), this._normalizeKey(primaryArtist(artist))])].filter(Boolean);
+            const isOwned = artistKeys.some(a => ownedExactTracks.has(`${a}|${albumKey}|${titleKey}`)
+                || (!track.album && ownedAnyTracks.has(`${a}|${titleKey}`)));
 
             albums.get(key).tracks.push({
                 title: track.title,
@@ -562,6 +570,7 @@ class LocalDownloadReconstructor {
         for (const entry of albums.values()) {
             const missing = entry.tracks.filter(t => !t.owned);
             if (missing.length === 0) continue;
+            entry.artist = albumArtist(entry.credits);
             suggestions.push({
                 artist: entry.artist,
                 album: entry.album,

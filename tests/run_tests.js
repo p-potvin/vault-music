@@ -32,6 +32,7 @@ const testSuites = [
     { name: 'Request Origins', script: 'tests/request_origins_test.js' },
     { name: 'Instrumentals', script: 'tests/instrumentals_test.js' },
     { name: 'Names (case-insensitive)', script: 'tests/names_test.js' },
+    { name: 'Album artist and torrent queries', script: 'tests/album_artist_search_query_test.js' },
     { name: 'Cut Album Folders', script: 'tests/cut_album_folders_test.js' },
     { name: 'Tag Byte Order', script: 'tests/tag_byte_order_test.js' },
     { name: 'Import Duration Check', script: 'tests/duration_check_test.js' },
