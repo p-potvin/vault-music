@@ -60,16 +60,9 @@ Internal Tailscale music server for VaultWares: stream audio over HTTP, index lo
 
 ## Service Management
 
-```powershell
-# Check service status
-powershell.exe -File service\status.ps1
-
-# Start service
-powershell.exe -File service\start.ps1
-
-# Stop service
-powershell.exe -File service\stop.ps1
-```
+Start, stop and check the `VaultMusic` runnable from the Runnables window (Ctrl+Alt+L) or the runner API on
+`127.0.0.1:8760` (vault-runnables). Don't run `service\start.ps1`, `stop.ps1` or `status.ps1`: they drive the old
+Windows task, which stays disabled on purpose.
 
 ---
 
