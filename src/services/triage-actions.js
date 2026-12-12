@@ -8,6 +8,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 const { execFile } = require('child_process');
 const config = require('../config');
 
@@ -28,9 +29,10 @@ function recycle(target) {
 }
 
 class TriageActions {
-    constructor({ qbit, covers = null, server = `http://127.0.0.1:${config.PORT}`, fetchImpl = globalThis.fetch, recycleImpl = recycle } = {}) {
+    constructor({ qbit, covers = null, tagEditor = null, server = `http://127.0.0.1:${config.PORT}`, fetchImpl = globalThis.fetch, recycleImpl = recycle } = {}) {
         this.qbit = qbit;
         this.covers = covers;
+        this.tagEditor = tagEditor;            // TagEditor: retitles YouTube downloads (Part 6)
         this.server = server.replace(/\/$/, '');
         this.fetch = fetchImpl;
         this.recycle = recycleImpl;
@@ -95,10 +97,33 @@ class TriageActions {
                 if (res.errors.length) throw new Error(`${res.done} done, ${res.errors.length} failed: ${res.errors[0]}`);
                 return `${res.done} file(s) written`;
             }
+            case 'tag-youtube-title':
+                return this._retitle(f);
             default:
                 return null;                                      // fresh, *-unknown, cover-miss, ...: reported only
         }
     }
 }
+
+/**
+ * A YouTube download's own title (docs/PLAN-20261206-SONG-VERSIONS.md, step 5): written into the file's title tag
+ * (stream copy, the file keeps its modification time) and its album.json entry. The file name stays as it is.
+ */
+TriageActions.prototype._retitle = async function _retitle(f) {
+    if (!this.tagEditor || !f.title) return null;
+    await this.tagEditor.write(f.path, { tags: { title: f.title } });
+    const json = path.join(f.dir || path.dirname(f.path), 'album.json');
+    try {
+        const data = JSON.parse(fs.readFileSync(json, 'utf8'));
+        const name = String(f.file || path.basename(f.path)).toLowerCase();
+        const t = (data.tracks || []).find(x => String(x.file || '').toLowerCase() === name);
+        if (t && t.title !== f.title) {
+            t.title = f.title;
+            fs.writeFileSync(json, JSON.stringify(data, null, 2));
+            return `title "${f.title}" written (tag and album.json)`;
+        }
+    } catch (_) { /* no readable album.json: the tag is enough */ }
+    return `title "${f.title}" written (tag)`;
+};
 
 module.exports = { TriageActions, recycle };

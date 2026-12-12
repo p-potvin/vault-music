@@ -31,6 +31,7 @@ const crypto = require('crypto');
 const config = require('../config');
 const { isComplete } = require('./qbit-client');
 const { nameKey } = require('./names');
+const { preferWantedFiles } = require('./versions');
 
 const KINDS = new Set(['album', 'track', 'artist']);
 // waiting: every release failed to be added (qBittorrent unreachable); searched again once qBittorrent answers
@@ -309,7 +310,8 @@ class RequestService {
             [artist, config.REQUESTS_MAX_ARTIST_ALBUMS * 2],
         );
         // live albums and compilations have no secondary type in the reference: leave the obvious ones out by name
-        const skip = /\b(live|greatest hits|best of|anthology|collection|remix(es)?|unplugged|in concert)\b/i;
+        // (live: the words of versions.js, docs/PLAN-20261206-SONG-VERSIONS.md step 1)
+        const skip = /\b(live|greatest hits|best of|anthology|collection|remix(es)?|unplugged|concert|bootleg|sessions?)\b/i;
         const seen = new Set();
         const out = [];
         for (const row of rows) {
@@ -389,7 +391,7 @@ class RequestService {
             return this._set(r, {});
         }
         entry.trim = false;
-        entry.kept = await this._keepOnly(hash, r.onlyTitle, files);
+        entry.kept = await this._keepOnly(hash, r.onlyTitle, files, `${r.artist || ''} ${r.onlyTitle}`);
         this._set(r, {});
         await this.qbit.start(hash);
     }
@@ -413,11 +415,16 @@ class RequestService {
         return null;
     }
 
-    /** Skips the files of the torrent's list that do not carry the title. */
-    async _keepOnly(hash, title, files) {
+    /**
+     * Skips the files of the torrent's list that do not carry the title, and among those that do, the ones that say
+     * live or clean when another does not (docs/PLAN-20261206-SONG-VERSIONS.md, step 1; `wanted`: the request's
+     * artist and title, so a requested live take is kept).
+     */
+    async _keepOnly(hash, title, files, wanted = title) {
         const words = this._key(title).split(' ').filter(Boolean);
         const audio = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|aiff?|ape|wv)$/i;
-        const matching = files.filter(f => audio.test(f.name) && words.every(w => ` ${this._key(path.basename(f.name))} `.includes(` ${w} `)));
+        const named = files.filter(f => audio.test(f.name) && words.every(w => ` ${this._key(path.basename(f.name))} `.includes(` ${w} `)));
+        const matching = preferWantedFiles(named, wanted, f => path.basename(f.name));
         if (!matching.length) return 'no file named after the track: whole torrent kept';
         const keep = new Set(matching.map(f => f.index));
         await this.qbit.setFilePriority(hash, files.filter(f => !keep.has(f.index)).map(f => f.index), 0);
@@ -573,7 +580,8 @@ class RequestService {
         let keep;
         if (r.kind === 'track') {
             const words = this._key(r.title).split(' ').filter(Boolean);
-            keep = files.filter(f => has(path.basename(f, path.extname(f)), words));
+            const named = files.filter(f => has(path.basename(f, path.extname(f)), words));
+            keep = preferWantedFiles(named, `${r.artist || ''} ${r.title}`, f => path.basename(f, path.extname(f)));
         } else {
             if (new Set(files.map(f => path.dirname(f).toLowerCase())).size <= 1) return null;   // one folder: the album
             const root = torrent.content_path || '';

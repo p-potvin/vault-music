@@ -10,7 +10,8 @@
  *
  * Part 1: qBittorrent vs the request store; Part 2: files in .incomplete / .downloads no torrent owns; Part 3: imported
  * torrents' extras not embedded yet and vault-raggae's ingest failures; Part 4: album folders without a cover in their
- * songs or beside them; Part 6: imported songs' tags and duration against their MusicBrainz recording (report only).
+ * songs or beside them; Part 6: imported songs' tags and duration against their MusicBrainz recording (reported; a
+ * title that still holds a video's name is rewritten with --apply; podcasts are left out).
  * Reads qBittorrent (8082), data/requests.json, data/torrent-finished.log,
  * data/finish-outcomes.jsonl, vault-raggae (/v1/songs/embedded, /v1/songs/failures, kept covers only) and the library.
  * The "Music Triage" runnable runs it dry until the operator says go (plan step 5), then with -Apply.
@@ -25,6 +26,7 @@ const { RequestService } = require('../src/services/request-service');
 const { CoverService } = require('../src/services/cover-service');
 const { TriageActions } = require('../src/services/triage-actions');
 const { TagCheckService } = require('../src/services/tag-check-service');
+const { TagEditor } = require('../src/services/tag-editor');
 
 const args = process.argv.slice(2);
 const quiet = args.includes('--quiet');
@@ -137,7 +139,7 @@ async function main() {
     const covers = new CoverService({ cachePath: path.join(REPORT_DIR, 'art-cache.json') });
     const coverFindings = withCovers ? await covers.inspect() : [];
 
-    // Part 6: imported songs against the MusicBrainz recording they were matched to (report only)
+    // Part 6: imported songs against the MusicBrainz recording they were matched to (reported; YouTube titles retitled)
     let tagFindings = [];
     let tagCheck = withTags ? 'done' : 'skipped';
     if (withTags) {
@@ -161,7 +163,7 @@ async function main() {
 
     // --apply: one action per finding, in turn; a failure is recorded and the run goes on
     if (apply) {
-        const actions = new TriageActions({ qbit, covers });
+        const actions = new TriageActions({ qbit, covers, tagEditor: new TagEditor() });
         for (const f of findings) {
             try {
                 const done = await actions.apply(f);

@@ -9,6 +9,7 @@
  *       compressed: { at, action: compressed | skipped, codec, kbps, reason, error },
  *       embedded:   { at, model: clamp3, queued, error },
  *       origin:     user_requested | tastes_build_requested | catalog_requested,  originAt, originRequest
+ *       kind:       music | podcast   (optional: set by hand; without it song-kind.js goes by the artist)
  *     }
  *
  * The sidecar is the shared v2 record (desktop/src/sidecar-record.js, which owns the `pipeline` key); every write

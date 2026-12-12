@@ -4,8 +4,10 @@
  *
  * Every song listed in an album.json sidecar (vault-music writes one per imported album, each track with its
  * recordingMbid) is compared with that recording in vault-raggae's MusicBrainz store (POST /v1/sql/musicbrainz, 200
- * MBIDs a read): the file's title and artist tags and its duration (±5 s). A difference is reported, never repaired:
- * a wrong duration usually means the file is another recording (a live take, a radio edit) with the matched tags.
+ * MBIDs a read): the file's title and artist tags and its duration (±5 s; looser for a YouTube download). A difference
+ * is reported, never repaired: a wrong duration usually means the file is another recording (a live take, a radio
+ * edit) with the matched tags. The one repair: a title that still holds a video's name (`tag-youtube-title`, docs/
+ * PLAN-20261206-SONG-VERSIONS.md step 5) is rewritten by the triage's --apply. Podcasts (song-kind.js) are left out.
  *
  * ffprobe answers are cached by size and mtime, recordings by MBID (data/triage/tag-cache.json): the first run probes
  * every imported song, later runs only new or changed files.
@@ -16,6 +18,9 @@ const path = require('path');
 const { execFile } = require('child_process');
 const config = require('../config');
 const { nameKey, primaryArtist } = require('./names');
+const { cleanVideoTitle, isVideoDownload, youtubeSlack } = require('./youtube-title');
+const { isPodcast } = require('./song-kind');
+const pipelineRecord = require('./pipeline-record');
 
 const DURATION_SLACK_S = 5;
 const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,21 +75,42 @@ function sameTitle(a, b) {
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
+/** Whether two artist credits agree: either one, folded, holds the other's first name ("Sam" and "Sam & Dave"). */
+function sameArtist(a, b) {
+    const na = norm(a, false);                      // the whole credit: "A ft. B" holds B
+    const nb = norm(b, false);
+    if (!na || !nb) return false;
+    return na.includes(norm(primaryArtist(b), false)) || nb.includes(norm(primaryArtist(a), false));
+}
+
 /**
- * What differs between a song (tags and duration in seconds) and its recording ({ name, length in ms, artist }).
- * Title: sameTitle. Artist: either credit, folded, contains the other's first
- * name ("Sam" and "Sam & Dave"). Duration: more than 5 s apart, when MusicBrainz knows the length. [] when they agree.
+ * What differs between a song (tags and duration in seconds; `albumArtist`, `file` when known) and its recording
+ * ({ name, length in ms, artist; `composers` and `albumArtists` when looked up }). [] when they agree.
+ *   - Title: sameTitle, on the tag as it is or without a video's name (youtube-title.js: "Artist - Song (Official
+ *     Video)" is "Song").
+ *   - Artist: sameArtist with the recording's credit. Also accepted (docs/PLAN-20261206-SONG-VERSIONS.md, to-do 3):
+ *     the song's artist or album artist is a composer of the recording's work (Max Richter's pieces played by Jeroen van
+ *     Veen), or the artist of the matched album when the recording is on it under another credit for that one track
+ *     (bbno$'s "touch grass" credited to BABY GRAVY).
+ *   - Duration: more than 5 s apart, when MusicBrainz knows the length; for a YouTube download, more than 20 s or
+ *     10 % (its intro and outro).
  */
 function compareTrack(song, rec) {
     const out = [];
-    if (norm(song.title) && norm(rec.name) && !sameTitle(song.title, rec.name)) out.push(`title "${song.title}" vs "${rec.name}"`);
-    const sa = norm(song.artist, false);            // the whole credit: "A ft. B" holds B
-    const ra = norm(rec.artist, false);
-    if (sa && ra && !sa.includes(norm(primaryArtist(rec.artist), false)) && !ra.includes(norm(primaryArtist(song.artist), false))) {
-        out.push(`artist "${song.artist}" vs "${rec.artist}"`);
+    const credits = [song.artist, rec.artist].filter(Boolean);
+    const cleaned = cleanVideoTitle(song.title, credits).title;
+    if (norm(song.title) && norm(rec.name) && !sameTitle(song.title, rec.name) && !sameTitle(cleaned, rec.name)) {
+        out.push(`title "${song.title}" vs "${rec.name}"`);
     }
-    if (rec.length && song.duration != null && Math.abs(song.duration - rec.length / 1000) > DURATION_SLACK_S) {
-        out.push(`duration ${mmss(song.duration)} vs ${mmss(rec.length / 1000)}`);
+    if (song.artist && rec.artist && !sameArtist(song.artist, rec.artist)) {
+        const mine = [song.artist, song.albumArtist].filter(Boolean);
+        const others = [...(rec.composers || []), ...(rec.albumArtists || [])];
+        if (!others.some(o => mine.some(m => sameArtist(m, o)))) out.push(`artist "${song.artist}" vs "${rec.artist}"`);
+    }
+    if (rec.length && song.duration != null) {
+        const recS = rec.length / 1000;
+        const slack = isVideoDownload({ title: song.title, artist: song.artist, file: song.file }, [rec.artist]) ? youtubeSlack(recS) : DURATION_SLACK_S;
+        if (Math.abs(song.duration - recS) > slack) out.push(`duration ${mmss(song.duration)} vs ${mmss(recS)}`);
     }
     return out;
 }
@@ -98,7 +124,8 @@ function probe(ffprobe, file) {
                     const fmt = JSON.parse(stdout).format || {};
                     const tags = Object.fromEntries(Object.entries(fmt.tags || {}).map(([k, v]) => [k.toLowerCase(), v]));
                     const duration = Number(fmt.duration);
-                    resolve({ title: tags.title || '', artist: tags.artist || '', duration: Number.isFinite(duration) ? Math.round(duration) : null });
+                    resolve({ title: tags.title || '', artist: tags.artist || '', albumArtist: tags.album_artist || tags.albumartist || '',
+                        duration: Number.isFinite(duration) ? Math.round(duration) : null });
                 } catch (e) { reject(e); }
             });
     });
@@ -123,7 +150,10 @@ class TagCheckService {
         fs.writeFileSync(this.cachePath, JSON.stringify(this.cache));
     }
 
-    /** Imported songs: { path, recordingMbid, dir } of each album.json track whose file exists. */
+    /**
+     * Imported songs: { path, recordingMbid, dir, file, releaseMbid, releaseGroupMbid, albumArtist } of each album.json
+     * track whose file exists.
+     */
     songs() {
         const out = [];
         const walk = (dir) => {
@@ -133,10 +163,17 @@ class TagCheckService {
             if (entries.some(e => e.isFile() && e.name === 'album.json')) {
                 let data = null;
                 try { data = JSON.parse(fs.readFileSync(path.join(dir, 'album.json'), 'utf8')); } catch (_) { }
+                const mb = (data && data.musicbrainz) || {};
                 for (const t of (data && data.tracks) || []) {
                     if (!t.file || !MBID.test(t.recordingMbid || '')) continue;
                     const p = path.join(dir, t.file);
-                    if (fs.existsSync(p)) out.push({ path: p, recordingMbid: t.recordingMbid.toLowerCase(), dir });
+                    if (!fs.existsSync(p)) continue;
+                    out.push({
+                        path: p, recordingMbid: t.recordingMbid.toLowerCase(), dir, file: t.file,
+                        releaseMbid: String(t.releaseMbid || mb.releaseMbid || '').toLowerCase() || null,
+                        releaseGroupMbid: String(t.releaseGroupMbid || mb.releaseGroupMbid || '').toLowerCase() || null,
+                        albumArtist: (data && data.artist) || '',
+                    });
                 }
             }
             for (const e of entries) if (e.isDirectory() && !e.name.startsWith('.')) walk(path.join(dir, e.name));
@@ -188,30 +225,111 @@ class TagCheckService {
         return this.cache.recordings;
     }
 
+    async _sql(sql, params) {
+        const r = await this.fetch(`${this.raggaeUrl}/v1/sql/musicbrainz`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-vw-project': 'vault-music' },
+            body: JSON.stringify({ op: 'read', sql, params }),
+            signal: AbortSignal.timeout(60000),
+        });
+        if (!r.ok) throw new Error(`/v1/sql/musicbrainz: HTTP ${r.status}`);
+        const out = await r.json();
+        const cols = out.columns || [];
+        return (out.rows || []).map(row => Object.fromEntries(cols.map((c, j) => [c, row[j]])));
+    }
+
     /**
-     * Findings { part: 6, kind, path, recordingMbid, action: 'report', reason }: tag-mismatch (title, artist or
-     * duration differ), tag-recording-unknown (the MBID is not in MusicBrainz: merged or removed since). Throws when the
-     * gateway is down.
+     * For recordings whose artist differs from the song's: the composers (and writers) of their works, and the releases
+     * they are on with each release's artist ({ composers: [name], releases: [{ release, group, artist }] } by MBID,
+     * cached). Asked only for those few. A store without the relationship tables (vault-raggae older than 0.56.0)
+     * gives no composers; a gateway error gives nothing, and the mismatch is reported as before.
+     */
+    async credits(mbids) {
+        this.cache.credits = this.cache.credits || {};
+        const missing = [...new Set(mbids)].filter(m => !(m in this.cache.credits));
+        for (let i = 0; i < missing.length; i += CHUNK) {
+            const part = missing.slice(i, i + CHUNK);
+            const marks = part.map(() => '?').join(', ');
+            let composers = null;
+            let releases = null;
+            try {
+                composers = await this._sql(`SELECT r.gid AS gid, a.name AS name FROM recordings r
+                    JOIN l_recording_work rw ON rw.recording = r.id JOIN l_artist_work x ON x.work = rw.work
+                    JOIN links k ON k.id = x.link JOIN link_types lt ON lt.id = k.link_type JOIN artists a ON a.id = x.artist
+                    WHERE lt.name IN ('composer', 'writer') AND r.gid IN (${marks})`, part);
+            } catch (_) { /* no relationship tables, or the gateway failed: no composers known */ }
+            try {
+                releases = await this._sql(`SELECT r.gid AS gid, rl.gid AS release, rg.gid AS grp, rac.name AS artist
+                    FROM recordings r JOIN tracks t ON t.recording_id = r.id JOIN medium m ON m.id = t.medium_id
+                    JOIN releases rl ON rl.id = m.release_id LEFT JOIN artist_credits rac ON rac.id = rl.artist_credit_id
+                    LEFT JOIN release_groups rg ON rg.id = rl.release_group_id WHERE r.gid IN (${marks})`, part);
+            } catch (_) { /* no releases known */ }
+            if (composers === null && releases === null) continue;      // nothing answered: asked again next run
+            for (const m of part) this.cache.credits[m] = { composers: [], releases: [] };
+            for (const row of composers || []) {
+                const c = this.cache.credits[String(row.gid).toLowerCase()];
+                if (c && row.name && !c.composers.includes(row.name)) c.composers.push(row.name);
+            }
+            for (const row of releases || []) {
+                const c = this.cache.credits[String(row.gid).toLowerCase()];
+                if (c) c.releases.push({ release: String(row.release || '').toLowerCase(), group: String(row.grp || '').toLowerCase(), artist: row.artist || '' });
+            }
+        }
+        return this.cache.credits;
+    }
+
+    /**
+     * Findings { part: 6, kind, path, recordingMbid, action, reason }:
+     *   tag-mismatch           title, artist or duration differ (report)
+     *   tag-recording-unknown  the MBID is not in the local MusicBrainz store (report)
+     *   tag-youtube-title      the title still holds a video's name (`title`: the song's own; action `retitle`: the
+     *                          title tag and album.json are rewritten with --apply, the file name stays)
+     * Podcasts (song-kind.js) are left out. Throws when the gateway is down.
      */
     async inspect() {
         const songs = this.songs();
         const recs = await this.recordings(songs.map(s => s.recordingMbid));
         const findings = [];
+        const checked = [];
         for (const s of songs) {
             const rec = recs[s.recordingMbid];
             const base = { part: 6, path: s.path, recordingMbid: s.recordingMbid, action: 'report' };
+            const tags = rec === false ? null : await this.tagsOf(s.path);
+            if (rec !== false && !tags) continue;
+            let stored = null;
+            try { stored = pipelineRecord.get(s.path).kind || null; } catch (_) { }
+            if (isPodcast({ kind: stored, artist: tags ? tags.artist : '', albumArtist: (tags && tags.albumArtist) || s.albumArtist })) continue;
             if (rec === false) {
                 findings.push({ ...base, kind: 'tag-recording-unknown', reason: 'the matched recording is not in MusicBrainz (merged or removed since)' });
                 continue;
             }
-            const tags = await this.tagsOf(s.path);
-            if (!tags) continue;
-            const diff = compareTrack(tags, rec);
-            if (diff.length) findings.push({ ...base, kind: 'tag-mismatch', reason: diff.join('; ') });
+            const song = { ...tags, albumArtist: tags.albumArtist || s.albumArtist, file: s.file };
+            checked.push({ s, song, rec, diff: compareTrack(song, rec) });
+            const clean = cleanVideoTitle(tags.title, [tags.artist, rec.artist]);
+            if (clean.changed) {
+                findings.push({ ...base, kind: 'tag-youtube-title', action: 'retitle', title: clean.title, file: s.file, dir: s.dir,
+                    reason: `title "${tags.title}" holds a video's name: "${clean.title}"` });
+            }
         }
+        // artist differences: the recording's composers and the matched album's artist may account for them
+        const artistOff = checked.filter(c => c.diff.some(d => d.startsWith('artist ')));
+        if (artistOff.length) {
+            const credits = await this.credits(artistOff.map(c => c.s.recordingMbid));
+            for (const c of artistOff) {
+                const extra = credits[c.s.recordingMbid];
+                if (!extra) continue;
+                const onAlbum = extra.releases.filter(x => (c.s.releaseMbid && x.release === c.s.releaseMbid)
+                    || (c.s.releaseGroupMbid && x.group === c.s.releaseGroupMbid));
+                c.diff = compareTrack(c.song, { ...c.rec, composers: extra.composers, albumArtists: onAlbum.map(x => x.artist) });
+            }
+        }
+        for (const c of checked) {
+            if (c.diff.length) findings.push({ part: 6, path: c.s.path, recordingMbid: c.s.recordingMbid, action: 'report', kind: 'tag-mismatch', reason: c.diff.join('; ') });
+        }
+        findings.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
         this.saveCache();
         return findings;
     }
 }
 
-module.exports = { TagCheckService, compareTrack, sameTitle, versions, norm, primaryArtist, DURATION_SLACK_S };
+module.exports = { TagCheckService, compareTrack, sameTitle, sameArtist, versions, norm, primaryArtist, DURATION_SLACK_S };
