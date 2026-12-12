@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const { extractAudioFileMetadata } = require('../musicbrainz/tag-reader');
 const pipelineRecord = require('./pipeline-record');
 const { nameKey, groupKey, displayName } = require('./names');
+const { kindOf } = require('./song-kind');
 
 /**
  * Each file's length, read from the file itself (ffprobe), so a song shows its time before vault-raggae has read its
@@ -261,8 +262,10 @@ class LibraryService {
         let instrumental = false;
         let lyrics = null;
         let embedded = false;
+        let storedKind = null;
         try {
             const pl = pipelineRecord.get(fullPath);
+            storedKind = (pl && pl.kind) || null;
             origin = pipelineRecord.originOf(pl);
             instrumental = pipelineRecord.isInstrumental(pl);
             lyrics = (pl && pl.lyrics && pl.lyrics.status) || null;
@@ -278,6 +281,8 @@ class LibraryService {
             // phase 7 (search has:lyrics / has:synced / has:embedding): the pipeline record's lyrics status
             lyrics,
             embedded,
+            // music or podcast (song-kind.js): a podcast is never matched, gets no lyrics and no archive cover
+            kind: kindOf({ kind: storedKind, artist: artistName, albumArtist }),
             title: trackTitle,
             artist: artistName,
             album: albumTitle,

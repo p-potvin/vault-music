@@ -1,5 +1,29 @@
 # Plan: the right version of each song (Sun 06 Dec 2026)
 
+## Status (Sat, 12 Dec 2026 12:00)
+
+| Item | State |
+|---|---|
+| Step 1 release filter (live, clean out; explicit first) | **done** in 1.36.0 (`versions.js`) |
+| Step 2 whole folders re-matched | not started (approved) |
+| Step 3 single songs | not started (approved) |
+| Step 4 duplicates | not started |
+| Step 5 YouTube titles, any separator; looser YouTube duration (to-do 5) | **done** in 1.36.0 (`youtube-title.js`, Part 6 `tag-youtube-title`, rewritten with `--apply`) |
+| Step 6 clean detection | waiting on the operator's choice of method |
+| To-do 2 manual review answers | not started |
+| To-do 3 artist check: composer's performer, one-off credit on the right album | **done** in 1.36.0 (Part 6 `credits()`) |
+| To-do 4 `tag-recording-unknown` checked on musicbrainz.org | not started |
+| To-do 6 `kind` (music / podcast), Alan Watts a podcast | **done** in 1.36.0 (`song-kind.js`, `PODCAST_ARTISTS`) |
+| To-do 7 live versions of the operator's songs replaced | not started (request origins exist since phase 4) |
+| To-do 8 Manual Reviews tab | not started |
+
+What 1.36.0 does is in AGENTS.md ("Song versions"). Choices made there, open to the operator's veto: a live or clean
+release is left out even when it is the only candidate (the request then searches the album or fails, rather than
+bringing in the wrong version); explicit only breaks a seeders tie (ranking it above seeders would pick barely seeded
+torrents); "dirty" alone is not read as explicit ("Dirty South"), only "dirty version"; a YouTube download's duration
+slack is 20 s or 10 % of the recording; the kind is stored only when set by hand (`pipeline.kind`), otherwise it comes
+from `PODCAST_ARTISTS`.
+
 The operator, Sun 06 Dec 2026: live versions are a real problem right now; clean versions are worse ("borderline
 unlistenable"). The Music Triage's Part 6 (vault-music 1.16.0) compares every imported song with its MusicBrainz
 recording and found 735 mismatches. This plan uses those findings to fix what can be fixed without a person and to

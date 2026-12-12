@@ -38,6 +38,9 @@ module.exports = {
     DOWNLOADS_DIR: process.env.DOWNLOADS_DIR || path.join(primaryMusicDir, '.downloads'),
     APPLE_MUSIC_SOURCE_DIR: process.env.APPLE_MUSIC_SOURCE_DIR || path.join(process.env.USERPROFILE || 'C:\\Users\\Administrator', 'Music', 'Apple Music'),
     APPLE_MUSIC_BACKUP_DIR: process.env.APPLE_MUSIC_BACKUP_DIR || path.join(primaryMusicDir, 'AppleMusic_Backup'),
+    // artists whose songs are podcasts (song-kind.js; docs/PLAN-20261206-SONG-VERSIONS.md): never matched against
+    // MusicBrainz, no lyrics, no Cover Art Archive covers, left out of the triage's Part 6. Comma separated.
+    PODCAST_ARTISTS: (process.env.PODCAST_ARTISTS || 'Alan Watts').split(',').map(s => s.trim()).filter(Boolean),
     MAX_LIBRARY_SIZE_GB: parseFloat(process.env.MAX_LIBRARY_SIZE_GB) || 35.0,
 
     // vault-raggae's gateway: the MusicBrainz dump and the music catalog (src/musicbrainz/local-db.js).

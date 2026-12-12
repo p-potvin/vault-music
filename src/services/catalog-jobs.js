@@ -28,6 +28,7 @@ const config = require('../config');
 const record = require('./pipeline-record');
 const { rescanOf } = require('./library-service');
 const { titleSaysInstrumental } = require('./vocals');
+const { isPodcast } = require('./song-kind');
 
 const LYRICS_RETRY_DAYS = 30;                 // vault-raggae's LRCLIB_RETRY_DAYS
 const FOLDERS_AT_ONCE = 3;
@@ -124,7 +125,8 @@ class CatalogJobs extends EventEmitter {
         if (this.running) throw Object.assign(new Error(`${this.job.label} is running`), { status: 409 });
         const all = type === 'tag' ? paths.filter(p => typeof p === 'string' && fs.existsSync(p)) : this.songs();
         if (type === 'tag' && !all.length) throw Object.assign(new Error('no song to match'), { status: 400 });
-        const todo = all.filter(f => needs(type, this.pipeline.get(f)));
+        const podcast = this._podcastCheck(type);
+        const todo = all.filter(f => needs(type, this.pipeline.get(f)) && !podcast(f));
         this.job = {
             id: Date.now().toString(36), type, label: JOBS[type].label, steps: JOBS[type].steps,
             startedAt: new Date().toISOString(), finishedAt: null, cancelled: false,
@@ -146,6 +148,20 @@ class CatalogJobs extends EventEmitter {
                 this.emit('end', this.summary());
             });
         return this.summary();
+    }
+
+    /**
+     * For a job that matches, fetches covers or looks up lyrics: whether a song is a podcast (song-kind.js), which it
+     * leaves out (counted as skipped). Other jobs (compress, embed) take every song.
+     */
+    _podcastCheck(type) {
+        if (!JOBS[type].steps.some(s => ['entry', 'cover', 'lyrics'].includes(s))) return () => false;
+        const byPath = new Map((this.library.tracks || []).filter(t => t.filePath).map(t => [t.filePath, t]));
+        return (f) => {
+            const t = byPath.get(f);
+            if (t && t.kind) return t.kind === 'podcast';
+            return isPodcast({ kind: this.pipeline.get(f).kind, artist: t && t.artist, albumArtist: t && t.albumArtist });
+        };
     }
 
     cancel() {

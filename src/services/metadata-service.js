@@ -5,6 +5,8 @@ const { MusicBrainzClient } = require('../musicbrainz/client');
 const { LocalMusicBrainzDb } = require('../musicbrainz/local-db');
 const { extractAudioFileMetadata } = require('../musicbrainz/tag-reader');
 const { generateAlbumNfo, generateArtistNfo } = require('../musicbrainz/nfo-generator');
+const pipelineRecord = require('./pipeline-record');
+const { isPodcast } = require('./song-kind');
 
 class MetadataService {
     constructor(options = {}) {
@@ -40,6 +42,12 @@ class MetadataService {
 
     async matchSingleTrack(filePath) {
         const fileMeta = extractAudioFileMetadata(filePath);
+        // a podcast (song-kind.js) is never matched against MusicBrainz: no local query, no musicbrainz.org request
+        let stored = null;
+        try { stored = pipelineRecord.get(filePath).kind || null; } catch (_) { }
+        if (isPodcast({ kind: stored, artist: fileMeta.effectiveArtist, albumArtist: fileMeta.effectiveAlbumArtist })) {
+            return { filePath, fileMeta, metadata: null, source: 'none', skipped: 'podcast' };
+        }
         const searchParams = {
             title: fileMeta.effectiveTitle,
             artist: fileMeta.effectiveArtist,

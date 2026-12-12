@@ -4,6 +4,10 @@ const http = require('http');
 const { execFile } = require('child_process');
 const config = require('../config');
 const { nameKey, primaryArtist, albumArtist, searchQuery } = require('./names');
+const { unwantedVersion, isExplicit } = require('./versions');
+
+/** Sort step: a release that says explicit before one that does not (docs/PLAN-20261206-SONG-VERSIONS.md, step 1). */
+const explicitFirst = (a, b) => Number(isExplicit(b.title)) - Number(isExplicit(a.title));
 
 class LocalDownloadReconstructor {
     constructor(options = {}) {
@@ -312,13 +316,17 @@ class LocalDownloadReconstructor {
         return normRelease.includes(' ' + token + ' ') || (token.length >= 5 && normRelease.includes(token));
     }
 
-    /** Releases that are someone else playing the music: excluded unless the request itself asks for them. */
+    /**
+     * Releases that are someone else playing the music, or a live or clean version (docs/PLAN-20261206-SONG-VERSIONS.md,
+     * step 1, versions.js): excluded unless the request itself asks for them.
+     */
     _isUnwantedVariant(releaseTitle, artist, targetTitle) {
         const norm = ' ' + this._normalizeKey(releaseTitle) + ' ';
         const wanted = ' ' + this._normalizeKey(`${artist} ${targetTitle}`) + ' ';
         const words = ['karaoke', 'tribute', 'instrumental', 'instrumentals', 'covers', 'covered', 'lullaby', 'lullabies',
             '8 bit', 'made famous', 'originally performed', 'piano versions', 'string quartet', 'backing track'];
         if (words.some(w => norm.includes(` ${w} `) && !wanted.includes(` ${w} `))) return true;
+        if (unwantedVersion(releaseTitle, `${artist} ${targetTitle}`)) return true;
         const isVariousWanted = /\b(various|va)\b/.test(this._normalizeKey(artist));
         return !isVariousWanted && (norm.includes(' various artists ') || norm.startsWith(' va '));
     }
@@ -409,8 +417,8 @@ class LocalDownloadReconstructor {
             };
         }
 
-        // Sort comparator: primary seeders descending, secondary score descending, tertiary size ascending
-        const seederSorter = (a, b) => (b.seeders || 0) - (a.seeders || 0) || (b.score || 0) - (a.score || 0) || (a.size || 0) - (b.size || 0);
+        // Sort comparator: seeders descending, then explicit first (step 1), score descending, size ascending
+        const seederSorter = (a, b) => (b.seeders || 0) - (a.seeders || 0) || explicitFirst(a, b) || (b.score || 0) - (a.score || 0) || (a.size || 0) - (b.size || 0);
 
         if (exactMatches.length > 2) {
             // ==========================================
@@ -505,7 +513,7 @@ class LocalDownloadReconstructor {
         if (exact.length === 0) {
             return { bestRelease: null, route: null, tier: null, tierLabel: 'No exact title match', exactMatchesCount: 0, candidates: viable.slice(0, 5) };
         }
-        const sorter = (a, b) => (b.seeders || 0) - (a.seeders || 0) || (b.score || 0) - (a.score || 0) || (a.size || 0) - (b.size || 0);
+        const sorter = (a, b) => (b.seeders || 0) - (a.seeders || 0) || explicitFirst(a, b) || (b.score || 0) - (a.score || 0) || (a.size || 0) - (b.size || 0);
         const ranked = exact.sort(sorter);
         return {
             bestRelease: ranked[0],

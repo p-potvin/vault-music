@@ -437,6 +437,30 @@ escan() waits for it and runs one more.
   never added twice (the server keeps one) and you are told; another copy (same artist and title, another file) asks
   "Add anyway".
 
+## Song versions: live and clean out, YouTube titles, podcasts, artist check (Sat 12 Dec 2026, 1.36.0)
+docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
+- **Live and clean releases** are left out of every new request (`versions.js`, `_isUnwantedVariant`) unless the
+  request's artist, title or album says the word ("Live Forever", "Clean Bandit", a live album asked by name). Live:
+  live, concert, unplugged, bootleg, session(s). Clean: clean, edited, censored, radio edit. Whole words on the name
+  key: "uncensored", "Alive" and "Concerto" are not hits. A release that says explicit, uncensored or "dirty version"
+  wins a seeders tie. In a track request's torrent, a file that says live or clean is skipped when another file named
+  after the title does not (`_keepOnly`, `splitFiles`). The artist-album list also skips concert, bootleg, sessions.
+- **YouTube titles** (`youtube-title.js`): "Artist - Song", "Artist | Song", "Artist_Song" lose the artist when it is
+  the song's (or the recording's); bracket groups that say official, video, audio, lyrics, version officielle, clip
+  officiel, visualizer, HQ / HD / 4K, OUT NOW go, and a trailing "(1)"; a group that also says mix, remix, remaster,
+  live, feat, edit or version stays. Part 6 compares the cleaned title too, reports `tag-youtube-title` (action
+  `retitle`), and `--apply` writes the title tag and album.json (the file name stays). A YouTube download (video name
+  in the title or a video id in the file name) gets 20 s or 10 % of duration slack instead of 5 s.
+- **Kind** (`song-kind.js`): `music` or `podcast`, from the sidecar's `pipeline.kind` when set by hand, else
+  `PODCAST_ARTISTS` (env, comma separated, default "Alan Watts") on the artist or album artist. A podcast is never
+  matched (`matchSingleTrack` answers `skipped: 'podcast'` without a lookup), the Catalog Matching jobs that match,
+  fetch covers or look up lyrics skip it, and Part 6 leaves it out. Library tracks carry `kind`.
+- **Artist check** (Part 6): an artist difference is looked up once more (`credits()`: the work's composers and writers,
+  the releases the recording is on with their artist). Accepted when the song's artist or album artist composed the
+  work (Max Richter played by Jeroen van Veen) or is the artist of the matched album (album.json release or release
+  group) that holds the recording under another credit (bbno$ / BABY GRAVY). A store without the relationship tables
+  gives no composers; a gateway error leaves the mismatch reported.
+
 ## Tag text in the wrong byte order (Sun 06 Dec 2026, 1.21.2)
 
 - Some taggers write ID3v2.3 UTF-16 text big-endian behind a little-endian byte-order mark, so every reader (ffmpeg,
