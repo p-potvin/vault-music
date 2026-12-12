@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 12 Dec 2026 12:00 (Claude, cloud session for the plans-watchdog channel)
+Last updated: Sat, 12 Dec 2026 14:10 (Claude, cloud session for the plans-watchdog channel)
 
 ## Mandate
 
@@ -44,6 +44,8 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 
 ## Decisions on record
 
+- Sat 12 Dec 2026, michael: "keep skipping live versions of the songs": a live release stays out even when it is the
+  only one found. Agents merge their own PRs.
 - Sat 12 Dec 2026, Claude [flag]: a live or clean release is left out even when it is the only candidate (the
   request then tries the album or fails, rather than bringing in the wrong version). Explicit only breaks a seeders
   tie. "dirty" alone is not read as explicit. A YouTube download gets 20 s or 10 % of duration slack. Song kind is
