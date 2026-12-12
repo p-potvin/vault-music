@@ -34,6 +34,13 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 5. To-do 7: live versions of the operator's own songs replaced by studio versions.
 6. To-do 8: the Manual Reviews tab under Tools.
 
+Outside that plan:
+
+7. `service/start.ps1`, `stop.ps1`, `status.ps1`, `task.ps1`, `install-task.ps1` and
+   `install-apple-music-refresh.ps1` still start, stop and register Windows scheduled tasks. Since Sun 29 Nov 2026
+   VaultMusic runs as a runnable and the old tasks stay disabled on purpose: point these scripts at the runner API
+   (`127.0.0.1:8760`) or remove them (AGENTS.md already says not to run them).
+
 ## Operator asks
 
 - **A2 (Sat 12 Dec 2026):** switch "Music Triage" (runnable 76) to `-Apply` and run `fix-cut-album-folders.js
