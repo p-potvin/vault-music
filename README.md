@@ -15,12 +15,12 @@ Internal Tailscale music server for VaultWares: stream audio over HTTP, index lo
   - **NFO / JSON Generation**: Serializes standard Kodi/Jellyfin/Plex `album.nfo`, `artist.nfo`, and `album.json`.
 - **Search & Download Pipeline**:
   - Music searching & release downloads via **Lidarr** on OVH (`http://100.67.25.118:8686`).
-  - Local indexer queries via **Jackett** (`http://127.0.0.1:9117`) and **qBittorrent** (`http://127.0.0.1:8081`).
+  - Local indexer queries via **Jackett** (`http://127.0.0.1:9117`) and **qBittorrent** (`http://127.0.0.1:8082`, its own profile; 8081 is the operator's own client, never used here).
 - **Tailscale & Greencloud Gateway**:
   - Reverse proxied via Greencloud at `https://music.vaultwares.ca`.
   - Direct local address on Tailnet: `http://100.71.101.21:8733`.
 - **Windows Background Service**:
-  - Supervised `VaultMusic` scheduled task with automatic port `8733` reclamation and Tailscale logon supervision.
+  - Runs as the `VaultMusic` runnable (vault-runnables) with automatic port `8733` reclamation and Tailscale logon supervision.
 
 ---
 

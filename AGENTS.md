@@ -14,21 +14,24 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   `require('./helpers/fixture-library')(files)` first (the call sets local mode and its own folder; requiring it
   alone does nothing); a router or service built in a test passes `remote: false` when it is about the local / relay path. Without that,
   a machine with no local library puts the server in remote mode and the test indexes nothing.
-- Start/stop the service: `service/start.ps1` / `service/stop.ps1`.
-- Register the VaultMusic task: `service/install-task.ps1`.
+- Start/stop the service: the **VaultMusic runnable** in vault-runnables (Runnables window, Ctrl+Alt+L, or the runner
+  API on `127.0.0.1:8760`). Since Sun 29 Nov 2026 every VaultWares server and job on Clopeux-Desktop runs as a
+  runnable; the old Windows tasks were imported and left disabled on purpose. `service/start.ps1`, `stop.ps1`,
+  `status.ps1`, `install-task.ps1` and `install-apple-music-refresh.ps1` still drive those disabled tasks: don't run
+  them, and don't re-enable or re-register the tasks (open item in `docs/STATE.md`).
 
 ## Service layout
 
-- `VaultMusic` task → `service/start-service.ps1`, which now also launches the
-  dedicated qBittorrent instance before starting the API.
+- `VaultMusic` runnable → `service/start-service.ps1`, which also launches the dedicated qBittorrent instance
+  before starting the API.
 - `VaultStreaming-qBittorrent` (runnable 37) → isolated qBittorrent profile
   `%LOCALAPPDATA%\qBittorrent_VaultStreaming` (the one holding the music torrents), WebUI on **8082**;
   `service/start-qbittorrent.ps1` starts the same profile when it is not running. A stale profile under
   `%APPDATA%\qBittorrent_VaultStreaming` was started from there until Wed 02 Dec 2026: started first at login, it
   took 8082 and the real instance's WebUI failed to bind. The user's own qBittorrent runs separately on **8081** —
   never target 8081 from app code.
-- `VaultMusic-AppleMusicRefresh` task → `service/refresh-apple-music-snapshot.ps1`,
-  daily at 11:00 with a 30 minute cap.
+- `VaultMusic-AppleMusicRefresh` (imported as a runnable with the other old tasks) →
+  `service/refresh-apple-music-snapshot.ps1`, daily at 11:00 with a 30 minute cap.
 
 ## Integrations
 
