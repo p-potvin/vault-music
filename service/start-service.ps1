@@ -1,6 +1,6 @@
 # start-service.ps1 — launch Vault Music server as a persistent supervised service.
 #
-# Run by the "VaultMusic" scheduled task at logon/boot.
+# Run by the VaultMusic runnable (vault-runnables, id 35; the old "VaultMusic" scheduled task stays disabled).
 # Fronted by greencloud nginx at https://music.vaultwares.ca and direct tailnet at 100.71.101.21:8733.
 
 $ErrorActionPreference = 'Stop'
