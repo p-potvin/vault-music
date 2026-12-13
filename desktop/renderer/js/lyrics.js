@@ -72,27 +72,56 @@
 
     /**
      * The lines the full screen shows: the synced ones with a break line (the dots) wherever the voice stops for
-     * GAP_S or more, including before the first line; each line knows when it ends (the next one's start).
+     * GAP_S or more, including before the first line. Each line knows when it ends (`end`: the next one's start, it
+     * stays lit until then) and when its words end (`fillEnd`, which the fill follows): vault-raggae's aligned end
+     * when it sent one (`sungEnd`, app/music/line_ends.py), otherwise the same as `end`.
      */
     function stageLines(lines, duration) {
-        if (!lines.length || lines[0].t === null) return lines.map(l => ({ ...l, end: null }));
+        if (!lines.length || lines[0].t === null) return lines.map(l => ({ ...l, end: null, fillEnd: null }));
         const out = [];
         if (lines[0].t >= GAP_S) out.push({ t: 0, end: lines[0].t, text: '', gap: true });
         lines.forEach((l, i) => {
             const next = lines[i + 1];
             const end = next ? next.t : Math.min(l.t + LAST_LINE_S, duration || l.t + LAST_LINE_S);
             if (!l.text) { out.push({ t: l.t, end, text: '', gap: end - l.t >= 2 }); return; }
-            // a line followed by silence: it is sung for about as long as its words take (LRC gives no end), and
-            // when the voice then stops for GAP_S or more before the next line, the rest is a break
-            const sung = Math.min(8, Math.max(2.5, l.text.length * 0.09));
-            if (next && next.t - l.t - sung >= GAP_S) {
-                out.push({ t: l.t, end: l.t + sung, text: l.text });
-                out.push({ t: l.t + sung, end: next.t, text: '', gap: true });
+            // the aligned end: the fill stops where the voice does, the line stays lit until the next one
+            const sung = Number.isFinite(l.sungEnd) && l.sungEnd > l.t && l.sungEnd <= end + 0.05 ? Math.min(l.sungEnd, end) : null;
+            if (sung !== null) {
+                if (next && next.t - sung >= GAP_S) {
+                    out.push({ t: l.t, end: sung, fillEnd: sung, text: l.text });
+                    out.push({ t: sung, end: next.t, text: '', gap: true });
+                } else {
+                    out.push({ t: l.t, end, fillEnd: sung, text: l.text });
+                }
+                return;
+            }
+            // no aligned end: it is sung for about as long as its words take (LRC gives no end), and when the voice
+            // then stops for GAP_S or more before the next line, the rest is a break
+            const guess = Math.min(8, Math.max(2.5, l.text.length * 0.09));
+            if (next && next.t - l.t - guess >= GAP_S) {
+                out.push({ t: l.t, end: l.t + guess, fillEnd: l.t + guess, text: l.text });
+                out.push({ t: l.t + guess, end: next.t, text: '', gap: true });
             } else {
-                out.push({ t: l.t, end, text: l.text });
+                out.push({ t: l.t, end, fillEnd: end, text: l.text });
             }
         });
         return out;
+    }
+
+    /**
+     * vault-raggae's `line_ends` ([[start, end], ...] in the LRC's line order, end null when not aligned) onto the
+     * parsed lines as `sungEnd`: by position when the starts agree, else by the nearest start (within 20 ms).
+     */
+    function withLineEnds(lines, ends) {
+        if (!Array.isArray(ends) || !ends.length) return lines;
+        const same = ends.length === lines.length && ends.every((e, i) => Array.isArray(e) && Math.abs(e[0] - lines[i].t) < 0.02);
+        return lines.map((l, i) => {
+            let e = same ? ends[i] : null;
+            if (!same) {
+                for (const x of ends) if (Array.isArray(x) && Math.abs(x[0] - l.t) < 0.02) { e = x; break; }
+            }
+            return e && Number.isFinite(e[1]) ? { ...l, sungEnd: e[1] } : l;
+        });
     }
 
     async function load(item) {
@@ -107,8 +136,8 @@
             try { raggae = await api(`/api/v1/lyrics/${encodeURIComponent(item.vw_id)}`, { timeout: 15000 }); } catch (_) { raggae = null; }
         }
         if (st.path !== mine) return;
-        let lines = parseLrc(raggae && raggae.synced);
-        let source = 'LRCLIB, timestamped';
+        let lines = withLineEnds(parseLrc(raggae && raggae.synced), raggae && raggae.line_ends);
+        let source = lines.some(l => l.sungEnd !== undefined) ? 'LRCLIB, timestamped, line ends aligned' : 'LRCLIB, timestamped';
         if (!lines.length && item.id) {
             try { fileLyrics = (await api(`/api/v1/tracks/${encodeURIComponent(item.id)}/tags`, { timeout: 30000 })).lyrics; } catch (_) { fileLyrics = null; }
             if (st.path !== mine) return;
@@ -362,10 +391,9 @@
             if (i >= 0) {
                 const l = lines[i];
                 const cur = body.querySelector(`.lys-line[data-i="${i}"]`);
-                const end = l.end || l.t + LAST_LINE_S;
-                // LRC stamps are line starts only (none of the 8,571 synced lyrics has word stamps): the fill runs to
-                // the next line's start, pauses included, until line ends come from an alignment (operator, Wed 09 Dec
-                // 2026: progressive still looks better than lit whole)
+                // to where the words end: the aligned end when vault-raggae has one, else the next line's start (LRC
+                // stamps are line starts only; operator, Wed 09 Dec 2026: progressive still looks better than lit whole)
+                const end = l.fillEnd || l.end || l.t + LAST_LINE_S;
                 const fill = Math.max(0, Math.min(1, (t - l.t) / Math.max(0.3, end - l.t)));
                 if (cur) cur.style.setProperty('--fill', fill.toFixed(3));
             }
@@ -401,6 +429,7 @@
         LEAD_DEFAULT_MS,
         parseLrc,
         stageLines,
+        withLineEnds,
     };
     window.LyricsPanel = LyricsPanel;
     window.addEventListener('vault-music-track', (e) => { if (Side.isOpen() || Full.isOpen()) load(e.detail && e.detail.item); });
