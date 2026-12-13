@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 12 Dec 2026 14:10 (Claude, cloud session for the plans-watchdog channel)
+Last updated: Sun, 13 Dec 2026 01:00 (Claude Opus 5.5, cloud session: service scripts by runnable id)
 
 ## Mandate
 
@@ -15,13 +15,16 @@ to the tailnet; port 8733).
 
 ## Live now
 
-- 1.36.0 on `main` (this file was started with it). Express API + web app on 8733, `VaultMusic` service, qBittorrent
+- 1.36.0 on `main` (this file was started with it); 1.36.1 in flight. Express API + web app on 8733, `VaultMusic` service, qBittorrent
   on 8082 (runnable 37), Music Triage (runnable 76) still a dry run.
 - Not verified on the PC from the cloud session: the 1.36.0 changes are covered by `tests/song_versions_test.js`.
 
 ## In flight
 
-- None.
+- **Service scripts by runnable id (Sun 13 Dec, 1.36.1, PR open):** `service/start.ps1`, `stop.ps1`, `status.ps1`
+  and the new `restart.ps1` drive the VaultMusic runnable (35) through the runner API, by id with a check that it
+  runs `start-service.ps1` (`service/runnables.ps1`); `task.ps1` removed. Written in the cloud (no PowerShell there),
+  not run: on the PC after merge, pull and run `service\status.ps1` then `service\restart.ps1` once.
 
 ## Next actions
 
@@ -36,10 +39,9 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 
 Outside that plan:
 
-7. `service/start.ps1`, `stop.ps1`, `status.ps1`, `task.ps1`, `install-task.ps1` and
-   `install-apple-music-refresh.ps1` still start, stop and register Windows scheduled tasks. Since Sun 29 Nov 2026
-   VaultMusic runs as a runnable and the old tasks stay disabled on purpose: point these scripts at the runner API
-   (`127.0.0.1:8760`) or remove them (AGENTS.md already says not to run them).
+7. `service/install-task.ps1` and `install-apple-music-refresh.ps1` still register Windows scheduled tasks; since Sun
+   29 Nov 2026 VaultMusic (35) and Apple Music Refresh (36) run as runnables. Remove them or turn them into notes
+   (start / stop / restart / status moved to the runner API in 1.36.1).
 
 ## Operator asks
 

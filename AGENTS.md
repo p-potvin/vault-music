@@ -14,11 +14,13 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   `require('./helpers/fixture-library')(files)` first (the call sets local mode and its own folder; requiring it
   alone does nothing); a router or service built in a test passes `remote: false` when it is about the local / relay path. Without that,
   a machine with no local library puts the server in remote mode and the test indexes nothing.
-- Start/stop the service: the **VaultMusic runnable** in vault-runnables (Runnables window, Ctrl+Alt+L, or the runner
-  API on `127.0.0.1:8760`). Since Sun 29 Nov 2026 every VaultWares server and job on Clopeux-Desktop runs as a
-  runnable; the old Windows tasks were imported and left disabled on purpose. `service/start.ps1`, `stop.ps1`,
-  `status.ps1`, `install-task.ps1` and `install-apple-music-refresh.ps1` still drive those disabled tasks: don't run
-  them, and don't re-enable or re-register the tasks (open item in `docs/STATE.md`).
+- Start/stop the service: the **VaultMusic runnable** (id 35) in vault-runnables (Runnables window, Ctrl+Alt+L,
+  or the runner API on `127.0.0.1:8760`). Since Sun 29 Nov 2026 every VaultWares server and job on Clopeux-Desktop
+  runs as a runnable; the old Windows tasks were imported and left disabled on purpose. `service/start.ps1`,
+  `stop.ps1`, `restart.ps1` (after a pull) and `status.ps1` drive the runnable by its id, never its name (names can be
+  edited); another id with `-Id` or `$env:VAULT_MUSIC_RUNNABLE_ID` (1.36.1). `install-task.ps1` and
+  `install-apple-music-refresh.ps1` still register the old tasks: don't run them, and don't re-enable or re-register
+  the tasks.
 
 ## Service layout
 
