@@ -17,25 +17,11 @@
             ? `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}</div>${text}`
             : `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}<div class="card__overlay">${text}</div></div>`;
         c.addEventListener('click', onClick || (() => App.open(key)));
-        // albums and artists: right-click for Play and Not for me (operator, Tue 01 Dec 2026)
+        // albums and artists: the song menu's actions for all their songs (Tracks.showGroupMenu, Tue 15 Dec 2026)
         const target = String(key || '').startsWith('album:') ? 'album' : String(key || '').startsWith('artist:') ? 'artist' : null;
         if (target) c.addEventListener('contextmenu', (e) => {
             e.preventDefault();
-            const songs = (items || []).filter(i => !i.missing);
-            const menu = [{ heading: name }];
-            if (songs.length) menu.push({ label: 'Play', icon: 'play', onClick: () => window.playAudio(songs[0], songs, 0) },
-                { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext(songs); showToast(`"${name}" plays next`); } },
-                { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => Tracks.playlistSubmenu(songs) },
-                { label: 'Open', icon: target === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
-            const nfm = window.NotForMe && NotForMe.groupEntry(songs, target, name);
-            if (nfm) menu.push('sep', nfm);
-            const off = window.vm.offline;
-            if (off && songs.length) {
-                const kept = songs.filter(s => off.has(s)).length;
-                menu.push('sep', { label: kept === songs.length ? 'All on this device' : `Save on this device (${songs.length - kept} song${songs.length - kept === 1 ? '' : 's'})`, icon: 'download', onClick: () => off.save(songs) });
-                if (kept) menu.push({ label: `Remove from this device (${kept})`, icon: 'trash', onClick: () => off.remove(songs) });
-            }
-            showMenu(e, menu);
+            Tracks.showGroupMenu(e, { kind: target, key, name, songs: items || [] });
         });
         return c;
     }
@@ -81,6 +67,7 @@
             const g = document.createElement('div');
             g.className = 'grid grid--row';
             view.appendChild(g);
+            edgeRow(g);
             return g;
         };
 
@@ -721,8 +708,8 @@
         el('cm-cancel').onclick = async () => { try { await api('/api/v1/catalog/jobs/cancel', { method: 'POST' }); showToast('Stopping after the current album'); } catch (e) { showToast(e.message, 'error'); } };
         connect();
         // the song menu's "Match with MusicBrainz": that song, matched again
-        if (params.trackId) {
-            start('tag', { trackIds: [params.trackId] });
+        if (params.trackId || (params.trackIds && params.trackIds.length)) {
+            start('tag', { trackIds: params.trackIds || [params.trackId] });   // an album's or artist's menu: all its songs
         }
     };
 
@@ -770,19 +757,263 @@
             view.insertAdjacentHTML('beforeend', `<div class="empty">${why}<br><small class="muted">vault-raggae's Taste Pages Build makes them from the listening history.</small></div>`);
             return;
         }
+        // albums as squares, songs that are not singles in the Single songs carousel (operator, Tue 15 Dec 2026)
+        const albums = new Map(albumGroups(LIB.items).map(a => [a.key, a]));
+        const rows = [];
+        const pool = [];
         for (const s of secs) {
+            if (s.items.some(it => it.kind === 'release')) { rows.push({ s, cards: s.items.map(it => V.releaseCard(it, { context: page })) }); continue; }
+            const cards = [];
+            const fill = [];
+            const singles = [];
+            const seen = new Set();
+            const square = (it, single) => {
+                const song = libSong(it);
+                const key = song ? `album:${albumKeyOf(song)}` : `rel:${normKey(it.artist)}|${normKey(it.album)}`;
+                if (seen.has(key) || !(it.album || single)) return null;
+                seen.add(key);
+                const a = song && albums.get(key);
+                return a ? card({ key: a.key, name: a.name, sub: a.artist, items: a.items })
+                    : V.releaseCard({ title: it.album || it.title, artist: it.artist, type: single ? 'Single' : '',
+                        cover: it.release_mbid ? `https://coverartarchive.org/release/${it.release_mbid}/front-250` : null }, { context: page });
+            };
+            for (const it of s.items) {
+                if (isSingle(it)) { singles.push(it); const c = square(it, true); if (c) cards.push(c); continue; }
+                pool.push(it);                        // a song that is not a single: the carousel
+                fill.push(it);
+            }
+            // a section of album songs (vault-raggae builds songs, not singles, today): the row shows the albums they
+            // are on, the songs themselves stay in the carousel; a row of one or two squares reads as a gap
+            for (const it of fill) { if (cards.length >= 8) break; const c = square(it, false); if (c) cards.push(c); }
+            if (cards.length >= 3) rows.push({ s, cards });
+            else pool.push(...singles);
+        }
+        const songs = [];
+        const had = new Set();
+        for (const it of pool) {
+            const k = it.vw_id || it.recording_mbid || `${normKey(it.artist)}|${normKey(it.title)}`;
+            if (had.has(k)) continue;
+            had.add(k);
+            songs.push(it);
+        }
+        // the carousel is the 2nd or 3rd row, drawn once per visit (kept with the draw, so Back shows the same page)
+        if (data._singlesAt == null) data._singlesAt = Math.random() < 0.5 ? 1 : 2;
+        rows.forEach((r, i) => {
+            if (i === data._singlesAt && songs.length) view.appendChild(singlesCarousel(songs, page));
             const h = document.createElement('h2');
             h.className = 'section-title section-title--link';
-            h.title = `Open "${s.title}" whole (${s.total || s.items.length})`;
-            h.innerHTML = `${escapeHtml(s.title)} <span class="section-title__more">${icon('chevron-right', 14)}</span>`;
-            h.addEventListener('click', () => openSection(page, s));
+            h.title = `Open "${r.s.title}" whole (${r.s.total || r.s.items.length})`;
+            h.innerHTML = `${escapeHtml(r.s.title)} <span class="section-title__more">${icon('chevron-right', 14)}</span>`;
+            h.addEventListener('click', () => openSection(page, r.s));
             view.appendChild(h);
             const g = document.createElement('div');
             g.className = 'grid grid--row';
-            for (const it of s.items) g.appendChild(it.kind === 'release' ? V.releaseCard(it, { context: page }) : songCard(it, s, page));
+            r.cards.forEach(c => g.appendChild(c));
             view.appendChild(g);
-        }
+            edgeRow(g);
+        });
+        if (songs.length && rows.length <= data._singlesAt) view.appendChild(singlesCarousel(songs, page));
     }
+
+    /** A single: its release is named after it ("Let It Go" on "Let It Go - Single"), how singles are titled. */
+    function isSingle(it) {
+        const strip = (v) => String(v || '').replace(/\s*[-–:([]\s*(single|(feat|ft|with)\.?\s[^)\]]*)\s*[)\]]?\s*$/i, '');
+        const a = normKey(strip(it.album));
+        return !!a && a === normKey(strip(it.title));
+    }
+
+    // ── row edges instead of horizontal scrollbars (operator, Tue 15 Dec 2026) ──
+    // Each end of a row fades into the background, tinted with the dominant colour of the album under it; a click on
+    // an end moves the row and never opens the album. SETTINGS.rowEdges: 'arrows' (default: chevrons on hover) or
+    // 'glow' (the end brightens on hover, no icon).
+    const tints = new Map();
+    /** The dominant colour of a loaded picture as "r, g, b" (saturated pixels weigh more), or null (unreadable). */
+    function dominant(img) {
+        if (!img || !img.complete || !img.naturalWidth) return null;
+        if (tints.has(img.src)) return tints.get(img.src);
+        let out = null;
+        try {
+            const cv = document.createElement('canvas');
+            cv.width = cv.height = 24;
+            const cx = cv.getContext('2d', { willReadFrequently: true });
+            cx.drawImage(img, 0, 0, 24, 24);
+            const d = cx.getImageData(0, 0, 24, 24).data;
+            let r = 0, g = 0, b = 0, w = 0;
+            for (let i = 0; i < d.length; i += 4) {
+                const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+                const wt = 0.15 + (mx ? (mx - mn) / mx : 0) * (mx / 255);       // colourful and bright pixels lead
+                r += d[i] * wt; g += d[i + 1] * wt; b += d[i + 2] * wt; w += wt;
+            }
+            if (w) out = `${Math.round(r / w)}, ${Math.round(g / w)}, ${Math.round(b / w)}`;
+        } catch (_) { out = null; }          // a picture from another origin cannot be read: the plain fade then
+        tints.set(img.src, out);
+        return out;
+    }
+    /** The tint under x (px, viewport) among `items`: the dominant colour of the picture there. */
+    function tintAt(items, x) {
+        for (const c of items) {
+            const r = c.getBoundingClientRect();
+            if (r.left <= x && r.right >= x) {
+                const img = c.querySelector('img');
+                if (img && !img.complete) img.addEventListener('load', () => setTimeout(() => window.dispatchEvent(new Event('vm-tint')), 0), { once: true });
+                return dominant(img);
+            }
+        }
+        return null;
+    }
+    function edgeEl(side, onClick) {
+        const e = document.createElement('button');
+        e.type = 'button';
+        e.className = `row-edge row-edge--${side}`;
+        e.title = side === 'l' ? 'Back' : 'More';
+        e.innerHTML = `<span class="row-edge__arrow">${icon(side === 'l' ? 'chevron-left' : 'chevron-right', 22)}</span>`;
+        e.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); onClick(); });
+        e.addEventListener('dblclick', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+        return e;
+    }
+    const setTint = (edge, rgb) => { if (rgb) edge.style.setProperty('--edge-rgb', rgb); else edge.style.removeProperty('--edge-rgb'); };
+    /** Wraps a horizontal row (.grid--row) with its two ends. */
+    function edgeRow(g) {
+        const wrap = document.createElement('div');
+        wrap.className = 'row-edges';
+        g.parentNode.insertBefore(wrap, g);
+        wrap.appendChild(g);
+        const step = (dir) => g.scrollBy({ left: dir * Math.max(200, g.clientWidth * 0.8), behavior: 'smooth' });
+        const L = edgeEl('l', () => step(-1));
+        const R = edgeEl('r', () => step(1));
+        wrap.append(L, R);
+        let raf = 0;
+        const update = () => {
+            raf = 0;
+            if (!wrap.isConnected) { window.removeEventListener('resize', later); window.removeEventListener('vm-tint', later); return; }
+            const max = g.scrollWidth - g.clientWidth;
+            L.classList.toggle('is-on', g.scrollLeft > 2);
+            R.classList.toggle('is-on', g.scrollLeft < max - 2);
+            const box = g.getBoundingClientRect();
+            const kids = [...g.children];
+            setTint(L, tintAt(kids, box.left + 20));
+            setTint(R, tintAt(kids, box.right - 20));
+        };
+        const later = () => { if (!raf) raf = requestAnimationFrame(update); };
+        g.addEventListener('scroll', later, { passive: true });
+        window.addEventListener('resize', later);
+        window.addEventListener('vm-tint', later);
+        g.querySelectorAll('img').forEach(i => { if (!i.complete) i.addEventListener('load', later, { once: true }); });
+        setTimeout(later, 0);
+        return wrap;
+    }
+    V.edgeRow = edgeRow;
+
+    // ── Single songs: a carousel of pages of 2 columns x 4 or 5 songs; the page in view takes the middle 60 %, a third
+    //    of each neighbour shows in the 20 % either side and fades out (operator, Tue 15 Dec 2026) ──
+    function singlesCarousel(all, page) {
+        const per = all.length >= 30 ? 10 : 8;
+        const items = all.slice(0, per * 3);
+        const pages = [];
+        for (let i = 0; i < items.length; i += per) pages.push(items.slice(i, i + per));
+        const n = pages.length;
+        const box = document.createElement('section');
+        box.className = 'singles' + (per === 10 ? ' singles--5' : '');
+        box.innerHTML = `<h2 class="section-title">Single songs <small>${items.length}</small></h2><div class="singles__stage"></div>`;
+        const stage = box.querySelector('.singles__stage');
+        const playable = () => items.map(libSong).filter(Boolean);
+        const els = pages.map((p) => {
+            const pg = document.createElement('div');
+            pg.className = 'singles__page';
+            p.forEach(it => pg.appendChild(singleRow(it, playable, page)));
+            stage.appendChild(pg);
+            return pg;
+        });
+        // with three pages the one in view starts in the middle, so there is one on each side
+        let cur = n >= 3 ? 1 : 0;
+        let L = null, R = null;
+        const place = (animate) => {
+            els.forEach((pg, i) => {
+                let off = i - cur;
+                if (n >= 3) { if (off > n / 2) off -= n; if (off < -n / 2) off += n; }
+                const was = pg.dataset.off == null ? off : Number(pg.dataset.off);
+                pg.style.transition = animate && Math.abs(was - off) <= 1 ? '' : 'none';   // the page that wraps jumps
+                pg.style.setProperty('--off', off);              // left: calc(side + off * page width), in style.css
+                pg.style.visibility = Math.abs(off) > 1 ? 'hidden' : '';
+                pg.classList.toggle('is-current', off === 0);
+                pg.dataset.off = off;
+            });
+            if (L) {
+                const wrapAround = n >= 3;
+                L.classList.toggle('is-on', wrapAround || cur > 0);
+                R.classList.toggle('is-on', wrapAround || cur < n - 1);
+                setTimeout(tint, animate ? 420 : 0);
+            }
+        };
+        const move = (dir) => { cur = n >= 3 ? (cur + dir + n) % n : Math.max(0, Math.min(n - 1, cur + dir)); place(true); };
+        const tint = () => {
+            if (!box.isConnected) return;
+            const r = stage.getBoundingClientRect();
+            const near = (x) => tintAt([...stage.querySelectorAll('.single')], x);
+            setTint(L, near(r.left + r.width * 0.12));
+            setTint(R, near(r.right - r.width * 0.12));
+        };
+        if (n > 1) {
+            L = edgeEl('l', () => move(-1));
+            R = edgeEl('r', () => move(1));
+            L.classList.add('row-edge--wide'); R.classList.add('row-edge--wide');
+            stage.append(L, R);
+            stage.querySelectorAll('img').forEach(i => { if (!i.complete) i.addEventListener('load', () => tint(), { once: true }); });
+        }
+        place(false);
+        return box;
+    }
+
+    /** One song of the carousel: artwork, then title · artist · album on one line. A mouse click opens its album, a
+     *  double click or the play button plays it, a touch plays it; right-click is the song menu. */
+    function singleRow(it, playable, page) {
+        const song = libSong(it);
+        const title = it.title || (song && musicTitleOf(song)) || '?';
+        const artist = it.artist || (song && song.artist) || '';
+        const album = it.album || (song && song.album) || '';
+        const row = document.createElement('div');
+        row.className = 'single' + (song ? '' : ' is-missing');
+        row.innerHTML = `<div class="single__art">${song ? Tracks.coverHtml(`song:${song.id}`, [song], title, false) : ''}
+            ${song ? `<button class="single__play" type="button" title="Play">${icon('play', 16)}</button>` : ''}</div>
+            <div class="single__text" title="${escapeHtml([title, artist, album].filter(Boolean).join(' · '))}"><span class="single__title">${escapeHtml(title)}</span>
+            <span class="single__sub">${escapeHtml(artist)}${album ? ` · ${escapeHtml(album)}` : ''}</span></div>`;
+        if (!song) {
+            const art = row.querySelector('.single__art');
+            const src = it.release_mbid ? `https://coverartarchive.org/release/${it.release_mbid}/front-250` : null;
+            const generated = () => { art.innerHTML = Tracks.coverHtml(null, [], title, false); };
+            if (!src) generated();
+            else {
+                const img = document.createElement('img');
+                img.alt = ''; img.loading = 'lazy'; img.draggable = false; img.crossOrigin = 'anonymous';
+                img.onerror = generated;
+                img.src = src;
+                art.appendChild(img);
+            }
+        }
+        const play = () => { const p = playable(); window.playAudio(song, p, Math.max(0, p.indexOf(song))); };
+        const missingRow = { title, artist, album, missing: true, path: `missing:${it.recording_mbid || title}` };
+        const menu = (e) => {
+            e.preventDefault();
+            if (song) { Tracks.showSongMenu(song, playable(), e); return; }
+            const on = window.NotForMe && NotForMe.has(missingRow, 'song');
+            showMenu(e, [{ heading: title },
+                { label: 'Request this song', icon: 'download', onClick: () => Tracks.requestTrack(missingRow) },
+                ...(window.NotForMe ? ['sep', { label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on, onClick: () => NotForMe.set(missingRow, 'song', !on) }] : [])]);
+        };
+        let pointer = 'mouse';
+        row.addEventListener('pointerdown', (e) => { pointer = e.pointerType || 'mouse'; });
+        row.addEventListener('contextmenu', menu);
+        const btn = row.querySelector('.single__play');
+        if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); play(); });
+        row.addEventListener('click', (e) => {
+            if (!song) { menu(e); return; }
+            if (pointer === 'touch' || pointer === 'pen') { play(); return; }
+            App.open(`album:${albumKeyOf(song)}`);
+        });
+        row.addEventListener('dblclick', (e) => { if (song && !e.target.closest('.single__play')) play(); });
+        return row;
+    }
+
     V.for_you = () => tastePageView('for_you');
     V.discover = () => tastePageView('discover');
     V.new_releases = () => tastePageView('new_releases');
@@ -834,39 +1065,6 @@
     const overlay = (title, sub, meta) => `<div class="card__overlay"><div class="card__title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
         <div class="card__sub">${escapeHtml(sub || '')}</div>${meta ? `<div class="card__meta">${meta}</div>` : ''}</div>`;
 
-    /** A song of a section: plays from the library, or (not in the library) right-click to Request. */
-    function songCard(it, s, page) {
-        const song = libSong(it);
-        const title = it.title || (song && musicTitleOf(song)) || '?';
-        const artist = it.artist || (song && song.artist) || '';
-        const c = document.createElement('div');
-        c.className = 'card card--song' + (song ? '' : ' is-missing');
-        if (song) {
-            c.innerHTML = `<div class="card__art">${Tracks.coverHtml(`song:${song.id}`, [song], title, false)}${overlay(title, artist)}</div>`;
-        } else {
-            c.innerHTML = `<div class="card__art"><span class="card__badge">Not in the library</span>${overlay(title, artist)}</div>`;
-            cardArt(c, it.release_mbid ? `https://coverartarchive.org/release/${it.release_mbid}/front-250` : null, null, title);
-        }
-        const playable = () => s.items.map(libSong).filter(Boolean);
-        const missingRow = { title, artist, album: it.album, missing: true, path: `missing:${it.recording_mbid || title}` };
-        const menu = (e) => {
-            e.preventDefault();
-            if (song) { const p = playable(); Tracks.showSongMenu(song, p, e); return; }
-            const on = window.NotForMe && NotForMe.has(missingRow, 'song');
-            showMenu(e, [{ heading: title },
-                { label: 'Request this song', icon: 'download', onClick: () => Tracks.requestTrack(missingRow) },
-                { label: `Open "${s.title}"`, icon: 'list', onClick: () => openSection(page, s) },
-                ...(window.NotForMe ? ['sep', { label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on, onClick: () => NotForMe.set(missingRow, 'song', !on) }] : [])]);
-        };
-        c.addEventListener('contextmenu', menu);
-        c.addEventListener('click', (e) => {
-            if (!song) { menu(e); return; }
-            const p = playable();
-            window.playAudio(song, p, Math.max(0, p.indexOf(song)));
-        });
-        return c;
-    }
-
     /** A release as a card, its text over the art: opens the album when it is in the library; Request, Not for me
      *  and MusicBrainz in the right-click menu (a click on a release not here opens the menu too). New Releases and
      *  the catalog search; `r`: { title, artist, type, date, cover, cover_file, rg_mbid?, mbUrl?, genres, known_artist? }. */
@@ -890,17 +1088,22 @@
         };
         const menu = (e) => {
             e.preventDefault();
-            const items = [{ heading: r.title }];
-            if (inLib.length) items.push({ label: 'Open the album', icon: 'layers', onClick: () => App.open(`album:${albumKeyOf(inLib[0])}`) },
-                { label: 'Play', icon: 'play', onClick: () => window.playAudio(inLib[0], inLib, 0) });
-            else items.push({ label: c.classList.contains('is-requested') ? 'Requested' : 'Request this album', icon: 'download', onClick: request });
             // Not for me on a release: by its release-group MBID alone (no names leave the app)
-            if (r.rg_mbid) items.push('sep', { label: 'Not for me', icon: 'eye-off', onClick: () => {
+            const nfm = r.rg_mbid ? { label: 'Not for me', icon: 'eye-off', onClick: () => {
                 if (window.logListeningEvent) window.logListeningEvent('not_for_me', { release_mbid: r.rg_mbid }, { target: 'album', context });
                 c.classList.add('is-dimmed');
                 showToast(`Not for me: "${r.title}" stays out of your generated pages`);
-            } });
-            if (r.mbUrl || r.rg_mbid) items.push({ label: 'Open on musicbrainz.org', icon: 'external-link', onClick: () => window.open(r.mbUrl || `https://musicbrainz.org/release-group/${r.rg_mbid}`) });
+            } } : null;
+            const mb = (r.mbUrl || r.rg_mbid) ? { label: 'Open on musicbrainz.org', icon: 'external-link', onClick: () => window.open(r.mbUrl || `https://musicbrainz.org/release-group/${r.rg_mbid}`) } : null;
+            // in the library: the album's full menu (Tue 15 Dec 2026), with the release's own entries at the end
+            if (inLib.length) {
+                Tracks.showGroupMenu(e, { kind: 'album', key: `album:${albumKeyOf(inLib[0])}`, name: r.title, songs: inLib, extra: [nfm, mb].filter(Boolean) });
+                return;
+            }
+            const items = [{ heading: r.title },
+                { label: c.classList.contains('is-requested') ? 'Requested' : 'Request this album', icon: 'download', onClick: request }];
+            if (nfm) items.push('sep', nfm);
+            if (mb) items.push(mb);
             showMenu(e, items);
         };
         c.addEventListener('contextmenu', menu);

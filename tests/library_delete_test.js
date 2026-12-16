@@ -26,9 +26,9 @@ async function serve(router) {
     assert.ok(!inLibrary(path.join(root, '..', 'x.m4a'), [root]));
 
     const tracks = new Map([
-        ['t1', { id: 't1', path: path.join(root, 'Artist', 'Album', '01 Song.m4a') }],
-        ['t2', { id: 't2', path: path.join(root, '.downloads', 'Song.m4a') }],
-        ['t3', { id: 't3', path: path.join(os.tmpdir(), 'elsewhere.m4a') }],
+        ['t1', { id: 't1', filePath: path.join(root, 'Artist', 'Album', '01 Song.m4a') }],
+        ['t2', { id: 't2', filePath: path.join(root, '.downloads', 'Song.m4a') }],
+        ['t3', { id: 't3', filePath: path.join(os.tmpdir(), 'elsewhere.m4a') }],
     ]);
     let rescans = 0;
     const dropped = [];
@@ -45,7 +45,7 @@ async function serve(router) {
     let out = await r.json();
     assert.strictEqual(r.status, 200);
     assert.deepStrictEqual(out.deleted, ['t1']);
-    assert.deepStrictEqual(recycled, [tracks.get('t1').path], 'only the library file goes to the recycle bin');
+    assert.deepStrictEqual(recycled, [tracks.get('t1').filePath], 'only the library file goes to the recycle bin');
     assert.deepStrictEqual(out.failed.map(f => f.id), ['t2', 't3', 'nope']);
     assert.strictEqual(rescans, 0, 'no rescan: the songs leave the index in place');
     assert.deepStrictEqual(dropped, ['t1']);

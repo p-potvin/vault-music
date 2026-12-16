@@ -345,6 +345,11 @@
                 label, check: (SETTINGS.visualizerStyle === 'bars' ? 'bars' : 'waves') === style,
                 onClick: async () => { SETTINGS.visualizerStyle = style; await saveSettings(); },
             })),
+            // row ends (Tue 15 Dec 2026): two looks to compare, chevrons on hover or a glow
+            ...[['arrows', 'Row ends: arrows on hover'], ['glow', 'Row ends: glow on hover']].map(([look, label]) => ({
+                label, check: (SETTINGS.rowEdges === 'glow' ? 'glow' : 'arrows') === look,
+                onClick: async () => { SETTINGS.rowEdges = look; document.body.classList.toggle('edges-glow', look === 'glow'); await saveSettings(); },
+            })),
             ...(window.LyricsPanel ? LyricsPanel.LEADS_MS : []).map(ms => ({
                 label: ms ? `Lyrics: lit ${ms} ms early` : 'Lyrics: lit on time',
                 check: (SETTINGS.lyricsLeadMs ?? LyricsPanel.LEAD_DEFAULT_MS) === ms,
@@ -355,6 +360,7 @@
         window.SETTINGS = await window.vm.getSettings();
         window.SERVER = SETTINGS.serverUrl;
         document.body.classList.toggle('nav-collapsed', Boolean(SETTINGS.navCollapsed));
+        document.body.classList.toggle('edges-glow', SETTINGS.rowEdges === 'glow');
         Find.init();
         // Library / Tools / Playlists fold on a click of their heading (operator, Tue 01 Dec 2026; remembered)
         const applyFolds = () => document.querySelectorAll('.nav-section').forEach(h => {

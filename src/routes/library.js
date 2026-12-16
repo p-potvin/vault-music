@@ -88,9 +88,11 @@ function createLibraryRouter(libraryService, { profileService = null, roots = co
         for (const id of ids) {
             const t = libraryService.getTrack(id);
             if (!t) { failed.push({ id, error: 'not in the library' }); continue; }
-            if (!inLibrary(t.path, roots)) { failed.push({ id, error: 'outside the library folders' }); continue; }
+            // a library track's file is `filePath` (Tue 15 Dec 2026: reading `path` refused every delete with a 500)
+            const file = t.filePath || t.path;
+            if (!inLibrary(file, roots)) { failed.push({ id, error: 'outside the library folders' }); continue; }
             try {
-                await recycleImpl(t.path);
+                await recycleImpl(file);
                 deleted.push(id);
             } catch (err) {
                 failed.push({ id, error: err.message });

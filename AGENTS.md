@@ -525,6 +525,33 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
   3.1 GB at AAC 128k, read Sun 06 Dec 2026), which this costs on disk from now on.
 - The library scan reads each song's origin (`track.origin`); the desktop app greys out `catalog_requested` rows,
   and their song menu offers "Keep this song".
+- 1.37.0 (desktop 0.28.0), Tue 15 Dec 2026: **taste-pages songs are not the operator's either** (operator: "the music
+  imported for the Taste pages is not part of my library"). `tastes_build_requested` rows are greyed out like extras
+  (tracks.js `NOT_MINE` / `notMine`: a sparkle mark in the meter column, "Keep this song (fetched for your taste
+  pages)", the batch menu's Keep), and Keep promotes them to `user_requested` with no download. Taste-pages songs
+  imported before origins (requests from Wed 02 Dec, origins from Sun 06 Dec) had no origin and read as the
+  operator's: `node scripts/backfill-taste-origins.js` (dry run; `--apply`) marks a song with no recorded origin
+  that a completed taste-pages request names, that no other request (track, album or artist) names, and whose file
+  was created after that request. Applied on the PC the same day: 666 songs in 287 albums (2,159 taste-pages songs
+  in all after it).
+- Same release: **album and artist cards' menus are the song menu for all their songs** (tracks.js `showGroupMenu`:
+  Play, Shuffle, Play Next / Later, Add to Playlist, Favorites, Not for me, Keep, Delete, Go to Album / Artist, Song
+  Info, Match with MusicBrainz (`App.go('musicbrainz', { trackIds })`), Show in Explorer); a release card in the
+  library uses it too, with its Not for me / musicbrainz.org entries at the end. **Delete from Library** read `t.path`
+  where library tracks carry `filePath`: every delete was refused as "outside the library folders" (500); the test's
+  stand-ins now use `filePath`. **Lyrics credits** end with "With the help of MusicBrainz & LRCLIB" and "A
+  **VaultWares** Presentation".
+- **Taste pages** (views.js `tastePageView`, operator Tue 15 Dec 2026): squares are albums only; a mouse click opens
+  the album page, never plays. A song is a single when its release is named after it (`isSingle`; no release type is
+  stored anywhere): singles are their release's square, other songs go to the **Single songs** carousel
+  (`singlesCarousel`: 24 or 30 songs, pages of 2 columns x 4 or 5, the page in view in the middle 60 %, a third of each
+  neighbour either side fading out; the 2nd or 3rd row, drawn once per visit). A row with fewer than 3 singles is filled
+  with the albums of its other songs (they stay in the carousel too): vault-raggae builds songs, not singles, today.
+  Carousel songs: a mouse click opens the album, a double click or the hover play button plays, a touch plays.
+- **Row ends instead of horizontal scrollbars** (views.js `edgeRow`, every `.grid--row` and the carousel): each end
+  fades into the background tinted with the dominant colour of the picture under it (`dominant()`, canvas; a picture
+  that cannot be read leaves the plain fade); a click moves the row. `SETTINGS.rowEdges`: `arrows` (default, chevrons
+  on hover) or `glow` (settings menu "Row ends: …", `body.edges-glow`).
 - `POST /requests` for a track or album the library already holds with a weaker origin promotes those songs at once
   (`requestService.promoteInLibrary`: same artist and title / album, case and punctuation ignored) and answers
   `{ inLibrary: true, promoted }` with no download. Artist requests are never matched.

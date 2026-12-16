@@ -14,6 +14,16 @@
     const CHUNK_SIZE = 100;
     const TRACK_PREFIX = /^(\d{1,2})\.? (.*)$/;
     const norm = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
+    // Songs on disk that are not the operator's own (pipeline-record origins): an extra that came with a download,
+    // or a song the Taste Pages build fetched for For You / Discover / New Releases (operator, Tue 15 Dec 2026).
+    // Both are greyed out with a mark, and "Keep" asks for them, which makes them the operator's with no download.
+    const NOT_MINE = {
+        catalog_requested: { icon: 'package', why: 'came with another download',
+            row: 'Came with a download you asked for (not requested itself). Keep it to make it yours.' },
+        tastes_build_requested: { icon: 'sparkle', why: 'fetched for your taste pages',
+            row: 'Fetched for For You, Discover or New Releases (not requested by you). Keep it to make it yours.' },
+    };
+    const notMine = (item) => (item && !item.missing && NOT_MINE[item.origin]) || null;
 
     let sortBy = 'title';
     let sortDir = 1;
@@ -376,9 +386,10 @@
         if (many) return showBatchMenu(many, ev);
         const fav = isFavorite(item);
         const items = [];
-        if (!item.missing && item.origin === 'catalog_requested') {
-            // an extra (greyed out): asking for it keeps it as the operator's, with no download (phase 4)
-            items.push({ label: 'Keep this song (it came with another download)', icon: 'package', onClick: () => requestTrack(item) }, 'sep');
+        const other = notMine(item);
+        if (other) {
+            // an extra or a taste-pages song (greyed out): asking for it keeps it as the operator's, with no download
+            items.push({ label: `Keep this song (${other.why})`, icon: other.icon, onClick: () => requestTrack(item) }, 'sep');
         }
         if (item.missing) {
             items.push({ label: 'Request this song', icon: 'download', onClick: () => requestTrack(item) });
@@ -416,6 +427,63 @@
         showMenu(ev, items);
     }
 
+    /**
+     * The right-click menu of an album or an artist (cards in Albums, Artists, Listen Now, the taste rows): the song
+     * menu's actions for all its songs (operator, Tue 15 Dec 2026: "album items need a lot more actions").
+     * `kind` album | artist; `key` the App.open key; `songs` its library songs (catalog ones are left out).
+     */
+    function showGroupMenu(ev, { kind, key, name, songs, extra = [] }) {
+        const have = (songs || []).filter(t => !t.missing);
+        const items = [{ heading: name }];
+        if (have.length) {
+            const n = have.length === 1 ? '1 song' : `${have.length} songs`;
+            const allFav = have.every(isFavorite);
+            const shuffled = () => { const a = have.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+            items.push(
+                { label: 'Play', icon: 'play', onClick: () => window.playAudio(have[0], have, 0) },
+                { label: 'Shuffle', icon: 'shuffle', onClick: () => { const a = shuffled(); window.playAudio(a[0], a, 0); } },
+                { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext(have); showToast(`"${name}" plays next`); } },
+                { label: 'Play Later', icon: 'list', onClick: () => { Player.playLater(have); showToast(`"${name}" added to the queue`); } },
+                'sep',
+                { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu(have) },
+                { label: allFav ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', onClick: () => {
+                    have.forEach(t => { if (isFavorite(t) === allFav) toggleFavorite(t); });
+                    afterFavorite(null);
+                    showToast(allFav ? `${n} removed from Favorites` : `${n} added to Favorites`);
+                } },
+            );
+            const nfm = window.NotForMe && NotForMe.groupEntry(have, kind, name);
+            if (nfm) items.push(nfm);
+            const extras = have.filter(notMine);
+            if (extras.length) {
+                const kinds = [...new Set(extras.map(t => t.origin))];
+                const why = kinds.length === 1 ? NOT_MINE[kinds[0]].why : 'not in your library yet';
+                items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (${why})`, icon: kinds.length === 1 ? NOT_MINE[kinds[0]].icon : 'package', onClick: () => keepExtras(extras) });
+            }
+            if (!window.vm.offline && have.some(t => t.id)) items.push({ label: `Delete ${kind === 'album' ? 'Album' : 'Artist'} from Library… (${n})`, icon: 'trash', danger: true, onClick: () => deleteFromLibrary(have) });
+        }
+        items.push('sep', { label: `Go to ${kind === 'album' ? 'Album' : 'Artist'} "${name}"`, icon: kind === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
+        if (kind === 'album' && have.length) {
+            const artist = have[0].album_artist || have[0].artist;
+            if (artist) items.push({ label: `Go to Artist "${artist}"`, icon: 'user', onClick: () => App.open(`artist:${artist}`) });
+        }
+        if (have.length) {
+            items.push('sep',
+                { label: have.length === 1 ? 'Song Info' : `Song Info (${have.length} songs)`, icon: 'info', onClick: () => (have.length === 1 ? SongInfo.open(have[0], have) : SongInfo.openBatch(have)) });
+            const ids = have.map(t => t.id).filter(Boolean);
+            if (ids.length) items.push({ label: 'Match with MusicBrainz', icon: 'database', onClick: () => App.go('musicbrainz', { trackIds: ids }) });
+            if (kind === 'album' && window.vm.showInFolder) items.push({ label: 'Show in Explorer', icon: 'folder-open', onClick: () => window.vm.showInFolder(have[0].path) });
+        }
+        if (extra.length) items.push('sep', ...extra);
+        const off = window.vm.offline;
+        if (off && have.length) {
+            const kept = have.filter(s => off.has(s)).length;
+            items.push('sep', { label: kept === have.length ? 'All on this device' : `Save on this device (${have.length - kept} song${have.length - kept === 1 ? '' : 's'})`, icon: 'download', onClick: () => off.save(have) });
+            if (kept) items.push({ label: `Remove from this device (${kept})`, icon: 'trash', onClick: () => off.remove(have) });
+        }
+        showMenu(ev, items);
+    }
+
     /** The right-click menu of several selected songs. */
     function showBatchMenu(songs, ev) {
         const have = songs.filter(t => !t.missing);
@@ -437,8 +505,12 @@
                 } },
             );
             if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
-            const extras = have.filter(t => t.origin === 'catalog_requested');
-            if (extras.length) items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (came with another download)`, icon: 'package', onClick: () => keepExtras(extras) });
+            const extras = have.filter(notMine);
+            if (extras.length) {
+                const kinds = [...new Set(extras.map(t => t.origin))];
+                const why = kinds.length === 1 ? NOT_MINE[kinds[0]].why : 'not in your library yet';
+                items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (${why})`, icon: kinds.length === 1 ? NOT_MINE[kinds[0]].icon : 'package', onClick: () => keepExtras(extras) });
+            }
             if (!window.vm.offline) items.push({ label: `Delete ${have.length} songs from Library…`, icon: 'trash', danger: true, onClick: () => deleteFromLibrary(have) });
             items.push('sep', { label: `Song Info (${have.length} songs)`, icon: 'info', onClick: () => SongInfo.openBatch(have) });
             // the web app: keep them on this device
@@ -720,11 +792,11 @@
         for (let idx = startIndex; idx < endIndex; idx++) {
             const item = activeSortedTracks[idx];
             const row = document.createElement('div');
-            row.className = 'audio-track-row' + (item.missing ? ' is-missing' : '') + (item.origin === 'catalog_requested' ? ' is-catalog' : '') + (playing && norm(playing.path) === norm(item.path) ? ' is-current' : '')
+            row.className = 'audio-track-row' + (item.missing ? ' is-missing' : '') + (notMine(item) ? ' is-catalog' : '') + (playing && norm(playing.path) === norm(item.path) ? ' is-current' : '')
                 + (selected.has(norm(item.path)) ? ' is-selected' : '');
             row.dataset.idx = idx;
             row.dataset.path = norm(item.path);
-            if (item.origin === 'catalog_requested') row.title = 'Came with a download you asked for (not requested itself). Request it to keep it as yours.';
+            if (notMine(item)) row.title = notMine(item).row;
             row.style.gridTemplateColumns = grid;
             for (const col of cols) {
                 if (col.key === 'actions') { row.appendChild(actionsCell(item)); continue; }
@@ -844,7 +916,8 @@
         cell.className = 'mt-cell mt-cell--meter';
         // an extra (came with a download, not asked for): a mark where the playing song's wave goes, so it reads
         // apart from a song that is not here at all (operator, Wed 09 Dec 2026); the wave takes its place while it plays
-        if (item && item.origin === 'catalog_requested') cell.insertAdjacentHTML('beforeend', `<span class="mt-extra" title="Came with another download: right-click, Keep this song">${icon('package', 13)}</span>`);
+        const other = notMine(item);
+        if (other) cell.insertAdjacentHTML('beforeend', `<span class="mt-extra" title="${other.why[0].toUpperCase() + other.why.slice(1)}: right-click, Keep this song">${icon(other.icon, 13)}</span>`);
         const c = document.createElement('canvas');
         const dpr = window.devicePixelRatio || 1;
         c.width = Math.round(WAVE_W * dpr);
@@ -1145,6 +1218,6 @@
     }
 
     window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
-        getPlaylists, reloadShared, requestTrack, deleteFromLibrary, pickAlbums, isFavorite, migrateCovers, current: () => current,
+        getPlaylists, reloadShared, requestTrack, deleteFromLibrary, showGroupMenu, pickAlbums, isFavorite, migrateCovers, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

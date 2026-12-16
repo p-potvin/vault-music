@@ -178,7 +178,8 @@
                 ${s.people.map(p => `<div class="ly-cr-p"><span class="ly-cr-name">${escapeHtml(p.name)}</span>${p.legal ? `<span class="ly-cr-legal">${escapeHtml(p.legal)}</span>` : ''}${p.detail ? `<span class="ly-cr-detail">${escapeHtml(p.detail)}</span>` : ''}</div>`).join('')}
             </div>`).join('')}
             ${foot ? `<div class="ly-credits__foot">${foot}</div>` : ''}
-            <div class="ly-credits__src">${c.source === 'musicbrainz' ? 'Credits: MusicBrainz' : 'Credits: the file\'s tags'}</div>
+            <div class="ly-credits__src">${c.source === 'musicbrainz' ? 'With the help of MusicBrainz &amp; LRCLIB' : 'Credits from the file\'s tags'}</div>
+            <div class="ly-credits__brand">A <b>VaultWares</b> Presentation</div>
         </div>`;
     }
     /** Every view of the lyrics: the sidebar and the full screen paint the same song. */

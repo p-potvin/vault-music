@@ -89,8 +89,40 @@ async function main() {
     assert.strictEqual(extra.origin, 'tastes_build_requested');
     assert.deepStrictEqual(rs.promoteInLibrary({ kind: 'artist', artist: 'Artist', source: 'vault-music-desktop' }, lib), [], 'a whole artist is never "already here"');
 
+    // ── a taste-pages song that is already the operator's ("Keep this song") is never demoted by the build ──
+    record.setOrigin(extra.filePath, 'user_requested', { force: true });
+    extra.origin = 'user_requested';
+    assert.deepStrictEqual(rs.promoteInLibrary({ kind: 'album', artist: 'Artist', album: 'Album Two', source: 'taste-pages' }, lib), [], 'a taste-pages request never takes a song from the operator');
+
+    // ── backfill: taste-pages songs imported before origins existed (scripts/backfill-taste-origins.js) ──
+    const { plan } = require('../scripts/backfill-taste-origins');
+    const T0 = Date.parse('2026-12-02T12:00:00Z');
+    const reqs = [
+        { id: 'a1', kind: 'album', artist: 'Tove Lo', album: 'ESTRUS', source: 'taste-pages', status: 'completed', createdAt: '2026-12-02T12:00:00Z' },
+        { id: 'a2', kind: 'track', artist: 'Yeat', title: 'Rich Rich', source: 'taste-pages', status: 'completed', createdAt: '2026-12-02T12:00:00Z' },
+        { id: 'a3', kind: 'track', artist: 'Wheatus', title: 'Teenage Dirtbag', source: 'taste-pages', status: 'failed', createdAt: '2026-12-02T12:00:00Z' },
+        { id: 'a4', kind: 'album', artist: 'Spitz', album: 'Hachimitsu', source: 'taste-pages', status: 'completed', createdAt: '2026-12-02T12:00:00Z' },
+        { id: 'u1', kind: 'artist', artist: 'Spitz', source: 'vault-music-desktop', status: 'completed', createdAt: '2026-12-01T12:00:00Z' },
+    ];
+    const bsong = (id, artist, album, title, extra = {}) => ({ id, artist, album, title, filePath: `G:\\M\\${id}.m4a`, ...extra });
+    const songs = [
+        bsong('s1', 'Tove Lo', 'ESTRUS', 'One'),                      // marked
+        bsong('s2', 'Tove Lo; Stromae', 'ESTRUS', 'Two'),            // marked (a second artist credited)
+        bsong('s3', 'Yeat feat. Drake', 'COCOON', 'Rich Rich'),      // marked (featuring)
+        bsong('s4', 'Tove Lo', 'ESTRUS', 'Old'),                     // was here before the request: left
+        bsong('s5', 'Tove Lo', 'ESTRUS', 'Recorded'),                // a recorded origin: left
+        bsong('s6', 'Wheatus', 'Wheatus', 'Teenage Dirtbag'),        // the request failed: left
+        bsong('s7', 'Spitz', 'Hachimitsu', 'Robinson'),              // the operator asked for the artist too: left
+        bsong('s8', 'Tove Lo', 'ESTRUS', 'Remote', { remote: true }),
+    ];
+    const got = plan(reqs, songs, {
+        originOf: (f) => (f.endsWith('s5.m4a') ? 'user_requested' : null),
+        createdAt: (f) => (f.endsWith('s4.m4a') ? T0 - 30 * 24 * 3600 * 1000 : T0 + 3600 * 1000),
+    });
+    assert.deepStrictEqual(got.map(x => [x.track.id, x.request.id]), [['s1', 'a1'], ['s2', 'a1'], ['s3', 'a2']]);
+
     fs.rmSync(root, { recursive: true, force: true });
-    console.log('✓ request origins: asked-for songs keep the request\'s origin, extras imported greyed out, promotion with no download');
+    console.log('✓ request origins: asked-for songs keep the request\'s origin, extras imported greyed out, promotion with no download, taste-pages backfill');
 }
 
 main().catch((err) => {

@@ -95,7 +95,7 @@ function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_D
             size: t.fileSize,
             mtime: t.lastModified ? Date.parse(t.lastModified) : null,
             vw_id: m.vw_id || null,
-            origin: t.origin || 'user_requested',     // catalog_requested: an extra, shown greyed out (phase 4)
+            origin: t.origin || 'user_requested',     // catalog_requested / tastes_build_requested: not the operator's, shown greyed out
             instrumental: !!t.instrumental,           // no lyrics to look for (phase 5)
             lyrics: t.lyrics || null,                 // the pipeline record's lyrics status (search has:lyrics)
             embedded: !!t.embedded,                   // CLaMP 3 vectors made (search has:embedding)

@@ -129,3 +129,13 @@ body.is-touch .mt-cell:hover > .mt-text.mt-slide { animation: none; }
   #view table.m-cards .btn { min-height: 40px; margin-top: 4px; }
   #view .table .clip { max-width: none; white-space: normal; }
 }
+
+/* Single songs on a phone: the page in view takes most of the width, a sliver of each neighbour shows (Tue 15 Dec 2026) */
+@media (max-width: 767px) {
+  .singles__stage { --pw: 86%; --side: 7%; height: 300px; }
+  .singles__page { grid-template-columns: 1fr; grid-template-rows: repeat(8, minmax(0, 1fr)); gap: 4px; padding: 8px 6px; }
+  .singles--5 .singles__page { grid-template-rows: repeat(10, minmax(0, 1fr)); }
+  .singles--5 .singles__stage { height: 360px; }
+  .row-edge--wide { width: 7%; }
+  .row-edge__arrow { display: none; }
+}
