@@ -500,6 +500,7 @@
         finished: ['Finished torrents', 'imported if they were not, then removed from qBittorrent; files kept'],
         incomplete: ['.incomplete', 'by its torrent: downloading or finished ones are left; with no torrent, whole entries are imported then deleted, partial and imported ones deleted'],
         stuck: ['Stuck downloads', 'stalled 1 h or under 100 % after 2 h: removed with their partial files, searched again'],
+        folders: ['Other folders', '.downloads as .incomplete; .staging leftovers published into the library; .torrent copies of torrents qBittorrent no longer holds deleted'],
     };
     V.downloads = function () {
         const view = el('view');
@@ -577,14 +578,14 @@
                 const r = await api('/api/v1/downloads/cleanup', { method: 'POST', body: { dryRun, parts }, timeout: 3600000 }).finally(stop);
                 previewed = dryRun ? parts : null;
                 show(r);
-                el('cu-apply').disabled = !dryRun || !(r.counts && (r.counts.finished || r.counts.incomplete || r.counts.stuck));
+                el('cu-apply').disabled = !dryRun || !(r.counts && (r.counts.finished || r.counts.incomplete || r.counts.stuck || r.counts.folders));
                 if (!dryRun) draw();
             } catch (e) { el('cu-out').innerHTML = `<div class="cm-bad">Clean-up failed: ${escapeHtml(e.message)}</div>`; }
             el('cu-preview').disabled = false;
         };
         el('cu-preview').onclick = () => run(true);
         el('cu-apply').onclick = () => {
-            const what = { finished: 'finished torrents leave qBittorrent (files kept)', incomplete: '.incomplete: entries no torrent will finish are imported or deleted', stuck: 'stuck torrents are deleted with their partial files and searched again' };
+            const what = { finished: 'finished torrents leave qBittorrent (files kept)', incomplete: '.incomplete: entries no torrent will finish are imported or deleted', stuck: 'stuck torrents are deleted with their partial files and searched again', folders: '.downloads, .staging and the .torrent copies are cleaned the same way' };
             if (!confirm(`Apply the clean-up?\n\n${(previewed || []).map(p => `• ${what[p]}`).join('\n')}`)) return;
             run(false);
         };

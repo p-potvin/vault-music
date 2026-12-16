@@ -205,6 +205,15 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
     request fails instead. A request whose other release is downloading normally is left to it. A request that is
     already done or failed: the torrent is removed with its partial files, and the request is left as it is. A *stuck* torrent no request owns (added by hand) is listed only; a finished
     one goes through **finished** above.
+  - **folders** (1.38.0, Tue 15 Dec 2026; operator: "cleanup the folders .torrents, .downloaded, .incomplete,
+    .finished and .staging, twice a day, just before the builds"): `.downloads` entries as `.incomplete` (an
+    unclaimed one, untouched 1 h: deleted when already imported, imported then deleted when whole); `.staging`
+    leftovers (untouched 1 h, no import running) published into the library (`publishStaged`, a library copy never
+    overwritten) then rescanned; `.torrents` / `.finished` (qBittorrent's copies of the .torrent files) deleted when
+    qBittorrent no longer holds that info hash, any category (`torrentHashes`: SHA-1 / SHA-256 of the raw info dict).
+    The **Download Folders Clean-up** runnable (vault-runnables 92, `service/run-cleanup.ps1`, daily 05:30 and 17:30,
+    before vault-raggae's Taste Pages Build) runs every part, applied; `-DryRun` lists. First dry run (Tue 15 Dec
+    2026): 135 imported `.downloads` folders (~6.5 GB), 2,087 stale .torrent copies.
 - The Downloads tab: "Preview clean-up", then "Apply" (asks first). The qBittorrent list is folded with its count. The
   finished imports are listed at the bottom of Catalog Matching.
 - `GET /api/v1/requests?limit=50&offset=0`: newest first, with `total`. The Requests tab loads 50 more as it scrolls.

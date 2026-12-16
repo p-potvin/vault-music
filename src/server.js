@@ -108,7 +108,7 @@ apiRouter.use(['/tracks', '/app/library'], async (req, res, next) => {
     if (libraryService.lastScanTime) return next();
     res.set('Retry-After', '30').status(503).json({ error: 'indexing the music library, try again shortly', indexing: true });
 });// Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
-const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression });
+const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression, downloadsDir: config.DOWNLOADS_DIR, stagingDir: config.MUSIC_STAGING_DIR });
 apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup, libraryService, qbit }));
 // Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
 const catalogJobs = new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() });

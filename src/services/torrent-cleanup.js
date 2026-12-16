@@ -20,6 +20,15 @@
  *      that release (`reject`: kept out of the next search); after MAX_STUCK_RETRIES the request is failed instead of
  *      looping. A request whose other release is downloading normally is left to it. A torrent no request owns (added
  *      by hand) is listed, not removed.
+ *   4. Folders (operator, Tue 15 Dec 2026: "cleanup the folders twice a day, just before the builds"; the "Download
+ *      Folders Clean-up" runnable at 05:30 and 17:30 runs every part):
+ *        - .downloads: an entry no torrent claims, untouched for STALLED_MS, as .incomplete above (a finished torrent
+ *          removed with its files kept leaves them here: imported, they are deleted);
+ *        - .staging: a folder untouched for STALLED_MS while no import runs is a crash mid-publish: its processed
+ *          songs are published into the library (publishStaged: a song the library has is never overwritten), then
+ *          the library is rescanned; an empty one is removed;
+ *        - .torrents / .finished (qBittorrent's copies of the .torrent files): a copy whose torrent qBittorrent no
+ *          longer holds (any category) and untouched for STALLED_MS is deleted; one that does not parse is left.
  *
  * qBittorrent's instance is shared with vault-streaming: only category `music` is touched. A torrent with no category
  * whose files go to the music folder was added by hand: it is given category `music` first (adoptHandAdded), then
@@ -29,16 +38,62 @@
  * long run (imports compress whole albums) is not silent until it ends.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const { isComplete } = require('./qbit-client');
 const { requestOf, ownedPaths, isOwned, AUDIO, IMPORTED_TAG } = require('./triage-service');
+const { publishStaged } = require('./finish-service');
+const { rescanOf } = require('./library-service');
 
 const STALLED_MS = 60 * 60 * 1000;            // no activity for 1 h
 const UNFINISHED_MS = 2 * 60 * 60 * 1000;     // under 100 % 2 h after it was added
 const MAX_STUCK_RETRIES = 2;
-const PARTS = ['finished', 'incomplete', 'stuck'];
+const PARTS = ['finished', 'incomplete', 'stuck', 'folders'];
+
+/**
+ * The info hashes of a .torrent file: { v1 (SHA-1 of the bencoded info dict), v2 (SHA-256) }, or null when it does
+ * not parse. Only the top-level dict is walked; the info value is hashed as its raw bytes.
+ */
+function torrentHashes(buf) {
+    const num = (from, to) => {
+        const s = buf.toString('ascii', from, to);
+        if (!/^-?\d+$/.test(s)) throw new Error('bad bencode');
+        return parseInt(s, 10);
+    };
+    const skip = (j) => {
+        const c = buf[j];
+        if (c === 0x69) { const e = buf.indexOf(0x65, j); if (e < 0) throw new Error('bad bencode'); num(j + 1, e); return e + 1; }
+        if (c === 0x6c || c === 0x64) {
+            j++;
+            while (buf[j] !== 0x65) { if (j >= buf.length) throw new Error('bad bencode'); j = skip(j); }
+            return j + 1;
+        }
+        const colon = buf.indexOf(0x3a, j);
+        if (colon < 0) throw new Error('bad bencode');
+        const end = colon + 1 + num(j, colon);
+        if (end > buf.length) throw new Error('bad bencode');
+        return end;
+    };
+    try {
+        if (buf[0] !== 0x64) return null;
+        let i = 1;
+        while (i < buf.length && buf[i] !== 0x65) {
+            const colon = buf.indexOf(0x3a, i);
+            if (colon < 0) return null;
+            const kEnd = colon + 1 + num(i, colon);
+            const key = buf.toString('latin1', colon + 1, kEnd);
+            const vEnd = skip(kEnd);
+            if (key === 'info') {
+                const info = buf.subarray(kEnd, vEnd);
+                return { v1: crypto.createHash('sha1').update(info).digest('hex'), v2: crypto.createHash('sha256').update(info).digest('hex') };
+            }
+            i = vEnd;
+        }
+    } catch (_) { /* not bencode */ }
+    return null;
+}
 const ACTIVE = new Set(['queued', 'searching', 'downloading', 'waiting']);
 
 // the form isOwned compares (triage-service: normalized, no trailing separator, lower case)
@@ -156,13 +211,18 @@ function stuckReason(t, now = Date.now()) {
 }
 
 class TorrentCleanup {
-    constructor({ qbit, finishService, requestService, compression, incompleteDir = path.join(config.MUSIC_DIR, '.incomplete'), outcomesPath } = {}) {
+    constructor({ qbit, finishService, requestService, compression, incompleteDir = path.join(config.MUSIC_DIR, '.incomplete'), outcomesPath, downloadsDir, stagingDir, exportDirs } = {}) {
         this.outcomesPath = outcomesPath !== undefined ? outcomesPath : (finishService && finishService.outcomesPath) || null;
         this.qbit = qbit;
         this.finish = finishService;
         this.requests = requestService;
         this.compression = compression;
         this.incompleteDir = incompleteDir;
+        // the other download folders sit beside .incomplete unless given (the tests' own folder never reaches G:)
+        const root = path.dirname(incompleteDir);
+        this.downloadsDir = downloadsDir || path.join(root, '.downloads');
+        this.stagingDir = stagingDir || path.join(root, '.staging');
+        this.exportDirs = exportDirs || [path.join(root, '.torrents'), path.join(root, '.finished')];
         this.running = false;
         this.progress = { running: false, startedAt: null, dryRun: true, lines: [], done: null };
     }
@@ -209,7 +269,7 @@ class TorrentCleanup {
             const torrents = listed.map(t => (adopted.has(t) ? { ...t, category: 'music', tags: [t.tags, MANUAL_TAG].filter(Boolean).join(', ') } : t));
             const music = torrents.filter(t => t.category === 'music');
             const requests = (this.requests && this.requests.requests) || [];
-            const out = { dryRun, parts: [...want], finished: [], incomplete: [], stuck: [] };
+            const out = { dryRun, parts: [...want], finished: [], incomplete: [], stuck: [], folders: [] };
             this._log(`${torrents.length} torrent(s), ${music.length} in category music`);
             if (want.has('finished')) {
                 const done = music.filter(x => isComplete(x) || (x.progress || 0) >= 1);
@@ -218,6 +278,13 @@ class TorrentCleanup {
             }
             if (want.has('incomplete')) out.incomplete = await this._incomplete(torrents, dryRun, now, want.has('stuck'));
             if (want.has('stuck')) out.stuck = await this._stuck(music, requests, dryRun, now);
+            if (want.has('folders')) {
+                out.folders = [
+                    ...await this._loose(this.downloadsDir, 'folders', torrents, dryRun, now, want.has('stuck')),
+                    ...await this._staging(dryRun, now),
+                    ...this._exports(torrents, dryRun, now),
+                ];
+            }
             out.counts = Object.fromEntries(PARTS.map(k => [k, out[k].length]));
             const errors = PARTS.reduce((n, k) => n + out[k].filter(i => i.error).length, 0);
             this._log(`${dryRun ? 'Dry run done' : 'Done'}: ${PARTS.map(k => `${out.counts[k]} ${k}`).join(', ')}${errors ? `, ${errors} error(s)` : ''}`);
@@ -260,10 +327,16 @@ class TorrentCleanup {
     }
 
     async _incomplete(torrents, dryRun, now = Date.now(), stuckToo = false) {
+        return this._loose(this.incompleteDir, 'incomplete', torrents, dryRun, now, stuckToo);
+    }
+
+    /** Entries of a download folder (.incomplete, .downloads) by their torrent's state; unclaimed ones see the header. */
+    async _loose(dir, part, torrents, dryRun, now = Date.now(), stuckToo = false) {
         let names = [];
-        try { names = fs.readdirSync(this.incompleteDir); } catch (_) { return []; }
+        try { names = fs.readdirSync(dir); } catch (_) { return []; }
         names = names.filter(n => !/^\.([a-f0-9]{40}|[a-f0-9]{64})\.parts$/i.test(n));     // qBittorrent's own piece files
-        this._log(`.incomplete: ${names.length} entr${names.length === 1 ? 'y' : 'ies'}`);
+        const label = path.basename(dir);
+        this._log(`${label}: ${names.length} entr${names.length === 1 ? 'y' : 'ies'}`);
         const imported = this._importedPaths();
         const out = [];
         const remove = (item, why) => {
@@ -273,8 +346,8 @@ class TorrentCleanup {
             }
         };
         for (const name of names) {
-            const p = path.join(this.incompleteDir, name);
-            const item = { part: 'incomplete', path: p, name };
+            const p = path.join(dir, name);
+            const item = { part, path: p, name: part === 'incomplete' ? name : `${label}\\${name}` };
             out.push(item);
             const owner = torrents.find(t => isOwned(p, ownedPaths([t])));
             if (owner) {
@@ -307,7 +380,7 @@ class TorrentCleanup {
                 this._item(item);
                 continue;
             }
-            this._log(`.incomplete: ${name} — reading ${songs.length} file(s)…`);
+            this._log(`${label}: ${name} — reading ${songs.length} file(s)…`);
             // Tue 08 Dec 2026: 12 never-written FLACs (zeros where qBittorrent set the room aside) each held ffprobe
             // until its 60 s timeout, one after the other. A file that starts with zeros is partial without asking
             // ffprobe; the others are read 4 at a time, 20 s at most each.
@@ -345,7 +418,7 @@ class TorrentCleanup {
             item.action = `import ${songs.length} song(s), then delete`;
             if (!dryRun) {
                 try {
-                    this._log(`.incomplete: ${name} — importing ${songs.length} song(s)…`);
+                    this._log(`${label}: ${name} — importing ${songs.length} song(s)…`);
                     const r = await this.finish.importLoose([p], { name });
                     const i = r.imported || {};
                     item.result = `imported ${i.scanned || 0} file(s), ${i.errors || 0} error(s)`;
@@ -359,6 +432,72 @@ class TorrentCleanup {
                 }
             }
             this._item(item);
+        }
+        return out;
+    }
+
+    /** .staging leftovers (a crash mid-publish): published into the library once untouched and no import runs. */
+    async _staging(dryRun, now = Date.now()) {
+        let names = [];
+        try { names = fs.readdirSync(this.stagingDir); } catch (_) { return []; }
+        this._log(`.staging: ${names.length} entr${names.length === 1 ? 'y' : 'ies'}`);
+        const out = [];
+        const importing = Boolean(this.finish && this.finish.inFlight && this.finish.inFlight.size);
+        const libraryRoot = (this.finish && this.finish.libraryRoot) || path.dirname(this.stagingDir);
+        let published = 0;
+        for (const name of names) {
+            const p = path.join(this.stagingDir, name);
+            const item = { part: 'folders', path: p, name: `.staging\\${name}` };
+            out.push(item);
+            const idle = now - newestMtime(p);
+            if (idle < STALLED_MS) item.action = `leave: written ${Math.max(0, Math.round(idle / 60000))} min ago`;
+            else if (importing) item.action = 'leave: an import is running (it may own this folder)';
+            else {
+                const songs = audioUnder(p).length;
+                item.action = songs ? `publish ${songs} song(s) into the library (a song already there is kept)` : 'delete: nothing left to publish';
+                if (!dryRun) {
+                    try {
+                        if (songs) { publishStaged(p, libraryRoot); published += songs; item.result = `published ${songs} song(s)`; }
+                        else { fs.rmSync(p, { recursive: true, force: true }); item.result = 'deleted'; }
+                    } catch (err) { item.error = err.message.slice(0, 300); }
+                }
+            }
+            this._item(item);
+        }
+        if (published && this.finish && this.finish.libraryService) {
+            try { await rescanOf(this.finish.libraryService); } catch (err) { this._log(`.staging: rescan failed: ${err.message}`); }
+        }
+        return out;
+    }
+
+    /** qBittorrent's .torrent copies whose torrent it no longer holds (any category), untouched for STALLED_MS. */
+    _exports(torrents, dryRun, now = Date.now()) {
+        const held = new Set();
+        for (const t of torrents) for (const h of [t.hash, t.infohash_v1, t.infohash_v2]) if (h) held.add(String(h).toLowerCase());
+        const out = [];
+        for (const dir of this.exportDirs) {
+            let names = [];
+            try { names = fs.readdirSync(dir).filter(n => /\.torrent$/i.test(n)); } catch (_) { continue; }
+            const label = path.basename(dir);
+            let kept = 0;
+            let gone = 0;
+            for (const name of names) {
+                const p = path.join(dir, name);
+                let st;
+                try { st = fs.statSync(p); } catch (_) { continue; }
+                if (now - st.mtimeMs < STALLED_MS) { kept++; continue; }
+                let hashes = null;
+                try { hashes = torrentHashes(fs.readFileSync(p)); } catch (_) { /* unreadable */ }
+                if (!hashes) { out.push(this._item({ part: 'folders', path: p, name: `${label}\\${name}`, action: 'leave: not a .torrent file that parses' })); continue; }
+                if (held.has(hashes.v1) || held.has(hashes.v2) || held.has(hashes.v2.slice(0, 40))) { kept++; continue; }
+                gone++;
+                const item = { part: 'folders', path: p, name: `${label}\\${name}`, action: 'delete: qBittorrent no longer holds this torrent' };
+                if (!dryRun) {
+                    try { fs.rmSync(p, { force: true }); item.result = 'deleted'; } catch (err) { item.error = err.message.slice(0, 300); }
+                }
+                out.push(item);
+            }
+            this._log(`${label}: ${names.length} .torrent file(s), ${gone} for torrents gone, ${kept} kept`);
         }
         return out;
     }
@@ -428,4 +567,4 @@ class TorrentCleanup {
     }
 }
 
-module.exports = { TorrentCleanup, startsBlank, isHandAdded, adoptHandAdded, MANUAL_TAG, stuckReason, PARTS, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };
+module.exports = { TorrentCleanup, torrentHashes, startsBlank, isHandAdded, adoptHandAdded, MANUAL_TAG, stuckReason, PARTS, STALLED_MS, UNFINISHED_MS, MAX_STUCK_RETRIES };

@@ -97,7 +97,7 @@ async function main() {
 
     // dry run: everything listed, nothing touched
     const dry = await cleanup.run({ dryRun: true, now: NOW });
-    assert.deepStrictEqual(dry.counts, { finished: 4, incomplete: 10, stuck: 5 });
+    assert.deepStrictEqual(dry.counts, { finished: 4, incomplete: 10, stuck: 5, folders: 0 });
     assert.deepStrictEqual([removed, finished, loose, triaged], [[], [], [], []], 'a dry run changes nothing');
     const act = (part, name) => dry[part].find(i => i.name === name).action;
     assert.match(act('finished', 'Imported'), /^remove from qBittorrent, keep the files/);
@@ -121,7 +121,7 @@ async function main() {
     assert.strictEqual(prog.running, false);
     assert.match(prog.lines[0].text, /^Dry run: finished, incomplete, stuck/);
     assert.ok(prog.lines.some(l => /^incomplete: Half Album — delete: no torrent will finish it/.test(l.text)), 'each item is a line');
-    assert.match(prog.lines[prog.lines.length - 1].text, /^Dry run done: 4 finished, 10 incomplete, 5 stuck$/);
+    assert.match(prog.lines[prog.lines.length - 1].text, /^Dry run done: 4 finished, 10 incomplete, 5 stuck, 0 folders$/);
     assert.deepStrictEqual(cleanup.progressSince(prog.next).lines, [], 'nothing new after next');
     // when Stuck is not ticked, the entry of a stuck torrent says so
     const noStuck = await cleanup.run({ dryRun: true, now: NOW, parts: ['incomplete'] });
@@ -180,6 +180,64 @@ async function main() {
     assert.ok(!isHandAdded({ category: 'movies', save_path: path.join(music, '.downloads') }, music), 'a category is never changed');
     assert.ok(!isHandAdded({ category: '', save_path: `${music}-films` }, music), 'a folder whose name starts the same is not inside');
     assert.ok(!isHandAdded({ category: '', save_path: 'D:/Films' }, music));
+
+    // ── folders: .downloads, .staging, the .torrent copies ──
+    {
+        const { torrentHashes } = require('../src/services/torrent-cleanup');
+        const froot = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-folders-'));
+        const fput = (rel, body = 'audio') => { const p = path.join(froot, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, body); return p; };
+        const info = Buffer.from('d6:lengthi5e4:name3:abc12:piece lengthi16384e6:pieces0:e');
+        const tfile = () => Buffer.concat([Buffer.from('d8:announce3:x:y4:info'), info, Buffer.from('e')]);
+        const held = require('crypto').createHash('sha1').update(info).digest('hex');
+        assert.deepStrictEqual(torrentHashes(tfile()).v1, held, 'the info hash is the SHA-1 of the raw info dict');
+        assert.strictEqual(torrentHashes(Buffer.from('not bencode')), null);
+        fput('.torrents/Held.torrent', tfile());
+        fput('.torrents/Gone.torrent', Buffer.concat([Buffer.from('d4:info'), Buffer.from('d4:name5:othere'), Buffer.from('e')]));
+        fput('.finished/Broken.torrent', 'garbage');
+        fput('.finished/Fresh.torrent', Buffer.from('d4:infod4:name3:newee'));
+        fput('.downloads/Imported Album/01 a.flac');
+        fput('.downloads/Whole Album/01 a.flac');
+        fput('.downloads/Seeding/01 a.flac');
+        fput('.staging/abc123/Artist/Album/01 a.m4a');
+        fs.mkdirSync(path.join(froot, '.staging', 'empty'), { recursive: true });
+        fput('Artist/Album/keep.m4a', 'library');
+        const age2 = (p) => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); if (e.isDirectory()) age2(f); fs.utimesSync(f, old, old); } };
+        age2(froot);
+        const fresh2 = new Date(NOW - 60e3);
+        fs.utimesSync(path.join(froot, '.finished', 'Fresh.torrent'), fresh2, fresh2);
+        const fout = path.join(froot, 'outcomes.jsonl');
+        fs.writeFileSync(fout, `${JSON.stringify({ contentPath: path.join(froot, '.downloads', 'Imported Album'), imported: { scanned: 1, errors: 0 } })}\n`);
+        const ftorrents = [{ hash: held, name: 'Held', category: 'music', state: 'uploading', progress: 1, content_path: path.join(froot, '.downloads', 'Seeding'), tags: 'vm-imported' }];
+        const floose = [];
+        const fFinish = { inFlight: new Set(), libraryRoot: froot, async importLoose(s, { name }) { floose.push(name); return { imported: { scanned: 1, errors: 0 } }; } };
+        const fc = new TorrentCleanup({ qbit: { async torrents() { return ftorrents; } }, finishService: fFinish, requestService: { requests: [] }, compression, incompleteDir: path.join(froot, '.incomplete'), outcomesPath: fout });
+        const fdry = await fc.run({ dryRun: true, now: NOW, parts: ['folders'] });
+        const fact = (name) => (fdry.folders.find(i => i.name === name) || {}).action;
+        assert.match(fact('.downloads\\Imported Album'), /^delete: no torrent, already imported/);
+        assert.strictEqual(fact('.downloads\\Whole Album'), 'import 1 song(s), then delete');
+        assert.match(fact('.downloads\\Seeding'), /^leave: its torrent is finished/);
+        assert.match(fact('.staging\\abc123'), /^publish 1 song/);
+        assert.strictEqual(fact('.staging\\empty'), 'delete: nothing left to publish');
+        assert.strictEqual(fact('.torrents\\Gone.torrent'), 'delete: qBittorrent no longer holds this torrent');
+        assert.strictEqual(fact('.torrents\\Held.torrent'), undefined, "a held torrent's copy is not listed");
+        assert.strictEqual(fact('.finished\\Fresh.torrent'), undefined, 'a copy written within the hour is not listed');
+        assert.match(fact('.finished\\Broken.torrent'), /^leave: not a \.torrent/);
+        fFinish.inFlight.add('x');
+        const busy = await fc.run({ dryRun: true, now: NOW, parts: ['folders'] });
+        assert.match(busy.folders.find(i => i.name === '.staging\\abc123').action, /^leave: an import is running/);
+        fFinish.inFlight.clear();
+        const fdone = await fc.run({ dryRun: false, now: NOW, parts: ['folders'] });
+        assert.ok(!fdone.folders.some(i => i.error), 'no error');
+        assert.ok(fs.existsSync(path.join(froot, 'Artist', 'Album', '01 a.m4a')), 'the staged song is published into the library');
+        assert.ok(!fs.existsSync(path.join(froot, '.staging', 'abc123')) && !fs.existsSync(path.join(froot, '.staging', 'empty')));
+        assert.ok(!fs.existsSync(path.join(froot, '.torrents', 'Gone.torrent')));
+        for (const kept of ['.torrents/Held.torrent', '.finished/Fresh.torrent', '.finished/Broken.torrent', '.downloads/Seeding/01 a.flac', 'Artist/Album/keep.m4a']) {
+            assert.ok(fs.existsSync(path.join(froot, kept)), `${kept} kept`);
+        }
+        assert.ok(!fs.existsSync(path.join(froot, '.downloads', 'Imported Album')) && !fs.existsSync(path.join(froot, '.downloads', 'Whole Album')));
+        assert.deepStrictEqual(floose, ['Whole Album']);
+        fs.rmSync(froot, { recursive: true, force: true });
+    }
 
     // one clean-up at a time
     cleanup.running = true;
