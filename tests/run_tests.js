@@ -20,6 +20,7 @@ const testSuites = [
     { name: 'Taste Profile Relay', script: 'tests/taste_relay_test.js' },
     { name: 'Library Delete', script: 'tests/library_delete_test.js' },
     { name: 'Finish: Staging and No Seeding', script: 'tests/finish_staging_test.js' },
+    { name: 'Finish: Seed After Import, Sweep Leftovers', script: 'tests/finish_seed_test.js' },
     { name: 'Search Relay', script: 'tests/search_relay_test.js' },
     { name: 'Web App Routes', script: 'tests/app_routes_test.js' },
     { name: 'Playlist Covers', script: 'tests/playlist_cover_test.js' },

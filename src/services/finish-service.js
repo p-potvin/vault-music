@@ -22,6 +22,10 @@
  * seeding (a seeding torrent holds its files open). A torrent whose extras are only embedded (`importExtras: false`)
  * still waits for them, through cleanup().
  *
+ * Operator, Wed 16 Dec 2026: removeAfterImport is off by default again (REMOVE_AFTER_IMPORT=true turns it back on): a
+ * torrent keeps seeding from G:\Music\.downloads once its songs are in the library. The "Download Folders Clean-up"
+ * runnable (torrent-cleanup.js) takes it out of qBittorrent once it is done seeding, and deletes what it left there.
+ *
  * Without removeAfterImport: once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
  * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept. It first waits for the
  * torrent's extras to be embedded, posting the missing ones again once a day, for up to 4 days from completion.

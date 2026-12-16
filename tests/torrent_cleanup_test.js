@@ -101,7 +101,7 @@ async function main() {
     assert.deepStrictEqual([removed, finished, loose, triaged], [[], [], [], []], 'a dry run changes nothing');
     const act = (part, name) => dry[part].find(i => i.name === name).action;
     assert.match(act('finished', 'Imported'), /^remove from qBittorrent, keep the files/);
-    assert.match(act('finished', 'Not imported'), /^import, then remove/);
+    assert.match(act('finished', 'Not imported'), /^import, then leave it seeding/, 'stalledUP is still seeding (operator, Wed 16 Dec 2026)');
     assert.strictEqual(act('incomplete', 'Whole Album'), 'import 2 song(s), then delete');
     assert.match(act('incomplete', 'Half Album'), /^delete: no torrent will finish it: 1 of 2 file\(s\) do not read/);
     assert.match(act('incomplete', 'Downloading'), /^leave: still downloading \(50 %, downloading\)/);
@@ -156,7 +156,6 @@ async function main() {
         [H('1'), true],    // stuck, its sibling goes on
         [H('4'), true],    // leftover of a completed request
         [H('a'), false],   // imported: files kept
-        [H('b'), false],   // imported now: files kept
         [H('6'), false],   // added by hand, imported now: files kept
         [H('f'), true],    // stuck the third time
     ].sort(), 'the lost race was removed by claimFinished; "by hand" left; reject removes its own torrent');
