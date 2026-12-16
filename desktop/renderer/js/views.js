@@ -758,69 +758,91 @@
             view.insertAdjacentHTML('beforeend', `<div class="empty">${why}<br><small class="muted">vault-raggae's Taste Pages Build makes them from the listening history.</small></div>`);
             return;
         }
-        // albums as squares, songs that are not singles in the Single songs carousel (operator, Tue 15 Dec 2026)
+        // rows of squares: albums (singles and EPs are albums) and made-up playlists, mixed (operator, Tue 15 Dec 2026)
         const albums = new Map(albumGroups(LIB.items).map(a => [a.key, a]));
-        const rows = [];
-        const pool = [];
         for (const s of secs) {
-            if (s.items.some(it => it.kind === 'release')) { rows.push({ s, cards: s.items.map(it => V.releaseCard(it, { context: page })) }); continue; }
-            const cards = [];
-            const fill = [];
-            const singles = [];
             const seen = new Set();
-            const square = (it, single) => {
-                const song = libSong(it);
-                const key = song ? `album:${albumKeyOf(song)}` : `rel:${normKey(it.artist)}|${normKey(it.album)}`;
-                if (seen.has(key) || !(it.album || single)) return null;
-                seen.add(key);
-                const a = song && albums.get(key);
-                return a ? card({ key: a.key, name: a.name, sub: a.artist, items: a.items })
-                    : V.releaseCard({ title: it.album || it.title, artist: it.artist, type: single ? 'Single' : '',
-                        cover: it.release_mbid ? `https://coverartarchive.org/release/${it.release_mbid}/front-250` : null }, { context: page });
-            };
+            const cards = [];
             for (const it of s.items) {
-                if (isSingle(it)) { singles.push(it); const c = square(it, true); if (c) cards.push(c); continue; }
-                pool.push(it);                        // a song that is not a single: the carousel
-                fill.push(it);
+                const c = tasteSquare(it, page, albums, seen);
+                if (c) cards.push(c);
             }
-            // a section of album songs (vault-raggae builds songs, not singles, today): the row shows the albums they
-            // are on, the songs themselves stay in the carousel; a row of one or two squares reads as a gap
-            for (const it of fill) { if (cards.length >= 8) break; const c = square(it, false); if (c) cards.push(c); }
-            if (cards.length >= 3) rows.push({ s, cards });
-            else pool.push(...singles);
-        }
-        const songs = [];
-        const had = new Set();
-        for (const it of pool) {
-            const k = it.vw_id || it.recording_mbid || `${normKey(it.artist)}|${normKey(it.title)}`;
-            if (had.has(k)) continue;
-            had.add(k);
-            songs.push(it);
-        }
-        // the carousel is the 2nd or 3rd row, drawn once per visit (kept with the draw, so Back shows the same page)
-        if (data._singlesAt == null) data._singlesAt = Math.random() < 0.5 ? 1 : 2;
-        rows.forEach((r, i) => {
-            if (i === data._singlesAt && songs.length) view.appendChild(singlesCarousel(songs, page));
+            if (!cards.length) continue;
             const h = document.createElement('h2');
             h.className = 'section-title section-title--link';
-            h.title = `Open "${r.s.title}" whole (${r.s.total || r.s.items.length})`;
-            h.innerHTML = `${escapeHtml(r.s.title)} <span class="section-title__more">${icon('chevron-right', 14)}</span>`;
-            h.addEventListener('click', () => openSection(page, r.s));
+            h.title = `Open "${s.title}" whole (${s.total || s.items.length})`;
+            h.innerHTML = `${escapeHtml(s.title)} <span class="section-title__more">${icon('chevron-right', 14)}</span>`;
+            h.addEventListener('click', () => openSection(page, s));
             view.appendChild(h);
             const g = document.createElement('div');
             g.className = 'grid grid--row';
-            r.cards.forEach(c => g.appendChild(c));
+            cards.forEach(c => g.appendChild(c));
             view.appendChild(g);
             edgeRow(g);
-        });
-        if (songs.length && rows.length <= data._singlesAt) view.appendChild(singlesCarousel(songs, page));
+        }
     }
 
-    /** A single: its release is named after it ("Let It Go" on "Let It Go - Single"), how singles are titled. */
-    function isSingle(it) {
-        const strip = (v) => String(v || '').replace(/\s*[-–:([]\s*(single|(feat|ft|with)\.?\s[^)\]]*)\s*[)\]]?\s*$/i, '');
-        const a = normKey(strip(it.album));
-        return !!a && a === normKey(strip(it.title));
+    const caa = (mbid) => (mbid ? `https://coverartarchive.org/release/${mbid}/front-250` : null);
+
+    /** One square of a taste row: a playlist, a library album, or a release (album, EP, single) that may not be here
+     *  yet. A song alone (a build from before albums and playlists) shows as its album. `seen` drops repeats. */
+    function tasteSquare(it, page, albums, seen = new Set()) {
+        if (it.kind === 'playlist') {
+            if (seen.has(`pl:${it.id}`)) return null;
+            seen.add(`pl:${it.id}`);
+            return playlistCard(it, page);
+        }
+        const song = it.kind === 'album' ? (it.vw_ids || []).map(v => LIB.byVw.get(v)).find(Boolean) : libSong(it);
+        const a = song && albums.get(`album:${albumKeyOf(song)}`);
+        const title = it.kind === 'album' || it.kind === 'release' ? it.title : it.album;
+        const key = a ? a.key : `rel:${normKey(it.artist)}|${normKey(title)}`;
+        if (!title || seen.has(key)) return null;
+        seen.add(key);
+        if (a) return card({ key: a.key, name: a.name, sub: a.artist, items: a.items });
+        return V.releaseCard({ ...it, title, cover: it.cover || caa(it.release_mbid) }, { context: page });
+    }
+
+    /** A made-up playlist (vault-raggae: 30 songs around one idea) as a song list: songs not here are greyed out. */
+    function openTastePlaylist(page, pl) {
+        const key = `taste:${page}:${normKey(pl.id || pl.title)}`;
+        LIB.dynamic.set(key, { name: pl.title, kind: [TASTE[page].name, pl.description, `${(pl.songs || []).length} songs`].filter(Boolean).join(' · '),
+            nav: page, raw: (pl.songs || []).map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
+        return key;
+    }
+
+    /** A playlist square: an album's look, its cover a collage of its songs or the abstract art. A click opens it (a
+     *  mouse click never plays); a double click plays it; right-click: Play, Shuffle, Play Next / Later, Save. */
+    function playlistCard(pl, page) {
+        const songs = (pl.songs || []).map(libSong).filter(Boolean);
+        const key = `taste:${page}:${normKey(pl.id || pl.title)}`;
+        const c = document.createElement('div');
+        c.className = 'card card--playlist';
+        const n = (pl.songs || []).length;
+        const missing = n - songs.length;
+        const meta = escapeHtml(`Playlist · ${n} songs`) + (missing ? ` · <span title="Being fetched for this playlist">${missing} coming</span>` : '');
+        c.innerHTML = `<div class="card__art">${Tracks.coverHtml(key, songs, pl.title, false)}${overlay(pl.title, pl.description || '', meta)}</div>`;
+        c.title = pl.description || pl.title;
+        const open = () => App.open(openTastePlaylist(page, pl));
+        const play = (shuffle = false) => {
+            if (!songs.length) { showToast('None of these songs is in the library yet'); return; }
+            const list = shuffle ? songs.slice().sort(() => Math.random() - 0.5) : songs;
+            window.playAudio(list[0], list, 0);
+        };
+        c.addEventListener('click', open);
+        c.addEventListener('dblclick', (e) => { e.preventDefault(); play(); });
+        c.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const has = songs.length > 0;
+            showMenu(e, [{ heading: pl.title },
+                { label: 'Play', icon: 'play', disabled: !has, onClick: () => play() },
+                { label: 'Shuffle', icon: 'shuffle', disabled: !has, onClick: () => play(true) },
+                { label: 'Play Next', icon: 'skip-forward', disabled: !has, onClick: () => { Player.playNext(songs); showToast(`"${pl.title}" plays next`); } },
+                { label: 'Play Later', icon: 'list', disabled: !has, onClick: () => { Player.playLater(songs); showToast(`"${pl.title}" added to the queue`); } },
+                'sep',
+                { label: `Open (${n} songs)`, icon: 'chevron-right', onClick: open },
+                { label: 'Save as Playlist…', icon: 'plus', disabled: !has, onClick: () => Tracks.createPlaylist(pl.title, songs) }]);
+        });
+        return c;
     }
 
     // ── row edges instead of horizontal scrollbars (operator, Tue 15 Dec 2026) ──
@@ -905,121 +927,12 @@
     }
     V.edgeRow = edgeRow;
 
-    // ── Single songs: a carousel of pages of 2 columns x 4 or 5 songs; the page in view takes the middle 60 %, a third
-    //    of each neighbour shows in the 20 % either side and fades out (operator, Tue 15 Dec 2026) ──
-    function singlesCarousel(all, page) {
-        const per = all.length >= 30 ? 10 : 8;
-        const items = all.slice(0, per * 3);
-        const pages = [];
-        for (let i = 0; i < items.length; i += per) pages.push(items.slice(i, i + per));
-        const n = pages.length;
-        const box = document.createElement('section');
-        box.className = 'singles' + (per === 10 ? ' singles--5' : '');
-        box.innerHTML = `<h2 class="section-title">Single songs <small>${items.length}</small></h2><div class="singles__stage"></div>`;
-        const stage = box.querySelector('.singles__stage');
-        const playable = () => items.map(libSong).filter(Boolean);
-        const els = pages.map((p) => {
-            const pg = document.createElement('div');
-            pg.className = 'singles__page';
-            p.forEach(it => pg.appendChild(singleRow(it, playable, page)));
-            stage.appendChild(pg);
-            return pg;
-        });
-        // with three pages the one in view starts in the middle, so there is one on each side
-        let cur = n >= 3 ? 1 : 0;
-        let L = null, R = null;
-        const place = (animate) => {
-            els.forEach((pg, i) => {
-                let off = i - cur;
-                if (n >= 3) { if (off > n / 2) off -= n; if (off < -n / 2) off += n; }
-                const was = pg.dataset.off == null ? off : Number(pg.dataset.off);
-                pg.style.transition = animate && Math.abs(was - off) <= 1 ? '' : 'none';   // the page that wraps jumps
-                pg.style.setProperty('--off', off);              // left: calc(side + off * page width), in style.css
-                pg.style.visibility = Math.abs(off) > 1 ? 'hidden' : '';
-                pg.classList.toggle('is-current', off === 0);
-                pg.dataset.off = off;
-            });
-            if (L) {
-                const wrapAround = n >= 3;
-                L.classList.toggle('is-on', wrapAround || cur > 0);
-                R.classList.toggle('is-on', wrapAround || cur < n - 1);
-                setTimeout(tint, animate ? 420 : 0);
-            }
-        };
-        const move = (dir) => { cur = n >= 3 ? (cur + dir + n) % n : Math.max(0, Math.min(n - 1, cur + dir)); place(true); };
-        const tint = () => {
-            if (!box.isConnected) return;
-            const r = stage.getBoundingClientRect();
-            const near = (x) => tintAt([...stage.querySelectorAll('.single')], x);
-            setTint(L, near(r.left + r.width * 0.12));
-            setTint(R, near(r.right - r.width * 0.12));
-        };
-        if (n > 1) {
-            L = edgeEl('l', () => move(-1));
-            R = edgeEl('r', () => move(1));
-            L.classList.add('row-edge--wide'); R.classList.add('row-edge--wide');
-            stage.append(L, R);
-            stage.querySelectorAll('img').forEach(i => { if (!i.complete) i.addEventListener('load', () => tint(), { once: true }); });
-        }
-        place(false);
-        return box;
-    }
-
-    /** One song of the carousel: artwork, then title · artist · album on one line. A mouse click opens its album, a
-     *  double click or the play button plays it, a touch plays it; right-click is the song menu. */
-    function singleRow(it, playable, page) {
-        const song = libSong(it);
-        const title = it.title || (song && musicTitleOf(song)) || '?';
-        const artist = it.artist || (song && song.artist) || '';
-        const album = it.album || (song && song.album) || '';
-        const row = document.createElement('div');
-        row.className = 'single' + (song ? '' : ' is-missing');
-        row.innerHTML = `<div class="single__art">${song ? Tracks.coverHtml(`song:${song.id}`, [song], title, false) : ''}
-            ${song ? `<button class="single__play" type="button" title="Play">${icon('play', 16)}</button>` : ''}</div>
-            <div class="single__text" title="${escapeHtml([title, artist, album].filter(Boolean).join(' · '))}"><span class="single__title">${escapeHtml(title)}</span>
-            <span class="single__sub">${escapeHtml(artist)}${album ? ` · ${escapeHtml(album)}` : ''}</span></div>`;
-        if (!song) {
-            const art = row.querySelector('.single__art');
-            const src = it.release_mbid ? `https://coverartarchive.org/release/${it.release_mbid}/front-250` : null;
-            const generated = () => { art.innerHTML = Tracks.coverHtml(null, [], title, false); };
-            if (!src) generated();
-            else {
-                const img = document.createElement('img');
-                img.alt = ''; img.loading = 'lazy'; img.draggable = false; img.crossOrigin = 'anonymous';
-                img.onerror = generated;
-                img.src = src;
-                art.appendChild(img);
-            }
-        }
-        const play = () => { const p = playable(); window.playAudio(song, p, Math.max(0, p.indexOf(song))); };
-        const missingRow = { title, artist, album, missing: true, path: `missing:${it.recording_mbid || title}` };
-        const menu = (e) => {
-            e.preventDefault();
-            if (song) { Tracks.showSongMenu(song, playable(), e); return; }
-            const on = window.NotForMe && NotForMe.has(missingRow, 'song');
-            showMenu(e, [{ heading: title },
-                { label: 'Request this song', icon: 'download', onClick: () => Tracks.requestTrack(missingRow) },
-                ...(window.NotForMe ? ['sep', { label: on ? 'Not for me (undo)' : 'Not for me', icon: 'eye-off', check: on, onClick: () => NotForMe.set(missingRow, 'song', !on) }] : [])]);
-        };
-        let pointer = 'mouse';
-        row.addEventListener('pointerdown', (e) => { pointer = e.pointerType || 'mouse'; });
-        row.addEventListener('contextmenu', menu);
-        const btn = row.querySelector('.single__play');
-        if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); play(); });
-        row.addEventListener('click', (e) => {
-            if (!song) { menu(e); return; }
-            if (pointer === 'touch' || pointer === 'pen') { play(); return; }
-            App.open(`album:${albumKeyOf(song)}`);
-        });
-        row.addEventListener('dblclick', (e) => { if (song && !e.target.closest('.single__play')) play(); });
-        return row;
-    }
-
     V.for_you = () => tastePageView('for_you');
     V.discover = () => tastePageView('discover');
     V.new_releases = () => tastePageView('new_releases');
 
-    /** A section whole (all its items from the latest build): songs as a track list, releases as a grid. */
+    /** A row whole (all its squares from the latest build) as a grid; a section of songs (a build from before albums
+     *  and playlists) as a track list. */
     async function openSection(page, s) {
         let full = s;
         try {
@@ -1027,21 +940,27 @@
             full = (b.sections || []).find(x => x.type === s.type && x.title === s.title) || s;
         } catch (_) { /* the drawn 8 then */ }
         const items = full.items || [];
-        if (items.some(it => it.kind === 'release')) { releaseGrid(page, full); return; }
-        const key = `taste:${page}:${normKey(full.title)}`;
-        LIB.dynamic.set(key, { name: full.title, kind: `${TASTE[page].name} · ${items.length} songs`, nav: page,
-            raw: items.map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
-        App.open(key);
+        if (items.length && items.every(it => it.kind === 'library' || it.kind === 'catalog' || it.kind === 'extra')) {
+            const key = `taste:${page}:${normKey(full.title)}`;
+            LIB.dynamic.set(key, { name: full.title, kind: `${TASTE[page].name} · ${items.length} songs`, nav: page,
+                raw: items.map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
+            App.open(key);
+            return;
+        }
+        squaresGrid(page, full);
     }
 
-    function releaseGrid(page, s) {
+    function squaresGrid(page, s) {
         const view = el('view');
+        const n = (s.items || []).length;
         view.innerHTML = `<div class="row"><button class="btn btn-sm" id="taste-back">${icon('chevron-left', 12)} ${escapeHtml(TASTE[page].name)}</button>
-            <h1 class="view-title grow">${escapeHtml(s.title)}</h1><span class="muted">${s.items.length} releases · right-click to request</span></div>
+            <h1 class="view-title grow">${escapeHtml(s.title)}</h1><span class="muted">${n} albums and playlists · right-click an album to request it</span></div>
             <div class="grid" id="taste-grid"></div>`;
         el('taste-back').onclick = () => App.go(page);
         const grid = el('taste-grid');
-        for (const r of s.items) grid.appendChild(V.releaseCard(r, { context: page }));
+        const albums = new Map(albumGroups(LIB.items).map(a => [a.key, a]));
+        const seen = new Set();
+        for (const it of s.items || []) { const c = tasteSquare(it, page, albums, seen); if (c) grid.appendChild(c); }
     }
 
     /** Art for a card: `src` first, then `fallback`, then a generated cover (the overlay text stays). */

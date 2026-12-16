@@ -550,14 +550,17 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
   where library tracks carry `filePath`: every delete was refused as "outside the library folders" (500); the test's
   stand-ins now use `filePath`. **Lyrics credits** end with "With the help of MusicBrainz & LRCLIB" and "A
   **VaultWares** Presentation".
-- **Taste pages** (views.js `tastePageView`, operator Tue 15 Dec 2026): squares are albums only; a mouse click opens
-  the album page, never plays. A song is a single when its release is named after it (`isSingle`; no release type is
-  stored anywhere): singles are their release's square, other songs go to the **Single songs** carousel
-  (`singlesCarousel`: 24 or 30 songs, pages of 2 columns x 4 or 5, the page in view in the middle 60 %, a third of each
-  neighbour either side fading out; the 2nd or 3rd row, drawn once per visit). A row with fewer than 3 singles is filled
-  with the albums of its other songs (they stay in the carousel too): vault-raggae builds songs, not singles, today.
-  Carousel songs: a mouse click opens the album, a double click or the hover play button plays, a touch plays.
-- **Row ends instead of horizontal scrollbars** (views.js `edgeRow`, every `.grid--row` and the carousel): each end
+- **Taste pages are albums and playlists** (1.39.0, desktop 0.29.0; operator Tue 15 Dec 2026: "singles are albums",
+  "getting recommended one song feels lackluster"; vault-raggae docs/PLAN-20261215-ALBUMS-AND-PLAYLISTS.md). A row is
+  squares (views.js `tasteSquare`): `release` (a MusicBrainz release group, album / EP / single, `V.releaseCard`, cover
+  from the Cover Art Archive by `release_mbid`), `album` (a library album, by its `vw_ids`), `playlist` (30 songs
+  around one idea, `playlistCard`: an album's look, the songs' collage or the abstract cover, "Playlist · N songs · M
+  coming"). Albums and playlists are mixed in the rows; vault-raggae's lone playlists come in a mix row ("Made For You",
+  "Mixes To Explore"). A mouse click opens (the album, the playlist as a song list `taste:<page>:<id>` with the songs
+  not here greyed out), never plays; a double click on a playlist plays it; its menu: Play, Shuffle, Play Next / Later,
+  Open, Save as Playlist. A row title opens the row whole as a grid (`squaresGrid`). A build from before (songs) still
+  shows as its songs' albums. The Single songs carousel and `isSingle` (1.37.0) are gone.
+- **Row ends instead of horizontal scrollbars** (views.js `edgeRow`, every `.grid--row`): each end
   fades into the background tinted with the dominant colour of the picture under it (`dominant()`, canvas; a picture
   that cannot be read leaves the plain fade); a click moves the row. `SETTINGS.rowEdges`: `arrows` (default, chevrons
   on hover) or `glow` (settings menu "Row ends: …", `body.edges-glow`).
