@@ -72,7 +72,7 @@ module.exports = {
     DELETE_AFTER_SEEDING: (process.env.DELETE_AFTER_SEEDING || 'true').toLowerCase() !== 'false',
     // Operator, Wed 09 Dec 2026: no seeding. Once a torrent's songs are in the library it is removed with its files at
     // once (a seeding torrent holds its files open); cleanup() then takes any imported torrent, limits or not.
-    REMOVE_AFTER_IMPORT: (process.env.REMOVE_AFTER_IMPORT || 'true').toLowerCase() !== 'false',
+    REMOVE_AFTER_IMPORT: (process.env.REMOVE_AFTER_IMPORT || 'false').toLowerCase() === 'true',   // operator, Wed 16 Dec 2026: off, imported torrents keep seeding
     // a torrent's songs are processed here (a dot folder: not the library), then its album folders move into the
     // library together once every song is done (same drive: renames)
     MUSIC_STAGING_DIR: process.env.MUSIC_STAGING_DIR || path.join(primaryMusicDir, '.staging'),

@@ -550,6 +550,10 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
   where library tracks carry `filePath`: every delete was refused as "outside the library folders" (500); the test's
   stand-ins now use `filePath`. **Lyrics credits** end with "With the help of MusicBrainz & LRCLIB" and "A
   **VaultWares** Presentation".
+- **Imported torrents keep seeding** (1.40.0; operator Wed 16 Dec 2026): `REMOVE_AFTER_IMPORT` is off by default
+  (`true` restores removal right after import). cleanup() deletes a torrent with its files at its share limits, and
+  `sweepLeftovers` deletes what qBittorrent leaves in `G:\Music\.downloads` when it removes one itself (8082's
+  share limit action is "Remove", which keeps files): imported outcomes only, inside DOWNLOADS_DIR only.
 - **Taste pages are albums and playlists** (1.39.0, desktop 0.29.0; operator Tue 15 Dec 2026: "singles are albums",
   "getting recommended one song feels lackluster"; vault-raggae docs/PLAN-20261215-ALBUMS-AND-PLAYLISTS.md). A row is
   squares (views.js `tasteSquare`): `release` (a MusicBrainz release group, album / EP / single, `V.releaseCard`, cover
