@@ -3,7 +3,10 @@
  * default) lists what each part would do; nothing is deleted without being listed in the result.
  *
  *   1. Finished: every music torrent at 100 % (stoppedUP, stalledUP, ...) is imported first when it was not (the
- *      finish hook), then removed from qBittorrent **keeping its files**. A lost race (another release of the same
+ *      finish hook), then removed from qBittorrent **keeping its files**. One still seeding (uploading, stalledUP,
+ *      queuedUP, forcedUP, checkingUP; operator, Wed 16 Dec 2026: "so i can keep seeding the torrents") is imported
+ *      and left in qBittorrent until it is done seeding (stoppedUP / pausedUP at its share limits, or removed by
+ *      qBittorrent itself, whose leftovers in .downloads part 4 deletes). A lost race (another release of the same
  *      request won) is removed with its files, as the triage does.
  *   2. .incomplete, by what its torrent is doing (Tue 08 Dec 2026: every claimed entry used to be "left", whatever
  *      the torrent's state):
@@ -48,6 +51,8 @@ const { publishStaged } = require('./finish-service');
 const { rescanOf } = require('./library-service');
 
 const STALLED_MS = 60 * 60 * 1000;            // no activity for 1 h
+/** qBittorrent states of a complete torrent that is still seeding: the clean-up imports it and leaves it there. */
+const SEEDING_STATES = new Set(['uploading', 'stalledUP', 'queuedUP', 'forcedUP', 'checkingUP']);
 const UNFINISHED_MS = 2 * 60 * 60 * 1000;     // under 100 % 2 h after it was added
 const MAX_STUCK_RETRIES = 2;
 const PARTS = ['finished', 'incomplete', 'stuck', 'folders'];
@@ -302,7 +307,10 @@ class TorrentCleanup {
     async _finished(t, dryRun, nth = '') {
         const item = { part: 'finished', hash: t.hash, name: t.name, state: t.state };
         const imported = tagsOf(t).includes(IMPORTED_TAG);
-        item.action = imported ? 'remove from qBittorrent, keep the files' : 'import, then remove from qBittorrent (files kept)';
+        const seeding = SEEDING_STATES.has(t.state);
+        if (seeding && imported) { item.action = 'leave: still seeding'; return item; }
+        item.action = seeding ? 'import, then leave it seeding'
+            : imported ? 'remove from qBittorrent, keep the files' : 'import, then remove from qBittorrent (files kept)';
         if (dryRun) return item;
         try {
             if (!imported) {
@@ -318,6 +326,7 @@ class TorrentCleanup {
                 if (i.errors) { item.error = `imported with ${i.errors} error(s): kept in qBittorrent`; return item; }
                 item.imported = i.scanned || 0;
             }
+            if (seeding) { item.result = `imported ${item.imported} file(s), left seeding`; return item; }
             await this.qbit.remove([t.hash], { deleteFiles: false });
             item.result = imported ? 'removed, files kept' : `imported ${item.imported} file(s), removed, files kept`;
         } catch (err) {

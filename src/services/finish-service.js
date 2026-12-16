@@ -23,12 +23,11 @@
  * still waits for them, through cleanup().
  *
  * Operator, Wed 16 Dec 2026: removeAfterImport is off by default again (REMOVE_AFTER_IMPORT=true turns it back on): a
- * torrent keeps seeding from G:\Music\.downloads once its songs are in the library.
+ * torrent keeps seeding from G:\Music\.downloads once its songs are in the library. The "Download Folders Clean-up"
+ * runnable (torrent-cleanup.js) takes it out of qBittorrent once it is done seeding, and deletes what it left there.
  *
  * Without removeAfterImport: once an imported torrent reaches its share limits (qBittorrent's ratio / seeding time; it then stops), cleanup()
- * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept. When qBittorrent removes the
- * torrent itself at its limit (share limit action "Remove", which keeps the files), cleanup() deletes what it left in
- * the downloads folder (sweepLeftovers: imported torrents of the outcomes log that qBittorrent no longer has). It first waits for the
+ * deletes it with its files (DELETE_AFTER_SEEDING): the library copy is the one kept. It first waits for the
  * torrent's extras to be embedded, posting the missing ones again once a day, for up to 4 days from completion.
  *
  * Called by the request poll and by qBittorrent itself ("Run external program on torrent finished" ->
@@ -80,19 +79,8 @@ function publishStaged(stage, libraryRoot, outputs = []) {
     return outputs.map(o => moved.get(path.resolve(o).toLowerCase()) || (inStage(o) ? path.join(libraryRoot, path.relative(stage, o)) : o));
 }
 
-const LEFTOVER_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;   // outcomes older than this are not swept (long gone already)
-
-/** True when `p` is strictly inside `root` (case-insensitive, as on Windows). */
-function isInside(p, root) {
-    if (!p || !root) return false;
-    const a = path.resolve(p).toLowerCase();
-    const b = path.resolve(root).toLowerCase();
-    return a !== b && a.startsWith(b + path.sep);
-}
-
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null, stagingRoot = null, removeAfterImport = false, downloadsDir = config.DOWNLOADS_DIR } = {}) {
-        this.downloadsDir = downloadsDir;          // the only folder sweepLeftovers ever deletes in
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null, stagingRoot = null, removeAfterImport = false } = {}) {
         this.stagingRoot = stagingRoot;            // null: songs are written straight into the library
         this.removeAfterImport = removeAfterImport;
         this.qbit = qbit;
@@ -349,37 +337,8 @@ class FinishService {
             this.waiting.set(t.hash, w);
         }
         if (go.length) await this.qbit.remove(go.map(t => t.hash), { deleteFiles: true });
-        const swept = await this.sweepLeftovers(now).catch(() => []);
-        return [...go.map(t => t.name), ...swept];
-    }
-
-    /**
-     * Files of imported torrents that qBittorrent removed on its own (share limit action "Remove" keeps them): every
-     * imported outcome of the last LEFTOVER_LOOKBACK_MS whose hash qBittorrent no longer has (any category) and whose
-     * content is still inside the downloads folder is deleted. Nothing outside downloadsDir is ever touched.
-     */
-    async sweepLeftovers(now = Date.now()) {
-        if (!this.outcomesPath || !this.downloadsDir || !fs.existsSync(this.outcomesPath)) return [];
-        const candidates = new Map();
-        for (const line of fs.readFileSync(this.outcomesPath, 'utf8').split(/\r?\n/)) {
-            if (!line.trim()) continue;
-            let o;
-            try { o = JSON.parse(line); } catch (_) { continue; }
-            if (!o || !o.hash || o.loose || !o.contentPath) continue;
-            if (!o.imported || !(o.imported.scanned > 0) || o.imported.errors) continue;   // only what reached the library (vm-imported)
-            if (o.finishedAt && now - Date.parse(o.finishedAt) > LEFTOVER_LOOKBACK_MS) continue;
-            if (isInside(o.contentPath, this.downloadsDir)) candidates.set(String(o.hash).toLowerCase(), o);
-        }
-        if (!candidates.size) return [];
-        const present = new Set((await this.qbit.torrents({})).map(t => String(t.hash).toLowerCase()));
-        const swept = [];
-        for (const [hash, o] of candidates) {
-            if (present.has(hash) || !fs.existsSync(o.contentPath)) continue;
-            fs.rmSync(o.contentPath, { recursive: true, force: true });
-            swept.push(o.name || path.basename(o.contentPath));
-        }
-        return swept;
+        return go.map(t => t.name);
     }
 }
 
-module.exports = { FinishService, limitsReached, publishStaged, isInside, IMPORTED_TAG, EXTRAS_TAG, EXTRAS_WAIT_MS };
+module.exports = { FinishService, limitsReached, publishStaged, IMPORTED_TAG, EXTRAS_TAG, EXTRAS_WAIT_MS };

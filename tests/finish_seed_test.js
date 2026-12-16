@@ -1,7 +1,7 @@
 /**
- * Operator, Wed 16 Dec 2026: imported music torrents keep seeding (REMOVE_AFTER_IMPORT off by default). When
- * qBittorrent removes one at its share limit (action "Remove" keeps the files), cleanup() deletes what it left in the
- * downloads folder: only imported outcomes, only inside downloadsDir, never a torrent qBittorrent still has.
+ * Operator, Wed 16 Dec 2026: imported music torrents keep seeding. REMOVE_AFTER_IMPORT is off by default, and the
+ * "Download Folders Clean-up" runnable (torrent-cleanup.js, part "finished") imports a torrent still seeding but
+ * leaves it in qBittorrent; one done seeding (stoppedUP / pausedUP) is removed with its files kept, as before.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -10,45 +10,43 @@ const path = require('path');
 
 delete process.env.REMOVE_AFTER_IMPORT;
 const config = require('../src/config');
-const { FinishService, isInside } = require('../src/services/finish-service');
+const { TorrentCleanup } = require('../src/services/torrent-cleanup');
 
 (async () => {
     assert.strictEqual(config.REMOVE_AFTER_IMPORT, false, 'seeding after import is the default');
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-seed-'));
-    const downloads = path.join(tmp, '.downloads');
-    const mk = (name) => { const d = path.join(downloads, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'a.flac'), 'x'); return d; };
-    const gone = mk('Gone - Album');            // imported, qBittorrent removed it: swept
-    const seeding = mk('Seeding - Album');      // imported, still in qBittorrent: kept
-    const failed = mk('Failed - Album');        // import had errors: kept
-    const outside = path.join(tmp, 'Elsewhere'); // outside downloads: never touched
-    fs.mkdirSync(outside, { recursive: true });
-    const now = Date.now();
-    const ok = { scanned: 3, errors: 0 };
-    const lines = [
-        { hash: 'a'.repeat(40), name: 'Gone', contentPath: gone, imported: ok, finishedAt: new Date(now - 864e5).toISOString() },
-        { hash: 'b'.repeat(40), name: 'Seeding', contentPath: seeding, imported: ok, finishedAt: new Date(now).toISOString() },
-        { hash: 'c'.repeat(40), name: 'Failed', contentPath: failed, imported: { scanned: 3, errors: 1 }, finishedAt: new Date(now).toISOString() },
-        { hash: 'd'.repeat(40), name: 'Outside', contentPath: outside, imported: ok, finishedAt: new Date(now).toISOString() },
+    const inc = path.join(tmp, '.incomplete');
+    fs.mkdirSync(inc, { recursive: true });
+    const H = (c) => c.repeat(40);
+    const torrents = [
+        { hash: H('a'), name: 'Seeding, imported', category: 'music', state: 'stalledUP', progress: 1, tags: 'vm-imported' },
+        { hash: H('b'), name: 'Uploading, not imported', category: 'music', state: 'uploading', progress: 1, tags: '' },
+        { hash: H('c'), name: 'Done seeding', category: 'music', state: 'stoppedUP', progress: 1, tags: 'vm-imported' },
+        { hash: H('d'), name: 'Done seeding, not imported', category: 'music', state: 'pausedUP', progress: 1, tags: '' },
     ];
-    const outcomesPath = path.join(tmp, 'finish-outcomes.jsonl');
-    fs.writeFileSync(outcomesPath, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
-
     const removed = [];
+    const finished = [];
     const qbit = {
-        torrents: async ({ tag } = {}) => (tag ? [] : [{ hash: 'b'.repeat(40), category: 'music' }]),
-        remove: async (hs) => removed.push(...hs),
+        async torrents() { return torrents; },
+        async remove(h, o) { removed.push([h[0], o.deleteFiles]); },
+        async setCategory() {}, async addTags() {},
     };
-    const svc = new FinishService({ qbit, compression: {}, outcomesPath, downloadsDir: downloads, removeAfterImport: false });
-    const names = await svc.cleanup(now);
+    const finishService = { async finish(hash) { finished.push(hash); return { hash, imported: { scanned: 4, errors: 0 } }; } };
+    const cleanup = new TorrentCleanup({ qbit, finishService, requestService: { requests: [] }, compression: {}, incompleteDir: inc, outcomesPath: path.join(tmp, 'none.jsonl') });
 
-    assert.deepStrictEqual(names, ['Gone']);
-    assert.ok(!fs.existsSync(gone), 'leftover of a removed torrent is deleted');
-    assert.ok(fs.existsSync(seeding), 'a seeding torrent keeps its files');
-    assert.ok(fs.existsSync(failed), 'a failed import is left alone');
-    assert.ok(fs.existsSync(outside), 'nothing outside the downloads folder is deleted');
-    assert.deepStrictEqual(removed, [], 'nothing seeding is removed before its limits');
-    assert.ok(isInside(path.join(downloads, 'x'), downloads) && !isInside(downloads, downloads));
+    const dry = await cleanup.run({ dryRun: true, parts: ['finished'] });
+    const act = (name) => dry.finished.find(i => i.name === name).action;
+    assert.strictEqual(act('Seeding, imported'), 'leave: still seeding');
+    assert.strictEqual(act('Uploading, not imported'), 'import, then leave it seeding');
+    assert.strictEqual(act('Done seeding'), 'remove from qBittorrent, keep the files');
+    assert.strictEqual(act('Done seeding, not imported'), 'import, then remove from qBittorrent (files kept)');
+
+    const done = await cleanup.run({ dryRun: false, parts: ['finished'] });
+    assert.deepStrictEqual(finished, [H('b'), H('d')], 'every torrent not imported is imported, seeding or not');
+    assert.deepStrictEqual(removed.sort(), [[H('c'), false], [H('d'), false]].sort(), 'only torrents done seeding leave qBittorrent, files kept');
+    assert.strictEqual(done.finished.find(i => i.name === 'Uploading, not imported').result, 'imported 4 file(s), left seeding');
+    assert.ok(!done.finished.some(i => i.error), 'no error');
 
     fs.rmSync(tmp, { recursive: true, force: true });
     console.log('finish_seed_test: ok');
