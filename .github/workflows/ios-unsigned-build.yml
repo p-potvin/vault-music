@@ -1,0 +1,76 @@
+name: Build Unsigned iOS App
+
+# Manual only: there is no CI. Run it from the Actions tab ("Run workflow") when an IPA is wanted; nothing (push,
+# pull request, schedule) starts it on its own. The app is never built anywhere else (no Mac), so this run is also
+# its only compile check.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-unsigned-ipa:
+    name: Build Unsigned IPA
+    # Xcode 26 (the iOS 26 SDK: Liquid Glass, the tab bar's bottom accessory); same runner as vault-streaming's
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Use the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          echo "using $XC"
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build Unsigned iOS App
+        run: |
+          set -o pipefail
+          xcodebuild clean build \
+            -project ios/VaultMusic.xcodeproj \
+            -scheme VaultMusic \
+            -sdk iphoneos \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            BUILD_DIR="${GITHUB_WORKSPACE}/build" | tee build.log | grep -E "error:|warning: .*(deprecated|will be an error)|BUILD (SUCCEEDED|FAILED)" || true
+          test -d "${GITHUB_WORKSPACE}/build/Release-iphoneos/VaultMusic.app"
+
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultMusic-iOS-build-log
+          path: build.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Package Unsigned IPA
+        run: |
+          chmod +x ios/scripts/package-unsigned-ipa.sh
+          ./ios/scripts/package-unsigned-ipa.sh "${GITHUB_WORKSPACE}/build/Release-iphoneos" "${GITHUB_WORKSPACE}/build/VaultMusic-unsigned.ipa"
+
+      - name: Verify IPA Integrity
+        run: |
+          ls -lh "${GITHUB_WORKSPACE}/build/VaultMusic-unsigned.ipa"
+          unzip -l "${GITHUB_WORKSPACE}/build/VaultMusic-unsigned.ipa" | head -n 25
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultMusic-iOS-Unsigned
+          path: build/VaultMusic-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
+
+      # the symbols of this build: a crash report from the phone (Settings > Privacy & Security > Analytics Data) is
+      # read against them
+      - name: Upload dSYM
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultMusic-iOS-dSYM
+          path: build/Release-iphoneos/VaultMusic.app.dSYM
+          retention-days: 30
+          if-no-files-found: warn
