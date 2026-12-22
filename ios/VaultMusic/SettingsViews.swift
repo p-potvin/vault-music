@@ -76,7 +76,7 @@ struct ConnectView: View {
         defer { checking = false }
         let server = Server(name: name.trimmingCharacters(in: .whitespaces).isEmpty ? "vault-music" : name, address: address)
         do {
-            _ = try await API.shared.health(of: server)
+            _ = try await API.shared.check(server)
             AppConfig.servers = AppConfig.servers + [server]
             AppConfig.activeServerID = server.id
             Haptics.success()
@@ -238,13 +238,16 @@ struct SettingsView: View {
                     servers = servers.map { $0.id == updated.id ? updated : $0 }
                     AppConfig.servers = servers
                     if updated.id == activeID {
-                        Task { await library.reload(); await checkHealth() }
+                        // the library, downloads and player take the new address (they keep their own copy of it)
+                        NotificationCenter.default.post(name: .vaultMusicServerChanged, object: nil)
+                        Task { await checkHealth() }
                     }
                 }
             }
             .sheet(isPresented: $adding) {
                 ServerEditor(server: Server(name: "", address: "")) { new in
-                    servers.append(new)
+                    // Save can be pressed again after a failed check: the same server is updated, not added twice
+                    if let i = servers.firstIndex(where: { $0.id == new.id }) { servers[i] = new } else { servers.append(new) }
                     AppConfig.servers = servers
                 }
             }
@@ -361,7 +364,7 @@ struct ServerEditor: View {
         defer { checking = false }
         if server.name.trimmingCharacters(in: .whitespaces).isEmpty { server.name = server.baseURL?.host ?? "vault-music" }
         do {
-            let h = try await API.shared.health(of: server)
+            let h = try await API.shared.check(server)
             ok = "\(h.tracks) songs"
             onSave(server)
             try? await Task.sleep(for: .milliseconds(500))

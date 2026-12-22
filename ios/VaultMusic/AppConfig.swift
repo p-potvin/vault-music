@@ -15,10 +15,11 @@ enum AppConfig {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
     static let userAgent = "VaultMusic-iOS/\(version) (VaultWares; \(DeviceKind.name))"
 
-    /// Clopeux-Desktop on the tailnet (AGENTS.md: the API and the web app on port 8733).
+    /// Clopeux-Desktop on the tailnet (AGENTS.md: the API and the web app on port 8733). music.vaultwares.ca is not
+    /// offered: its nginx reaches the server from outside the tailnet as far as the server can tell (the forwarded
+    /// address is the phone's public one), so the routes behind tailnet-only.js, the app's library first, refuse it.
     static let suggested: [Server] = [
         Server(name: "Clopeux-Desktop", address: "http://100.71.101.21:8733"),
-        Server(name: "music.vaultwares.ca", address: "https://music.vaultwares.ca"),
     ]
 
     private static let serversKey = "vm_servers"

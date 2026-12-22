@@ -629,7 +629,7 @@ struct PlaylistDetailView: View {
                 .onMove { from, to in
                     var ids = songs.map(\.id)
                     ids.move(fromOffsets: from, toOffset: to)
-                    Task { await library.reorder(pl, trackIds: ids) }
+                    Task { await library.reorder(pl, visibleOrder: ids) }
                 }
                 .onDelete { offsets in
                     let gone = offsets.map { songs[$0] }
