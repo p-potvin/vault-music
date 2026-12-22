@@ -1,0 +1,329 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		300000000000000000000001 /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* API.swift */; };
+		300000000000000000000002 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* AppConfig.swift */; };
+		300000000000000000000003 /* Artwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* Artwork.swift */; };
+		300000000000000000000004 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* Components.swift */; };
+		300000000000000000000005 /* Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* Downloads.swift */; };
+		300000000000000000000006 /* History.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* History.swift */; };
+		300000000000000000000007 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000007 /* LibraryStore.swift */; };
+		300000000000000000000008 /* LibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* LibraryViews.swift */; };
+		300000000000000000000009 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000009 /* MainTabView.swift */; };
+		30000000000000000000000A /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000A /* Models.swift */; };
+		30000000000000000000000B /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000B /* NowPlayingView.swift */; };
+		30000000000000000000000C /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000C /* Player.swift */; };
+		30000000000000000000000D /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000D /* Router.swift */; };
+		30000000000000000000000E /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000E /* SearchView.swift */; };
+		30000000000000000000000F /* SettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000F /* SettingsViews.swift */; };
+		300000000000000000000010 /* TasteViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* TasteViews.swift */; };
+		300000000000000000000011 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* Theme.swift */; };
+		300000000000000000000012 /* VaultMusicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* VaultMusicApp.swift */; };
+		300000000000000000000065 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000065 /* LaunchScreen.storyboard */; };
+		300000000000000000000066 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000066 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		10000000000000000000000A /* VaultMusic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VaultMusic.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000001 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
+		200000000000000000000002 /* AppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConfig.swift; sourceTree = "<group>"; };
+		200000000000000000000003 /* Artwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Artwork.swift; sourceTree = "<group>"; };
+		200000000000000000000004 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		200000000000000000000005 /* Downloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Downloads.swift; sourceTree = "<group>"; };
+		200000000000000000000006 /* History.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = History.swift; sourceTree = "<group>"; };
+		200000000000000000000007 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
+		200000000000000000000008 /* LibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViews.swift; sourceTree = "<group>"; };
+		200000000000000000000009 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
+		20000000000000000000000A /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		20000000000000000000000B /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
+		20000000000000000000000C /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		20000000000000000000000D /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
+		20000000000000000000000E /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
+		20000000000000000000000F /* SettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViews.swift; sourceTree = "<group>"; };
+		200000000000000000000010 /* TasteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasteViews.swift; sourceTree = "<group>"; };
+		200000000000000000000011 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		200000000000000000000012 /* VaultMusicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultMusicApp.swift; sourceTree = "<group>"; };
+		200000000000000000000064 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000065 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		200000000000000000000066 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		100000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		100000000000000000000003 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000004 /* VaultMusic */,
+				100000000000000000000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000004 /* VaultMusic */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000001 /* API.swift */,
+				200000000000000000000002 /* AppConfig.swift */,
+				200000000000000000000003 /* Artwork.swift */,
+				200000000000000000000004 /* Components.swift */,
+				200000000000000000000005 /* Downloads.swift */,
+				200000000000000000000006 /* History.swift */,
+				200000000000000000000007 /* LibraryStore.swift */,
+				200000000000000000000008 /* LibraryViews.swift */,
+				200000000000000000000009 /* MainTabView.swift */,
+				20000000000000000000000A /* Models.swift */,
+				20000000000000000000000B /* NowPlayingView.swift */,
+				20000000000000000000000C /* Player.swift */,
+				20000000000000000000000D /* Router.swift */,
+				20000000000000000000000E /* SearchView.swift */,
+				20000000000000000000000F /* SettingsViews.swift */,
+				200000000000000000000010 /* TasteViews.swift */,
+				200000000000000000000011 /* Theme.swift */,
+				200000000000000000000012 /* VaultMusicApp.swift */,
+				200000000000000000000064 /* Info.plist */,
+				200000000000000000000065 /* LaunchScreen.storyboard */,
+				200000000000000000000066 /* Assets.xcassets */,
+			);
+			path = VaultMusic;
+			sourceTree = "<group>";
+		};
+		100000000000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				10000000000000000000000A /* VaultMusic.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		100000000000000000000002 /* VaultMusic */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 10000000000000000000000C /* Build configuration list for PBXNativeTarget "VaultMusic" */;
+			buildPhases = (
+				100000000000000000000007 /* Sources */,
+				100000000000000000000008 /* Frameworks */,
+				100000000000000000000009 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VaultMusic;
+			productName = VaultMusic;
+			productReference = 10000000000000000000000A /* VaultMusic.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					100000000000000000000002 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+				};
+			};
+			buildConfigurationList = 10000000000000000000000B /* Build configuration list for PBXProject "VaultMusic" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000003;
+			productRefGroup = 100000000000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				100000000000000000000002 /* VaultMusic */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		100000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000065 /* LaunchScreen.storyboard in Resources */,
+				300000000000000000000066 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		100000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000001 /* API.swift in Sources */,
+				300000000000000000000002 /* AppConfig.swift in Sources */,
+				300000000000000000000003 /* Artwork.swift in Sources */,
+				300000000000000000000004 /* Components.swift in Sources */,
+				300000000000000000000005 /* Downloads.swift in Sources */,
+				300000000000000000000006 /* History.swift in Sources */,
+				300000000000000000000007 /* LibraryStore.swift in Sources */,
+				300000000000000000000008 /* LibraryViews.swift in Sources */,
+				300000000000000000000009 /* MainTabView.swift in Sources */,
+				30000000000000000000000A /* Models.swift in Sources */,
+				30000000000000000000000B /* NowPlayingView.swift in Sources */,
+				30000000000000000000000C /* Player.swift in Sources */,
+				30000000000000000000000D /* Router.swift in Sources */,
+				30000000000000000000000E /* SearchView.swift in Sources */,
+				30000000000000000000000F /* SettingsViews.swift in Sources */,
+				300000000000000000000010 /* TasteViews.swift in Sources */,
+				300000000000000000000011 /* Theme.swift in Sources */,
+				300000000000000000000012 /* VaultMusicApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		10000000000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		10000000000000000000000E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				GCC_OPTIMIZATION_LEVEL = s;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		10000000000000000000000F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_STYLE = Manual;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VaultMusic/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ca.vaultwares.music;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		100000000000000000000010 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_STYLE = Manual;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VaultMusic/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ca.vaultwares.music;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		10000000000000000000000B /* Build configuration list for PBXProject "VaultMusic" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				10000000000000000000000D /* Debug */,
+				10000000000000000000000E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		10000000000000000000000C /* Build configuration list for PBXNativeTarget "VaultMusic" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				10000000000000000000000F /* Debug */,
+				100000000000000000000010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 100000000000000000000001 /* Project object */;
+}

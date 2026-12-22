@@ -599,3 +599,20 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
   title/album/artist).
 - Snapshot lives at `G:\Music\AppleMusic_Backup`; refreshes are incremental via
   `snapshot_index.json` (size + mtime per file).
+
+## iOS app (ios/, Sun 20 Dec 2026)
+
+- A native SwiftUI app (iOS / iPadOS 26, Liquid Glass, Apple Music's layout in the app's colours) for one vault-music
+  server at a time; each tailnet device's server is its own library, playlists, favorites and taste. See
+  `ios/README.md` for the routes it calls and the layout.
+- Never built here (no Mac): **Build Unsigned iOS App** (`.github/workflows/ios-unsigned-build.yml`) builds the
+  unsigned IPA on `macos-26`, `workflow_dispatch` only (the operator starts it; no CI, no push trigger: keep it so).
+  That run is the only compile check. `ios/scripts/package-unsigned-ipa.sh` makes the IPA, as in vault-streaming.
+- `ios/VaultMusic.xcodeproj/project.pbxproj` is written by hand: a new Swift file needs its file reference, build
+  file, group and Sources entries.
+- History events from the phone carry `device: ios`, `source: vault-music-ios` (not checked against vault-raggae).
+- The app talks to a server's tailnet address only. Through `music.vaultwares.ca`, the routes behind `tailnetOnly`
+  (`src/middleware/tailnet-only.js`), which include the app's `/api/v1/app/library` and the other `/api/v1/app/*`
+  routes, refuse the phone: greencloud's nginx forwards the phone's public address. Other routes, such as
+  `/health`, `/api/v1/tracks` and `/api/v1/stream/:trackId`, have no such guard. So it is not offered as a
+  suggested server, and Save / Connect check a guarded route (`/api/v1/app/info`) after `/health`.

@@ -1,0 +1,68 @@
+# Vault Music for iPhone and iPad (`ios/`)
+
+A native SwiftUI app (iOS / iPadOS 26) for a vault-music server on the tailnet, modelled on Apple Music in
+VaultWares' colours: Liquid Glass tab bar that shrinks as you scroll, the mini player riding above it, Search at the
+bottom, Now Playing full screen over a moving mesh of the art's colours, synced lyrics, and on iPad a sidebar with the
+library and the playlists.
+
+It is set up as vault-streaming's iOS app is: never built on a PC (no Mac). The **Build Unsigned iOS App** workflow
+(`.github/workflows/ios-unsigned-build.yml`) builds an unsigned IPA on a GitHub `macos-26` runner, and **only when
+started by hand** (Actions tab > Build Unsigned iOS App > Run workflow): there is no CI, nothing starts it on its
+own. That run is also the only compile check, so read its log (artifact `VaultMusic-iOS-build-log`) after a change.
+
+Install: download the `VaultMusic-iOS-Unsigned` artifact, unzip it, and sideload `VaultMusic-unsigned.ipa` with
+Sideloadly or AltStore (your Apple ID signs it). A crash report is read against the `VaultMusic-iOS-dSYM` artifact.
+
+## Servers
+
+Each device on the tailnet runs its own vault-music server, with its own library, playlists, favorites, taste profile
+and Not for me marks. The app keeps a list of them (Settings, from the round button at the top right of Home, New and
+Library) and plays from one at a time; what it keeps on the phone is kept **per server**: the copy of the library
+(it opens at once, and works with the server away), downloads, the play queue and the history waiting to be sent.
+
+- First run: name and address, `http://100.71.101.21:8733` (Clopeux-Desktop) by default. The phone has to be on the
+  tailnet: every route the app uses is tailnet-only (`src/middleware/tailnet-only.js`), so there is no token.
+- Plain `http://` to a tailnet address is allowed (`NSAllowsArbitraryLoads`).
+- The phone is known to the server as `x-device-id: ios-<uuid>` (profiles: the owner of the playlists it makes).
+  Settings > This iPhone sets the name the server shows (`POST /api/v1/profiles/me`).
+
+## What it calls
+
+| Screen | Route |
+| --- | --- |
+| Library (songs, albums and artists grouped on the phone) | `GET /api/v1/app/library` (`mergeLibrary`, `browser: true`) |
+| Covers | `/api/v1/art/<albumId>`, `/api/v1/app/art/<vw_id>`, the Cover Art Archive for releases |
+| Playing | `/api/v1/stream/<id>` (byte ranges; AVPlayer), or the downloaded file |
+| Plays / skips (the sidecar's counts) | `POST /api/v1/app/plays {path, kind}`; song options from `POST /api/v1/app/listening` |
+| Listening history (taste) | `POST /api/v1/history {events}`: history-event.js's fields, `device: ios`, `source: vault-music-ios`, queued on the phone |
+| Favorites | the shared settings' `favorites` (`GET/PUT /api/v1/app/settings`) |
+| Playlists | `/api/v1/profiles/playlists…` |
+| Home (For You, Discover), New (New Releases) | `GET /api/v1/taste/pages/:page/view` (a draw is kept 10 min; pull down draws again) |
+| Not for me | a history event `not_for_me` with `target` song / album / artist |
+| Request, Keep | `POST /api/v1/requests` (`source: vault-music-ios`); `GET /api/v1/requests` for the Requests list |
+| Search | the library on the phone; on Return `/api/v1/search/lyrics` and `/api/v1/search/songs` (sound); the Catalog scope `/api/v1/search/catalog` |
+| Lyrics, credits | `/api/v1/lyrics/<vw_id>`, else the file's (`/api/v1/tracks/:id/tags`); `/api/v1/tracks/:id/credits` |
+
+## Layout
+
+- `VaultMusicApp.swift`: the stores, the server in use. `MainTabView.swift`: the tabs (`.sidebarAdaptable`), the mini
+  player (`tabViewBottomAccessory`), the sheets, the toasts. `Router.swift`: tabs, routes, the stacks' paths.
+- `Player.swift`: AVPlayer, the queue (the list it started from, Play Next / Play Last ahead of it), shuffle, repeat,
+  plays and skips (half the song or 4 min is a play, leaving in the first 20 s a skip), lock screen and Control
+  Center, background audio, interruptions, the queue kept per server.
+- `LibraryStore.swift`, `Downloads.swift` (and the toasts), `History.swift` (the history queue, the folders),
+  `API.swift` (and the LRC parser), `Models.swift` (lenient JSON), `Artwork.swift` (cache, collages, the palette).
+- Screens: `TasteViews.swift` (Home, New, taste playlists, release cards), `LibraryViews.swift`, `SearchView.swift`,
+  `NowPlayingView.swift` (lyrics, queue), `SettingsViews.swift` (first run, servers, Song Info), `Components.swift`.
+
+## Adding a source file
+
+`VaultMusic.xcodeproj/project.pbxproj` is written by hand: a new `.swift` file needs a PBXFileReference, a
+PBXBuildFile, an entry in the VaultMusic group and one in the Sources phase (copy an existing file's four lines with
+new ids).
+
+## Not there yet
+
+- Not checked on a device: the first workflow run is its first build.
+- Playback through AVPlayer: Ogg Vorbis and Ogg Opus files do not play on iOS (MP3, AAC / ALAC, FLAC, WAV do).
+- No widgets, Live Activities or CarPlay (each needs its own target and entitlements).
