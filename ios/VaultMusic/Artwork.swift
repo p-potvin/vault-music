@@ -10,7 +10,9 @@ actor ArtworkLoader {
 
     private let memory = NSCache<NSString, UIImage>()
     private var inflight: [String: Task<UIImage?, Never>] = [:]
-    private var failed: Set<String> = []
+    /// When a load failed, by key: tried again after `retryAfter` (a cover can fail because Tailscale was not up yet).
+    private var failed: [String: Date] = [:]
+    private let retryAfter: TimeInterval = 30
 
     init() { memory.countLimit = 500 }
 
@@ -18,7 +20,10 @@ actor ArtworkLoader {
         guard let path, let url = API.shared.url(path) else { return nil }
         let key = url.absoluteString
         if let hit = memory.object(forKey: key as NSString) { return hit }
-        if failed.contains(key) { return nil }
+        if let at = failed[key] {
+            if Date().timeIntervalSince(at) < retryAfter { return nil }
+            failed[key] = nil
+        }
         if let task = inflight[key] { return await task.value }
         let task = Task<UIImage?, Never> {
             let file = Storage.artworkCache.appendingPathComponent(Self.hash(key))
@@ -35,7 +40,7 @@ actor ArtworkLoader {
         inflight[key] = task
         let img = await task.value
         inflight[key] = nil
-        if let img { memory.setObject(img, forKey: key as NSString) } else { failed.insert(key) }
+        if let img { memory.setObject(img, forKey: key as NSString) } else { failed[key] = Date() }
         return img
     }
 
@@ -83,11 +88,20 @@ struct ArtworkView: View {
         .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
         .shadow(color: .black.opacity(shadow ? 0.45 : 0), radius: shadow ? 18 : 0, y: shadow ? 10 : 0)
         .task(id: (path ?? "") + "|" + (fallbackPath ?? "")) {
-            var img = await ArtworkLoader.shared.image(for: path)
-            if img == nil, let fallbackPath, fallbackPath != path { img = await ArtworkLoader.shared.image(for: fallbackPath) }
-            withAnimation(.easeOut(duration: 0.2)) {
-                image = img
-                loaded = true
+            // A cover on screen that fails (the server out of reach, Tailscale not up yet) is tried again a few
+            // times while it stays on screen, so it fills in once the server answers.
+            for attempt in 0..<4 {
+                if attempt > 0 {
+                    try? await Task.sleep(for: .seconds(31))
+                    if Task.isCancelled { return }
+                }
+                var img = await ArtworkLoader.shared.image(for: path)
+                if img == nil, let fallbackPath, fallbackPath != path { img = await ArtworkLoader.shared.image(for: fallbackPath) }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    image = img
+                    loaded = true
+                }
+                if img != nil || (path == nil && fallbackPath == nil) { return }
             }
         }
     }

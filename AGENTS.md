@@ -611,3 +611,6 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
 - `ios/VaultMusic.xcodeproj/project.pbxproj` is written by hand: a new Swift file needs its file reference, build
   file, group and Sources entries.
 - History events from the phone carry `device: ios`, `source: vault-music-ios` (not checked against vault-raggae).
+- The app talks to a server's tailnet address only. `music.vaultwares.ca` is refused on every route but `/health`
+  (greencloud's nginx forwards the phone's public address, which `tailnet-only.js` refuses), so it is not offered
+  as a suggested server, and Save / Connect check a tailnet-only route (`/api/v1/app/info`) after `/health`.

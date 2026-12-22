@@ -215,9 +215,12 @@ final class Player {
         load(s, autoplay: true)
     }
 
+    /// A tap on a row of `upcomingFromList`: `offset` counts from the song after this one. On the last song with
+    /// Repeat All, that list is the start of the list again, so the row is `order[offset]`.
     func jumpToUpcoming(_ offset: Int) {
-        let target = pos + 1 + offset
-        guard target < order.count else { return }
+        var target = pos + 1 + offset
+        if pos + 1 >= order.count, repeatMode == .all { target = offset }
+        guard target >= 0, target < order.count else { return }
         leaveCurrent(user: true)
         pushHistory()
         pos = target
@@ -242,7 +245,10 @@ final class Player {
 
     /// Another server: nothing of this one plays on.
     func switchTo(_ server: Server?) {
-        guard server?.id != self.server?.id else { return }
+        guard server?.id != self.server?.id else {
+            self.server = server        // the same server, edited in Settings: the song playing goes on
+            return
+        }
         commitPlay()
         avPlayer.replaceCurrentItem(with: nil)
         current = nil; list = []; order = []; pos = 0; userQueue = []; history = []

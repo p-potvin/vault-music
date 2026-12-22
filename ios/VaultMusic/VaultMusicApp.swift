@@ -22,6 +22,7 @@ struct VaultMusicApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         Task {
+                            await ArtworkLoader.shared.forgetFailures()
                             await library.refreshIfChanged()
                             await HistoryQueue.shared.flush()
                         }
@@ -31,13 +32,16 @@ struct VaultMusicApp: App {
     }
 
     /// The server in use (first launch, or another one picked in Settings): its library copy, downloads and queue.
+    /// The same server edited in Settings (a new address) comes here too: each store keeps its copy and takes the
+    /// new address, and the screens stay where they are.
     private func activate() {
         let server = AppConfig.activeServer
+        let changed = server?.id != library.server?.id
         player.downloads = downloads
         downloads.switchTo(server)
         library.switchTo(server)
         player.switchTo(server)
-        router.paths = [:]
+        if changed { router.paths = [:] }
     }
 }
 

@@ -68,7 +68,14 @@ final class LibraryStore {
     // MARK: - Loading
 
     func switchTo(_ server: Server?) {
-        guard server?.id != self.server?.id || phase == .idle else { return }
+        if let server, server.id == self.server?.id, phase != .idle {
+            // the same server, edited in Settings (a new address or name): keep the copy, read it again from there
+            if server != self.server {
+                self.server = server
+                Task { await reload() }
+            }
+            return
+        }
         self.server = server
         songs = []; albums = []; artists = []; playlists = []; favoritePaths = []; favoriteSet = []
         index([])
@@ -240,21 +247,26 @@ final class LibraryStore {
     func add(_ songs: [Song], to playlist: Playlist) async {
         let have = Set(playlist.trackIds)
         let todo = songs.filter { !$0.missing && !have.contains($0.id) }
-        let already = songs.count - todo.count
+        var added = 0
+        var failure: Error?
         for s in todo {
             do {
                 _ = try await API.shared.data("/api/v1/profiles/playlists/\(playlist.id)/tracks", method: "POST", body: ["trackId": s.id])
                 HistoryQueue.shared.log("playlist_add", song: s, context: .playlist)
+                added += 1
             } catch {
-                Toasts.shared.show("Not added: \(error.localizedDescription)", style: .error)
+                failure = error
                 break
             }
         }
         await reloadPlaylists()
-        if todo.isEmpty {
-            Toasts.shared.show(already == 1 ? "Already in “\(playlist.name)”" : "Already in “\(playlist.name)”")
+        if let failure {
+            let done = added == 0 ? "" : added == 1 ? " (1 song was added first)" : " (\(added) songs were added first)"
+            Toasts.shared.show("Not added: \(failure.localizedDescription)\(done)", style: .error)
+        } else if todo.isEmpty {
+            Toasts.shared.show("Already in “\(playlist.name)”")
         } else {
-            Toasts.shared.show(todo.count == 1 ? "Added to “\(playlist.name)”" : "\(todo.count) songs added to “\(playlist.name)”", style: .success)
+            Toasts.shared.show(added == 1 ? "Added to “\(playlist.name)”" : "\(added) songs added to “\(playlist.name)”", style: .success)
         }
     }
 
@@ -266,10 +278,37 @@ final class LibraryStore {
         await reloadPlaylists()
     }
 
-    func reorder(_ playlist: Playlist, trackIds: [String]) async {
-        if let i = playlists.firstIndex(where: { $0.id == playlist.id }) { playlists[i].trackIds = trackIds }
-        _ = try? await API.shared.data("/api/v1/profiles/playlists/\(playlist.id)", method: "PUT", body: ["trackIds": trackIds])
+    /// A new order for the songs the phone shows (`visibleOrder`: the ids of `songs(of:)`, moved). The server keeps
+    /// the whole list, songs this copy of the library can't match included, so they keep their places: only the
+    /// shown songs' slots are refilled, in the new order. The list is read fresh first, so songs another device added
+    /// or removed meanwhile are kept or left out.
+    func reorder(_ playlist: Playlist, visibleOrder: [String]) async {
+        let local = Self.merge(visibleOrder, into: playlist.trackIds)
+        if let i = playlists.firstIndex(where: { $0.id == playlist.id }) { playlists[i].trackIds = local }
+        var base = playlist.trackIds
+        if let d = try? await API.shared.data("/api/v1/profiles/playlists/\(playlist.id)", timeout: 15),
+           let fresh = try? JSONDecoder().decode(Playlist.self, from: d), fresh.id == playlist.id {
+            base = fresh.trackIds
+        }
+        let merged = Self.merge(visibleOrder, into: base)
+        do {
+            _ = try await API.shared.data("/api/v1/profiles/playlists/\(playlist.id)", method: "PUT", body: ["trackIds": merged])
+        } catch {
+            Toasts.shared.show("New order not saved: \(error.localizedDescription)", style: .error)
+        }
         await reloadPlaylists()
+    }
+
+    /// `full` with the ids of `visibleOrder` it holds put in that order, in the slots they held; every other id stays.
+    nonisolated static func merge(_ visibleOrder: [String], into full: [String]) -> [String] {
+        let shown = Set(visibleOrder)
+        let slots = full.indices.filter { shown.contains(full[$0]) }
+        let present = Set(slots.map { full[$0] })
+        let ordered = visibleOrder.filter { present.contains($0) }
+        guard ordered.count == slots.count else { return full }   // duplicates: leave the list as it is
+        var out = full
+        for (slot, id) in zip(slots, ordered) { out[slot] = id }
+        return out
     }
 
     func rename(_ playlist: Playlist, to name: String) async {

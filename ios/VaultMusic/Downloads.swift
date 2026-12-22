@@ -15,6 +15,11 @@ final class DownloadStore {
     @ObservationIgnored private var running = false
 
     func switchTo(_ server: Server?) {
+        // the same server, edited in Settings: its downloads stay, the ones under way go on from the new address
+        if let server, server.id == self.server?.id {
+            self.server = server
+            return
+        }
         self.server = server
         queue = []
         active = [:]
@@ -79,13 +84,20 @@ final class DownloadStore {
             do {
                 var req = URLRequest(url: url, timeoutInterval: 120)
                 for (k, v) in API.shared.headers { req.setValue(v, forHTTPHeaderField: k) }
-                let (tmp, response) = try await URLSession.shared.download(for: req, delegate: ProgressDelegate { [weak self] p in
-                    Task { @MainActor in if self?.active[song.id] != nil { self?.active[song.id] = p } }
-                })
+                let delegate = ProgressDelegate(expected: song.size ?? 0) { [weak self] p in
+                    Task { @MainActor in if self?.server?.id == server.id, self?.active[song.id] != nil { self?.active[song.id] = p } }
+                }
+                let (tmp, response) = try await URLSession.shared.download(for: req, delegate: delegate)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    try? FileManager.default.removeItem(at: tmp)
                     throw APIError(message: "The server answered \((response as? HTTPURLResponse)?.statusCode ?? 0)", status: nil)
                 }
-                guard server.id == self.server?.id else { return }
+                // Another server was picked meanwhile: this file is the old one's. The loop goes on, since the
+                // queue now holds the new server's songs (a `return` here left them at 0% for good).
+                guard server.id == self.server?.id else {
+                    try? FileManager.default.removeItem(at: tmp)
+                    continue
+                }
                 let dest = Storage.downloadsFolder(server).appendingPathComponent(fileName(song))
                 try? FileManager.default.removeItem(at: dest)
                 try FileManager.default.moveItem(at: tmp, to: dest)
@@ -95,6 +107,7 @@ final class DownloadStore {
                 writeIndex()
                 recount()
             } catch {
+                guard server.id == self.server?.id else { continue }
                 active[song.id] = nil
                 Toasts.shared.show("“\(song.title)” was not downloaded: \(error.localizedDescription)", style: .error)
             }
@@ -127,17 +140,47 @@ final class DownloadStore {
     }
 }
 
-private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate {
+/// Progress of one download. The async `download(for:delegate:)` is not sure to send `didWriteData` to a task's own
+/// delegate, so the task's byte count is watched as well (`didCreateTask`). A stream without a length (no
+/// Content-Length) is measured against the song's size from the library.
+private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let onProgress: (Double) -> Void
-    init(_ onProgress: @escaping (Double) -> Void) { self.onProgress = onProgress }
+    let expected: Int64
+    private let lock = NSLock()
+    private var observation: NSKeyValueObservation?
+    private var last: Double = -1
+
+    init(expected: Int64, _ onProgress: @escaping (Double) -> Void) {
+        self.expected = expected
+        self.onProgress = onProgress
+    }
+
+    private func report(_ written: Int64, _ total: Int64) {
+        let whole = total > 0 ? total : expected
+        guard whole > 0 else { return }
+        let p = min(1, max(0, Double(written) / Double(whole)))
+        lock.lock()
+        let send = p - last >= 0.01 || (p >= 1 && last < 1)     // at most ~100 updates a song
+        if send { last = p }
+        lock.unlock()
+        if send { onProgress(p) }
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        let o = task.observe(\.countOfBytesReceived, options: [.new]) { [weak self] t, _ in
+            self?.report(t.countOfBytesReceived, t.countOfBytesExpectedToReceive)
+        }
+        lock.lock(); observation = o; lock.unlock()
+    }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        onProgress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+        report(totalBytesWritten, totalBytesExpectedToWrite)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+
+    deinit { observation?.invalidate() }
 }
 
 /// iPhone or iPad, from the hardware model ("iPad13,4"), so any thread can ask (UIDevice is the main actor's).

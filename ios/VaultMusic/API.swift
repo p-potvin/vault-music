@@ -49,7 +49,11 @@ final class API {
         guard (200..<300).contains(status) else {
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             var message = (obj?["error"] as? String) ?? (obj?["detail"] as? String) ?? "The server answered \(status)"
-            if status == 403 { message = "This phone is not on the tailnet (the server only answers tailnet devices)" }
+            if status == 403 {
+                // tailnet-only.js judges the caller by the address the proxy forwards: through a public address
+                // (music.vaultwares.ca) that is the phone's public one, even with Tailscale on
+                message = "The server only answers tailnet devices, and it sees this \(DeviceKind.name) from outside the tailnet. Use the server's tailnet address (100.x.x.x:8733) with Tailscale on."
+            }
             throw APIError(message: message, status: status)
         }
         return data
@@ -83,6 +87,15 @@ final class API {
         let scan: String?
         if let s = lib["lastScan"] as? String { scan = s } else if let n = lib["lastScan"] as? Double { scan = String(n) } else { scan = nil }
         return Health(tracks: lib["tracks"] as? Int ?? 0, lastScan: scan, mode: lib["mode"] as? String)
+    }
+
+    /// `/health` answers anyone; the library's routes answer tailnet devices only. A server is ready to use when one
+    /// of those answers too (`/api/v1/app/info` with no path is the cheapest), so a public address that is refused
+    /// is caught when it is added, and not on the first screen.
+    func check(_ server: Server) async throws -> Health {
+        let h = try await health(of: server)
+        _ = try await data("/api/v1/app/info", timeout: 8, server: server)
+        return h
     }
 
     // MARK: - Lyrics and credits
