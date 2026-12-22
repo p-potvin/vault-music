@@ -89,7 +89,7 @@ final class API {
         return Health(tracks: lib["tracks"] as? Int ?? 0, lastScan: scan, mode: lib["mode"] as? String)
     }
 
-    /// `/health` answers anyone; the library's routes answer tailnet devices only. A server is ready to use when one
+    /// `/health` answers anyone; the app's library routes (`/api/v1/app/*`) answer tailnet devices only. A server is ready to use when one
     /// of those answers too (`/api/v1/app/info` with no path is the cheapest), so a public address that is refused
     /// is caught when it is added, and not on the first screen.
     func check(_ server: Server) async throws -> Health {
