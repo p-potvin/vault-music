@@ -10,21 +10,32 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $body = @{ dryRun = [bool]$DryRun; parts = @('finished', 'incomplete', 'stuck', 'folders') } | ConvertTo-Json
+
 try {
     $r = Invoke-RestMethod -Uri "$Server/api/v1/downloads/cleanup" -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 3600
 } catch {
     [Console]::Error.WriteLine("clean-up refused or server down: $($_.Exception.Message)")
     exit 2
 }
+
 $failed = 0
 foreach ($part in 'finished', 'incomplete', 'stuck', 'folders') {
     foreach ($i in @($r.$part)) {
         if (-not $i) { continue }
-        $what = if ($i.error) { $failed++; "ERROR $($i.error)" } elseif ($i.result) { $i.result } else { $i.action }
-        Write-Output "${part}: $($i.name) — $what"
+        
+        if ($i.error) { 
+            $failed++
+            "ERROR $($i.error)"
+            continue 
+        }
+        
+        $outcome = if ($null -ne $i.result) { $i.result } else { $i.action }
+        Write-Output "${part}: $($i.name) - $outcome"
     }
 }
-Write-Output ("{0}: {1} finished, {2} incomplete, {3} stuck, {4} folders, {5} error(s)" -f $(if ($DryRun) { 'Dry run' } else { 'Done' }),
-    $r.counts.finished, $r.counts.incomplete, $r.counts.stuck, $r.counts.folders, $failed)
+
+$status = if ($DryRun) { 'Dry run' } else { 'Done' }
+Write-Output ("{0}: {1} finished, {2} incomplete, {3} stuck, {4} folders, {5} error(s)" -f $status, $r.counts.finished, $r.counts.incomplete, $r.counts.stuck, $r.counts.folders, $failed)
+
 if ($failed) { exit 3 }
 exit 0

@@ -17,16 +17,16 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).parent
-SRC = HERE.parent.parent / "src" / "public" / "vault-music-logo.png"
+SRC = HERE.parent.parent / "src" / "public" / "big-icon-512.png"
 
 
 def rounded(size: int = 1024) -> Image.Image:
     src = Image.open(SRC).convert("RGBA")
-    inset = round(size / 32)
+    inset = round(size / 512)
     side = size - 2 * inset
     tile = src.resize((side, side), Image.LANCZOS)
     mask = Image.new("L", (side * 4, side * 4), 0)       # drawn 4x then reduced: smooth corners
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, side * 4 - 1, side * 4 - 1], radius=round(side * 4 * 14 / 60), fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, side * 4 - 1, side * 4 - 1], radius=round(side * 4 * 30 / 60), fill=255)
     tile.putalpha(Image.composite(tile.getchannel("A"), Image.new("L", (side, side), 0), mask.resize((side, side), Image.LANCZOS)))
     out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     out.alpha_composite(tile, (inset, inset))
