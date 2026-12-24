@@ -24,6 +24,7 @@
     const norm = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
     let typingTimer = null;
     let seq = 0;
+    let asking = null;               // the meaning or catalog search on its way: at most one, dropped by cancel()
     let lastLibrary = null;          // the query text: a library reload shows the search again (App.go(currentView))
     let lastCatalog = null;
     let acIndex = 0;
@@ -178,6 +179,24 @@
         paint();
     }
 
+    /** The page was left, or another search starts: nothing of the one on its way is shown any more. */
+    function cancel() {
+        clearTimeout(typingTimer);
+        seq++;
+        if (!asking) return;
+        asking.abort();
+        asking = null;
+        const d = LIB.dynamic.get('find');           // Back shows the words' part, not "on its way" for ever
+        if (d && d.settled) { d.kind = d.settled; delete d.settled; }
+    }
+    /** A request only the search now running waits for. */
+    async function ask(path, timeout) {
+        if (asking) asking.abort();
+        const mine = asking = new AbortController();
+        try { return await api(path, { timeout, signal: mine.signal }); }
+        finally { if (asking === mine) asking = null; }
+    }
+
     /** Typing: the library's words and filters at once; anything slower waits for Enter. */
     function typed() {
         const q = paint();
@@ -266,7 +285,7 @@
     };
 
     async function meaning(q) {
-        const r = await api(`/api/v1/search/songs?${new URLSearchParams({ q: q.meaningText, k: '120' })}`, { timeout: 130000 });
+        const r = await ask(`/api/v1/search/songs?${new URLSearchParams({ q: q.meaningText, k: '120' })}`, 130000);
         const now = Date.now();
         // the filters hold for the meaning half too
         return (r.hits || []).map(h => LIB.byVw.get(h.vw_id) || LIB.byPath.get(String(h.path || '').replace(/\//g, '\\').toLowerCase()))
@@ -340,6 +359,7 @@
     async function library(text, { enter }) {
         lastLibrary = text;
         const q = parse(text);
+        cancel();
         const mine = ++seq;
         let like = null;
         try { like = await lookups(q); }
@@ -382,9 +402,11 @@
     }
 
     function show(text, how, items, pending, waiting) {
+        const found = items.length ? `${items.length} song${items.length === 1 ? '' : 's'}` : 'nothing found';
         LIB.dynamic.set('find', {
             name: `“${text}”`,
-            kind: pending || `Search · your library · ${how}${waiting ? ' (meaning on its way…)' : ''} · ${items.length ? `${items.length} song${items.length === 1 ? '' : 's'}` : 'nothing found'}`,
+            ...(waiting ? { settled: pending ? 'Search · stopped when you left it · press Enter to search again' : `Search · your library · words · ${found}` } : {}),
+            kind: pending || `Search · your library · ${how}${waiting ? ' (meaning on its way…)' : ''} · ${found}`,
             raw: items.map(it => ({ path: it.path, vw_id: it.vw_id })),
         });
         App.open('find', { replace: App.currentKey() === 'find' });
@@ -412,7 +434,7 @@
         if (req.q || q.vibe.length) qs.set('q', [req.q, ...(modeParam === 'words' ? [] : q.vibe)].filter(Boolean).join(' '));
         for (const [k, v] of Object.entries(req.params)) qs.set(k, String(v));
         let data;
-        try { data = await api(`/api/v1/search/catalog?${qs}`, { timeout: 70000 }); }
+        try { data = await ask(`/api/v1/search/catalog?${qs}`, 130000); }
         catch (e) { if (mine === seq) view.querySelector('.empty').textContent = `The catalog did not answer: ${e.message}`; return; }
         if (mine !== seq) return;
         const now = Date.now();
@@ -434,5 +456,5 @@
         rows.forEach(r => grid.appendChild(Views.releaseCard(r, { context: 'search' })));
     };
 
-    window.Find = { init, words: (text) => words(parse(text)), fuse, parse };
+    window.Find = { init, cancel, words: (text) => words(parse(text)), fuse, parse };
 })();

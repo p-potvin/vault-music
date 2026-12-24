@@ -798,6 +798,7 @@
         a.volume = parseFloat(volInput.value || 0.8);
 
         el('audio-bar-progress-track').addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;             // a right-click opens the song's menu and does not seek
             isDraggingSeek = false;
             seekToEvent(e);
             isDraggingSeek = true;

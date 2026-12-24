@@ -53,13 +53,28 @@
         .replace(/\s+/g, ' ').replace(/ ?& ?/g, ' and ').replace(/ ['’‘]?n['’‘]? /g, ' and ')
         .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+    // The focus ring is for the keyboard: a button clicked with the mouse keeps the focus, and Chromium then draws the
+    // ring at the next key pressed (Space, a shortcut). body.by-keyboard says Tab moved the focus (style.css).
+    window.addEventListener('keydown', (e) => { if (e.key === 'Tab') document.body.classList.add('by-keyboard'); }, true);
+    window.addEventListener('pointerdown', () => document.body.classList.remove('by-keyboard'), true);
+
+    /** One signal that aborts when either does (AbortSignal.any, which older phones lack). */
+    function either(a, b) {
+        const c = new AbortController();
+        for (const s of [a, b]) {
+            if (s.aborted) c.abort(s.reason);
+            else s.addEventListener('abort', () => c.abort(s.reason), { once: true });
+        }
+        return c.signal;
+    }
+
     // ── The vault-music API ──
-    window.api = async (path, { method = 'GET', body = null, timeout = 30000 } = {}) => {
+    window.api = async (path, { method = 'GET', body = null, timeout = 30000, signal = null } = {}) => {
         const res = await fetch(window.SERVER + path, {
             method,
             headers: body ? { 'content-type': 'application/json' } : {},
             body: body ? JSON.stringify(body) : undefined,
-            signal: AbortSignal.timeout(timeout),
+            signal: signal ? either(signal, AbortSignal.timeout(timeout)) : AbortSignal.timeout(timeout),
         });
         const text = await res.text();
         let data;
@@ -195,8 +210,15 @@
         document.body.appendChild(menu);
         placeMenu(menu, ev.clientX, ev.clientY);
         setTimeout(() => {
-            const close = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', close); } };
+            // the window losing the focus closes it too; the title bar takes clicks while a menu is open (style.css)
+            const close = (e) => {
+                if (e.type === 'mousedown' && menu.contains(e.target)) return;
+                menu.remove();
+                document.removeEventListener('mousedown', close);
+                window.removeEventListener('blur', close);
+            };
             document.addEventListener('mousedown', close);
+            window.addEventListener('blur', close);
         }, 0);
         return menu;
     };

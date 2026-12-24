@@ -431,9 +431,10 @@
     /**
      * The right-click menu of an album or an artist (cards in Albums, Artists, Listen Now, the taste rows): the song
      * menu's actions for all its songs (operator, Tue 15 Dec 2026: "album items need a lot more actions").
-     * `kind` album | artist; `key` the App.open key; `songs` its library songs (catalog ones are left out).
+     * `kind` album | artist; `key` the App.open key; `songs` its library songs (catalog ones are left out);
+     * `onNotForMe(on)`: a release card's own mark (by its MusicBrainz id), made with the same menu entry.
      */
-    function showGroupMenu(ev, { kind, key, name, songs, extra = [] }) {
+    function showGroupMenu(ev, { kind, key, name, songs, extra = [], onNotForMe = null }) {
         const have = (songs || []).filter(t => !t.missing);
         const items = [{ heading: name }];
         if (have.length) {
@@ -454,7 +455,7 @@
                 } },
             );
             const nfm = window.NotForMe && NotForMe.groupEntry(have, kind, name);
-            if (nfm) items.push(nfm);
+            if (nfm) items.push(onNotForMe ? { ...nfm, onClick: () => { nfm.onClick(); onNotForMe(!nfm.check); } } : nfm);
             const extras = have.filter(notMine);
             if (extras.length) {
                 const kinds = [...new Set(extras.map(t => t.origin))];
@@ -1076,6 +1077,27 @@
         renderSidebar();
     }
 
+    /** The open list without the user's sort: its own order, or its default sort when it has none of its own. */
+    function ownSort() {
+        const d = current.defaultSort || { by: 'title', dir: 1 };
+        current.sorted = false;
+        sortBy = d.by;
+        sortDir = d.dir;
+        sortFromDefault = Boolean(current.defaultSort);
+    }
+    /** The open list's sort and filter, kept with its place in the back / forward history (app.js). */
+    function listState() {
+        return current && el('audio-tracklist') ? { key: current.key, sortBy, sortDir, sorted: Boolean(current.sorted), sortFromDefault, filter: trackFilterTerm } : null;
+    }
+    function restoreList(s) {
+        if (!s || !current || current.key !== s.key || !el('audio-tracklist')) return;
+        ({ sortBy, sortDir, sortFromDefault } = s);
+        current.sorted = s.sorted;
+        trackFilterTerm = s.filter;
+        el('audio-track-search').value = s.filter;
+        renderRows();
+    }
+
     function renderRows() {
         const tracklist = el('audio-tracklist');
         if (!tracklist || !current) return;
@@ -1101,19 +1123,25 @@
         cols.forEach(col => {
             const span = document.createElement('span');
             span.className = `mt-cell mt-head--${col.key}${col.num ? ' mt-cell--num' : ''}`;
-            const sorted =!(current.ordered && !current.sorted) && sortBy === col.key;
+            const ownOrder = Boolean(current.ordered && !current.sorted);
+            const sorted = !ownOrder && sortBy === col.key;
             span.innerHTML = escapeHtml(col.key === 'favorite' ? '' : col.label)
                 + (col.key === 'favorite' ? `<span class="mt-head-sort">${icon('star', 12)}</span>` : '')
                 + (sorted ? `<span class="mt-head-sort">${icon(sortDir === 1 ? 'chevron-up' : 'chevron-down', 11)}</span>` : '');
             if (col.sortable) {
                 span.style.cursor = 'pointer';
                 span.addEventListener('click', () => {
-                    if (sortBy === col.key && current.sorted !== false) sortDir *= -1;
+                    if (sorted) sortDir *= -1;
                     else { sortBy = col.key; sortDir = col.num ? -1 : 1; }
                     current.sorted = true;
                     sortFromDefault = false;
                     renderRows();
                 });
+            } else if (col.key === 'index') {
+                // the first column: back to the list's own order (a playlist's: as its songs were added)
+                span.style.cursor = 'pointer';
+                span.title = current.ordered ? (current.sorted ? "Back to the list's own order" : "In the list's own order") : 'Back to the default order';
+                span.addEventListener('click', () => { ownSort(); renderRows(); });
             }
             header.appendChild(span);
         });
@@ -1206,8 +1234,12 @@
 
     /** Re-renders the open track list (after a playlist / cover / column change). */
     function refresh() {
-        if (current && current.key) App.open(current.key, { keepFilter: true, replace: true });
-        else renderSidebar();
+        if (!current || !current.key) { renderSidebar(); return; }
+        const main = el('audio-main');
+        const top = main.scrollTop;
+        App.open(current.key, { keepFilter: true, replace: true });
+        renderUntil(top + main.clientHeight);
+        main.scrollTop = top;
     }
 
     /** Renders row chunks until the list is `px` tall (the live refresh puts the scroll back where it was). */
@@ -1219,6 +1251,6 @@
     }
 
     window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
-        getPlaylists, reloadShared, requestTrack, deleteFromLibrary, showGroupMenu, pickAlbums, isFavorite, migrateCovers, current: () => current,
+        getPlaylists, reloadShared, requestTrack, deleteFromLibrary, showGroupMenu, pickAlbums, isFavorite, migrateCovers, listState, restoreList, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

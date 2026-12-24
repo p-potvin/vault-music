@@ -15,6 +15,8 @@
     const SHOWN = 25;
     let last = null;             // { q, ask, parts: { sound, lyrics } }: Back shows the same answers
     let seq = 0;
+    let asking = null;           // the question on its way (an AbortController): leaving the page drops it
+    function cancel() { if (asking) asking.abort(); asking = null; }
 
     /** The bar itself: on Listen Now and at the top of the Ask view. */
     function bar(value = '') {
@@ -95,9 +97,9 @@
 
     const PARTS = {
         lyrics: { title: { lyrics: 'It goes like that', about: 'Songs about it', sound: 'In the lyrics' }, hint: 'reading the lyrics…',
-            load: (words) => api(`/api/v1/search/goes?${new URLSearchParams({ q: words, k: '50' })}`, { timeout: 45000 }), rows: lyricsRows },
+            load: (words, signal) => api(`/api/v1/search/goes?${new URLSearchParams({ q: words, k: '50' })}`, { timeout: 45000, signal }), rows: lyricsRows },
         sound: { title: { about: 'Sounds like it', sound: 'Sounds like that' }, hint: 'listening… (the sound model may take ~40 s to start)',
-            load: (words) => api(`/api/v1/search/songs?${new URLSearchParams({ q: words, k: String(SHOWN * 2) })}`, { timeout: 130000 }),
+            load: (words, signal) => api(`/api/v1/search/songs?${new URLSearchParams({ q: words, k: String(SHOWN * 2) })}`, { timeout: 130000, signal }),
             rows: (d) => (d.hits || []).map(h => ({ item: LIB.byVw.get(h.vw_id) })).filter(r => r.item) },
     };
     const ORDER = { lyrics: ['lyrics'], about: ['lyrics', 'sound'], sound: ['sound', 'lyrics'] };
@@ -120,6 +122,8 @@
         const now = last;
         for (const [k, p] of Object.entries(now.parts)) if (p.error) delete now.parts[k];       // asked again
         const mine = ++seq;
+        cancel();
+        const ctl = asking = new AbortController();
         for (const part of ORDER[now.ask.intent] || []) {
             const P = PARTS[part];
             const box = document.createElement('section');
@@ -131,8 +135,8 @@
             };
             show();
             if (now.parts[part] && now.parts[part].data) continue;
-            P.load(now.ask.words)
-                .then(data => { now.parts[part] = { data }; }, err => { now.parts[part] = { error: err.message }; })
+            P.load(now.ask.words, ctl.signal)
+                .then(data => { now.parts[part] = { data }; }, err => { if (!ctl.signal.aborted) now.parts[part] = { error: err.message }; })
                 .then(show);
         }
     };
@@ -192,6 +196,6 @@
         s.busy = false;
     });
 
-    window.Ask = { bar };
+    window.Ask = { bar, cancel };
     window.Radio = { start };
 })();

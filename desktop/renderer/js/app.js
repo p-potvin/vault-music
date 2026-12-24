@@ -217,6 +217,54 @@
         }
     }
 
+    // ── Back and forward (michael, 18 and 24 Dec 2026) ──
+    // Each history entry has an id (state.n). What the page looked like when it was left (scroll, a grid's sort and
+    // filter, a list's sort and filter) is kept by that id and put back when Back or Forward returns to it.
+    const GRID_INPUTS = ['grid-sort', 'grid-filter', 'pl-filter'];
+    const kept = new Map();
+    let entry = null;
+    const newEntry = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const samePlace = (a, b) => Boolean(a && b) && a.key === b.key && a.view === b.view && JSON.stringify(a.params || {}) === JSON.stringify(b.params || {});
+
+    /** Remembers the page in view, before another one is drawn over it. */
+    function keepPlace() {
+        if (!entry) return;
+        const inputs = {};
+        for (const id of GRID_INPUTS) if (el(id)) inputs[id] = el(id).value;
+        kept.set(entry, { top: el('audio-main').scrollTop, inputs, list: Tracks.listState() });
+        if (kept.size > 200) kept.delete(kept.keys().next().value);
+    }
+    /** A new history entry for `state`; the page already in view gets no second one. */
+    function pushPlace(state) {
+        keepPlace();
+        if (samePlace(history.state, state)) return;
+        entry = newEntry();
+        history.pushState({ ...state, n: entry }, '');
+    }
+    let placing = 0;             // the scroll being put back; the user's own move stops it
+    for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) window.addEventListener(ev, () => { placing++; }, { passive: true, capture: true });
+    /** Puts a page back as it was left; a view that loads its rows late is followed for up to 3 s. */
+    function restorePlace(place) {
+        if (!place) return;
+        for (const [id, value] of Object.entries(place.inputs)) {
+            const box = el(id);
+            if (!box || box.value === value) continue;
+            box.value = value;
+            box.dispatchEvent(new Event(box.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+        }
+        Tracks.restoreList(place.list);
+        const main = el('audio-main');
+        const mine = ++placing;
+        let tries = 0;
+        const step = () => {
+            if (mine !== placing) return;
+            Tracks.renderUntil(place.top + main.clientHeight);
+            main.scrollTop = place.top;
+            if (Math.abs(main.scrollTop - place.top) > 2 && tries++ < 40) setTimeout(step, 75);
+        };
+        step();
+    }
+
     const App = {
         reloadApple,
         /** Songs deleted from the library (operator, Wed 09 Dec 2026): out of the lists here and the player, no
@@ -236,9 +284,12 @@
         /** Shows a top-level view (listen, songs, artists, albums, playlists, search, requests, downloads, musicbrainz). */
         go(view, params = {}, { replace = false } = {}) {
             Views.stopPolling();
-            currentView = view;
-            document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-            if (!replace) history.pushState({ view, params }, '');
+            Find.cancel();                 // a search still on its way must not open over the page gone to
+            if (window.Ask) Ask.cancel();
+            placing++;
+            if (!replace) pushPlace({ view, params });
+            currentView = params.nav || view;       // `nav`: the sidebar entry a page belongs to (a taste row opened whole)
+            document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === currentView));
             if (view === 'songs') return App.open('all', { fromNav: true, replace: true });
             Tracks.clearCurrent();
             openKey = null;
@@ -250,6 +301,10 @@
         /** Opens a track list by key: all, pl:<id>, apple:<id>, album:<artist|album>, artist:<name>. */
         open(key, { keepFilter = false, replace = false, fromNav = false } = {}) {
             Views.stopPolling();
+            if (key !== 'find') Find.cancel();
+            if (window.Ask) Ask.cancel();
+            if (!replace) pushPlace({ key });
+            const before = Tracks.current();
             const lists = Tracks.getPlaylists();
             let spec = lists.get(key);
             if (!spec && key.startsWith('album:')) {
@@ -266,9 +321,10 @@
                 spec = { key, name, kind: 'Artist', items, defaultSort: { by: 'album', dir: 1 } };
             }
             if (!spec) spec = lists.get('all');
-            spec = { ...spec, ordered: Boolean(spec.user || spec.apple || spec.sortTrack || spec.ordered), sorted: false };
-            if (!keepFilter) Tracks.clearCurrent();
-            if (!replace) history.pushState({ key }, '');
+            spec = { ...spec, ordered: Boolean(spec.user || spec.apple || spec.sortTrack || spec.ordered),
+                // a refresh (a song removed, the live reload) keeps the column the user sorted by
+                sorted: Boolean(keepFilter && before && before.key === spec.key && before.sorted) };
+            if (!keepFilter) { Tracks.clearCurrent(); placing++; }
             currentView = spec.key === 'all' ? 'songs' : (spec.nav || null);
             document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === currentView));
             if (!keepFilter) el('audio-main').scrollTop = 0;
@@ -303,12 +359,18 @@
 
     window.addEventListener('popstate', (e) => {
         const s = e.state || {};
+        keepPlace();
+        entry = s.n || null;
         if (s.key) App.open(s.key, { replace: true });
         else App.go(s.view || 'listen', s.params || {}, { replace: true });
+        restorePlace(kept.get(entry));
     });
+    // The mouse's back / forward buttons. Chromium goes back by itself on a button-3 mouseup the page did not keep:
+    // without preventDefault one press went back twice (seen in Electron, Thu 24 Dec 2026).
     window.addEventListener('mouseup', (e) => {
-        if (e.button === 3) history.back();
-        if (e.button === 4) history.forward();
+        if (e.button !== 3 && e.button !== 4) return;
+        e.preventDefault();
+        if (e.button === 3) history.back(); else history.forward();
     });
 
     async function openSettings() {
@@ -410,6 +472,8 @@
             indexLibrary(LIB.items);
             window.restoreAudio(LIB.items);
         }
+        entry = newEntry();
+        history.replaceState({ view: 'listen', params: {}, n: entry }, '');
         App.go('listen', {}, { replace: true });
         setInterval(liveRefresh, LIVE_MS);
         window.addEventListener('focus', liveRefresh);
