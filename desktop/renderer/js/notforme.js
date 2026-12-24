@@ -56,6 +56,7 @@
             if (on) s.add(target); else s.delete(target);
             if (s.size) hidden.set(i.vw_id, s); else hidden.delete(i.vw_id);
         }
+        window.dispatchEvent(new CustomEvent('vault-music-notforme'));       // the taste rows kept are drawn again
         // a list we made (radio, a taste section) that is playing drops it at once
         if (on && window.Player && Player.dropFromList && isGenerated(Player.contextKey())) {
             Player.dropFromList((i) => match(i) || has(i, target));

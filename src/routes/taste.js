@@ -18,7 +18,7 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
 const PAGES = new Set(['for_you', 'discover', 'new_releases']);
 const PARTS = new Set(['view', 'sections']);
 
-function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote' } = {}) {
+function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote', marks = null } = {}) {
     const router = express.Router();
 
     if (remote) {
@@ -36,18 +36,22 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         return router;
     }
 
-    const relay = async (res, url) => {
+    const relay = async (res, url, shape = null) => {
         try {
             const r = await fetchImpl(url, {
                 headers: { 'X-Raggae-Project': 'vault-music' },
                 signal: AbortSignal.timeout(90000),           // New Releases reads the reference cold in ~20 s
             });
-            const out = await r.json().catch(() => ({}));
+            let out = await r.json().catch(() => ({}));
+            if (r.ok && shape) out = await shape(out);
             res.status(r.ok ? 200 : (r.status === 404 ? 404 : 502)).json(out);
         } catch (err) {
             res.status(503).json({ error: `vault-raggae did not answer: ${err.message}` });
         }
     };
+
+    // Not for me marks and skips made since the page was built (taste-marks.js)
+    const shape = async (out) => { if (!marks) return out; await marks.get(); return marks.page(out); };
 
     router.get('/taste', tailnetOnly, (req, res) => relay(res, `${raggaeUrl}/v1/taste/${profile}`));
 
@@ -57,7 +61,7 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         const page = String(req.params.page || '');
         if (!PAGES.has(page)) return res.status(404).json({ error: 'page: for_you, discover or new_releases' });
         const limit = Math.max(1, Math.min(200, parseInt(req.query.limit, 10) || 40));
-        return relay(res, `${raggaeUrl}/v1/taste/${profile}/page/${page}?limit=${limit}`);
+        return relay(res, `${raggaeUrl}/v1/taste/${profile}/page/${page}?limit=${limit}`, shape);
     });
 
     // the sections the gateway builds (vault-raggae app/music/sections.py; operator, Wed 09 Dec 2026: the pages as
@@ -66,7 +70,7 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         const page = String(req.params.page || '');
         const part = String(req.params.part || '');
         if (!PAGES.has(page) || !PARTS.has(part)) return res.status(404).json({ error: 'page: for_you, discover or new_releases; then view or sections' });
-        return relay(res, `${raggaeUrl}/v1/taste/${profile}/pages/${page}${part === 'view' ? '/view' : ''}`);
+        return relay(res, `${raggaeUrl}/v1/taste/${profile}/pages/${page}${part === 'view' ? '/view' : ''}`, shape);
     });
 
     return router;

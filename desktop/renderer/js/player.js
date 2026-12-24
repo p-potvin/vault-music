@@ -34,6 +34,7 @@
     let played = [];
     let histPos = -1;
     let upNext = [];                 // the queue: songs played before the rest of the list (Play Next / Play Later)
+    let currentQueued = false;       // the song playing was queued by hand: not the list's choice, whatever the list is
     let currentContext = null;       // what the song was played from (a list key), for the history and the title link
 
     function getAudio() {
@@ -133,12 +134,13 @@
         if (item) bumpSidecar(item, 'play');
     }
     window.addEventListener('beforeunload', commitPlay);
+    const contextNow = () => (currentQueued ? 'queue' : currentContext);
     /** One listening-history event (main.js sends it to the server, queued while it is down); every song counts. */
     function logEvent(kind, item = currentPlaylist[currentIndex], extra = {}) {
         // a song not in the library may still be marked Not for me (a For You / Discover row: sent by artist|title)
         if (!item || (item.missing && !extra.target) || !window.vm.addHistory) return;
         Promise.resolve(window.vm.addHistory({ kind, item, listened: audioEl ? audioEl.currentTime : null,
-            context: extra.context !== undefined ? extra.context : currentContext, shuffle: isShuffle, repeat: repeatMode,
+            context: extra.context !== undefined ? extra.context : contextNow(), shuffle: isShuffle, repeat: repeatMode,
             ...(extra.target ? { target: extra.target } : {}) })).catch(() => {});
     }
     window.logListeningEvent = logEvent;      // favourites, playlist changes, the queue (tracks.js, queue.js)
@@ -159,7 +161,7 @@
         const item = currentPlaylist[currentIndex];
         if (a && item && countedFor !== item.path && a.currentTime > startOf(item) && a.currentTime < startOf(item) + 20) {
             recordListening(item, 'skip');
-            if (window.NotForMe) NotForMe.maybePrompt(item, currentContext);     // generated content only, rarely
+            if (window.NotForMe) NotForMe.maybePrompt(item, contextNow());     // generated content only, rarely
         }
     }
 
@@ -318,10 +320,11 @@
         return item.local ? fileUrl(item.path) : item.src;
     }
 
-    function playTrack(index, startTime = 0, { history = false } = {}) {
+    function playTrack(index, startTime = 0, { history = false, queued = false } = {}) {
         if (!currentPlaylist.length) return;
         commitPlay();                      // the song being left: its play now counts
         countedFor = null;
+        currentQueued = queued;
         currentIndex = (index + currentPlaylist.length) % currentPlaylist.length;
         const item = currentPlaylist[currentIndex];
         const a = getAudio();
@@ -416,10 +419,10 @@
         if (fromEnd !== true) noteSkip();
         if (aheadInHistory()) { playHistory(histPos + 1); return; }
         if (upNext.length) {
-            if (!currentPlaylist.length) { currentPlaylist = [upNext.shift()]; currentIndex = -1; playTrack(0); return; }
+            if (!currentPlaylist.length) { currentPlaylist = [upNext.shift()]; currentIndex = -1; playTrack(0, 0, { queued: true }); return; }
             insertAfterCurrent(upNext.shift());
-            if (isShuffle && shuffledIndices.length) { shufflePos += 1; playTrack(shuffledIndices[shufflePos]); }
-            else playTrack(currentIndex + 1);
+            if (isShuffle && shuffledIndices.length) { shufflePos += 1; playTrack(shuffledIndices[shufflePos], 0, { queued: true }); }
+            else playTrack(currentIndex + 1, 0, { queued: true });
             return;
         }
         playTrack(advance(1));
@@ -514,6 +517,7 @@
             currentPlaylist = [cur, ...items];
             currentIndex = 0;
             currentContext = context;
+            currentQueued = false;
             played.splice(histPos + 1);
             if (isShuffle) buildShuffleQueue(0);
             queueChanged();

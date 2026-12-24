@@ -109,6 +109,14 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     assert.ok(marks.hides({ kind: 'release', artist: 'Z', title: 'Q', rg_mbid: 'rg-1' }));
     assert.ok(marks.hides({ artist: 'Nope', title: 'any' }), 'an artist');
     assert.ok(!marks.hides({ artist: 'Artist B', title: 'Second', album: 'First' }), 'a song named like the album is not the album');
+    // a taste page drawn from a build older than the marks
+    const page = marks.page({ page: 'for_you', sections: [
+        { title: 'Mix', items: [{ kind: 'playlist', id: 'p', count: 3, songs: [{ vw_id: 'S1' }, { vw_id: 'S2' }, { vw_id: 'S9', artist: 'Q', title: 'q' }] }, { kind: 'playlist', id: 'e', songs: [{ vw_id: 'S1' }] }] },
+        { title: 'Albums', items: [{ kind: 'release', artist: 'Z', title: 'Q', rg_mbid: 'rg-1' }, { kind: 'release', artist: 'Z', title: 'R' }] },
+        { title: 'Gone', items: [{ kind: 'album', artist: 'Nope', title: 'Any' }] }] });
+    assert.deepStrictEqual(page.sections.map(x => x.title), ['Mix', 'Albums'], 'a row left empty goes');
+    assert.deepStrictEqual(page.sections[0].items.map(x => [x.id, x.count, x.songs.map(y => y.vw_id)]), [['p', 1, ['S9']]]);
+    assert.deepStrictEqual(page.sections[1].items.map(x => x.title), ['R']);
     const n = asked.length;
     await marks.get();
     assert.strictEqual(asked.length, n, 'kept for a while');
@@ -126,6 +134,9 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     assert.strictEqual((await fetch(`${base}/radio/NOVECTOR0`)).status, 404);
     assert.strictEqual((await fetch(`${base}/radio/..%2Fx`)).status, 400);
     s.close();
+
+    marks.note([{ kind: 'not_for_me', target: 'album', release_mbid: 'rg-2' }]);
+    assert.ok(marks.hides({ kind: 'release', artist: 'Z', title: 'New', rg_mbid: 'rg-2' }), 'a New Releases card, by its MBID alone, at once');
 
     const down = new TasteMarks({ fetchImpl: async () => { throw new Error('down'); }, raggaeUrl: 'http://gw' });
     assert.strictEqual((await down.get()).hidden.size, 0, 'out of reach: nothing marked, no failure');

@@ -469,6 +469,11 @@ escan() waits for it and runs one more.
   history route tells it about new events, so a song's mark counts in the very next radio.
 - **Remote mode**: `/api/v1/app/library` answered 500 (its songs have no file path). They now carry `remote:<vw_id>`
   as their path.
+- **Marks and skips reach the profile** (1.41.1, desktop 0.30.1): the iOS app's events carry a source vault-raggae's
+  store refuses (`vault-music-ios`), so all of them were dropped; the history route now stores them as a phone's web
+  events (`forStore`) and logs any refusal. The sidebar search's list counts as `search` (was `other`). A song queued by
+  hand is `other` even when a generated list is playing: its skip says nothing about our choice. The taste pages are
+  drawn from a daily build, so `TasteMarks.page` takes out what was marked or skipped since.
 
 ## Song versions: live and clean out, YouTube titles, podcasts, artist check (Sat 12 Dec 2026, 1.36.0)
 docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.

@@ -20,6 +20,7 @@
         if (k.startsWith('artist:')) return 'artist';
         if (k === 'all' || k === 'songs') return 'library';
         if (k === 'favorites') return 'playlist';
+        if (k === 'find' || k === 'find_catalog' || k === 'ask') return 'search';      // the sidebar search's list, the Ask view
         if (['search', 'for_you', 'discover', 'new_releases', 'generated'].includes(k)) return k;
         if (k.startsWith('gen:')) return 'generated';
         if (k.startsWith('taste:')) return k.split(':')[1];     // a section of For You / Discover / New Releases             // a playlist we made (vault-raggae counts its skips)

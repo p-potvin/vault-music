@@ -119,7 +119,7 @@ apiRouter.use('/', createCatalogRouter(catalogJobs));
 // what was turned down (Not for me, skips in generated content), read from vault-raggae's history: radio leaves it out
 const tasteMarks = new TasteMarks({ raggaeUrl: config.RAGGAE_URL, remote: config.LIBRARY_MODE === 'remote' });
 apiRouter.use('/', createHistoryRouter({ marks: tasteMarks }));
-apiRouter.use('/', createTasteRouter());
+apiRouter.use('/', createTasteRouter({ marks: tasteMarks }));
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)

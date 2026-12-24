@@ -737,6 +737,10 @@
         return data;
     }
 
+    /** A library song turned down since the row was drawn (the server leaves these out of a new draw). */
+    const turnedDown = (song) => Boolean(song && window.NotForMe && ['song', 'album', 'artist'].some(t => NotForMe.has(song, t)));
+    window.addEventListener('vault-music-notforme', () => { tasteViews.clear(); tasteBuilds.clear(); });
+
     /** The library song a section item is, or null (a catalog song, or one no longer here). */
     const libSong = (it) => (it && it.vw_id && LIB.byVw.get(it.vw_id)) || null;
 
@@ -794,6 +798,7 @@
             return playlistCard(it, page);
         }
         const song = it.kind === 'album' ? (it.vw_ids || []).map(v => LIB.byVw.get(v)).find(Boolean) : libSong(it);
+        if (song && window.NotForMe && ['album', 'artist'].some(t => NotForMe.has(song, t))) return null;
         const a = song && albums.get(`album:${albumKeyOf(song)}`);
         const title = it.kind === 'album' || it.kind === 'release' ? it.title : it.album;
         const key = a ? a.key : `rel:${normKey(it.artist)}|${normKey(title)}`;
@@ -807,14 +812,14 @@
     function openTastePlaylist(page, pl) {
         const key = `taste:${page}:${normKey(pl.id || pl.title)}`;
         LIB.dynamic.set(key, { name: pl.title, kind: [TASTE[page].name, pl.description, `${(pl.songs || []).length} songs`].filter(Boolean).join(' · '),
-            nav: page, raw: (pl.songs || []).map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
+            nav: page, raw: (pl.songs || []).filter(it => !turnedDown(libSong(it))).map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
         return key;
     }
 
     /** A playlist square: an album's look, its cover a collage of its songs or the abstract art. A click opens it (a
      *  mouse click never plays); a double click plays it; right-click: Play, Shuffle, Play Next / Later, Save. */
     function playlistCard(pl, page) {
-        const songs = (pl.songs || []).map(libSong).filter(Boolean);
+        const songs = (pl.songs || []).map(libSong).filter(x => x && !turnedDown(x));
         const key = `taste:${page}:${normKey(pl.id || pl.title)}`;
         const c = document.createElement('div');
         c.className = 'card card--playlist';
@@ -1012,6 +1017,7 @@
             // Not for me on a release: by its release-group MBID alone (no names leave the app)
             const nfm = r.rg_mbid ? { label: 'Not for me', icon: 'eye-off', onClick: () => {
                 if (window.logListeningEvent) window.logListeningEvent('not_for_me', { release_mbid: r.rg_mbid }, { target: 'album', context });
+                window.dispatchEvent(new CustomEvent('vault-music-notforme'));
                 c.classList.add('is-dimmed');
                 showToast(`Not for me: "${r.title}" stays out of your generated pages`);
             } } : null;
