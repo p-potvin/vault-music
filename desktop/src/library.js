@@ -66,22 +66,25 @@ async function loadLibrary(serverUrl) {
  *   base      prefixed to the stream and cover URLs ('' in the browser: the page's own server)
  *   browser   the web app (/api/v1/app/library): never `local`, and the song's picture as a URL, not a file
  *   artDir    vault-raggae's music-art folder (the songs' pictures, <vw_id>.jpg)
+ * A remote library's tracks (LIBRARY_MODE remote) have no file path here: `remote:<vw_id>` stands for it (the renderer
+ * tells songs apart by path), with the server's own tags and no sidecar.
  */
 function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_DIR } = {}) {
     return tracks.map((t) => {
         const m = meta.get(norm(t.filePath)) || {};
-        const local = !browser && fs.existsSync(t.filePath);
+        const file = t.filePath || `remote:${t.vw_id || t.id}`;
+        const local = !browser && Boolean(t.filePath) && fs.existsSync(t.filePath);
         const art = m.vw_id && m.art ? path.join(artDir, `${m.vw_id}.jpg`) : null;
         const artFile = art && fs.existsSync(art) ? art : null;
         return {
             id: t.id,
-            path: t.filePath,
+            path: file,
             name: t.fileName,
-            folder: path.basename(path.dirname(t.filePath)),
+            folder: t.filePath ? path.basename(path.dirname(t.filePath)) : '',
             title: m.title || t.title,
             artist: m.artist || t.artist,
             album: m.album || t.album,
-            album_artist: m.album_artist || null,
+            album_artist: m.album_artist || (t.filePath ? null : t.albumArtist || null),
             albumId: t.albumId,
             track: m.track || (parseInt(t.trackNumber, 10) || null),
             disc: m.disc || null,
@@ -94,7 +97,7 @@ function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_D
             channels: m.channels || null,
             size: t.fileSize,
             mtime: t.lastModified ? Date.parse(t.lastModified) : null,
-            vw_id: m.vw_id || null,
+            vw_id: m.vw_id || (t.filePath ? null : t.vw_id) || null,
             origin: t.origin || 'user_requested',     // catalog_requested / tastes_build_requested: not the operator's, shown greyed out
             instrumental: !!t.instrumental,           // no lyrics to look for (phase 5)
             lyrics: t.lyrics || null,                 // the pipeline record's lyrics status (search has:lyrics)
@@ -102,7 +105,7 @@ function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_D
             artFile: browser ? null : artFile,
             coverUrl: browser && artFile ? `${base}/api/v1/app/art/${m.vw_id}` : (t.coverUrl ? `${base}${t.coverUrl}` : null),
             local,
-            sidecar: browser || local,                // its sidecar can be reached (plays, Song Info, options)
+            sidecar: Boolean(t.filePath) && (browser || local),                // its sidecar can be reached (plays, Song Info, options)
             src: local ? null : `${base}${t.streamUrl}`,
         };
     });

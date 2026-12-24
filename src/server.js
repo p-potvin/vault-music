@@ -40,6 +40,9 @@ const { createTasteRouter } = require('./routes/taste');
 const { createTagsRouter } = require('./routes/tags');
 const { CreditsService } = require('./services/credits-service');
 const { createSearchRouter } = require('./routes/search');
+const { createRadioRouter } = require('./routes/radio');
+const { TasteMarks } = require('./services/taste-marks');
+const { Radio } = require('./services/radio');
 const { createAppRouter } = require('./routes/app');
 const { createWebAppRouter } = require('./routes/web-app');
 const { createCatalogRouter } = require('./routes/catalog');
@@ -113,9 +116,12 @@ apiRouter.use('/', createRequestsRouter({ requestService, finishService, compres
 // Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
 const catalogJobs = new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() });
 apiRouter.use('/', createCatalogRouter(catalogJobs));
-apiRouter.use('/', createHistoryRouter());
+// what was turned down (Not for me, skips in generated content), read from vault-raggae's history: radio leaves it out
+const tasteMarks = new TasteMarks({ raggaeUrl: config.RAGGAE_URL, remote: config.LIBRARY_MODE === 'remote' });
+apiRouter.use('/', createHistoryRouter({ marks: tasteMarks }));
 apiRouter.use('/', createTasteRouter());
 apiRouter.use('/', createSearchRouter());
+apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)
 apiRouter.use('/', createAppRouter({ libraryService }));
 const tagEditor = new TagEditor();

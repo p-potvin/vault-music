@@ -11,6 +11,10 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *        With no q but a filter (phase 7: `cat: y:2002 g:rock`): /v1/catalog/browse, most voted first, no model.
  *   GET /api/v1/search/songs?q=&k=60
  *        library songs whose sound is nearest the words (CLaMP 3, /v1/songs/search): { hits: [{ vw_id, path, score }] }
+ *   GET /api/v1/search/goes?q=&k=20
+ *        the Ask bar's lyrics half ("the song that goes ..."): library songs whose stored lyrics hold the line (or,
+ *        when none does, every word of it), and songs of the whole lyrics reference about it (/v1/lyrics/search, by meaning).
+ *        { q, library: [{ vw_id, line, exact }], catalog: [{ title, artist, album, year, line, score, ... }], errors }
  */
 const MODES = { words: 'fts', meaning: 'semantic', hybrid: 'hybrid' };
 
@@ -61,6 +65,46 @@ function createSearchRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.R
         if (!q) return res.status(400).json({ error: 'q: the words to look for' });
         const qs = new URLSearchParams({ q: q.slice(0, 200), exact: req.query.exact === '1' || req.query.exact === 'true' ? 'true' : 'false', limit: '5000' });
         return relay(res, `${raggaeUrl}/v1/music/lyrics/find?${qs}`, 30000);
+    });
+
+    router.get('/search/goes', tailnetOnly, async (req, res) => {
+        const q = String(req.query.q || '').trim().slice(0, 200);
+        if (!q) return res.status(400).json({ error: 'q: the words to look for' });
+        const k = Math.max(1, Math.min(50, parseInt(req.query.k, 10) || 20));
+        const read = async (path, params, timeout) => {
+            const r = await fetchImpl(`${raggaeUrl}${path}?${new URLSearchParams(params)}`, { headers: { 'X-Raggae-Project': 'vault-music' }, signal: AbortSignal.timeout(timeout) });
+            if (!r.ok) throw new Error(`vault-raggae answered ${r.status}`);
+            return (await r.json()).hits || [];
+        };
+        // each part on its own: one slow or failing leaves the others' answer
+        const parts = await Promise.allSettled([
+            read('/v1/music/lyrics/find', { q, exact: 'true', limit: '60' }, 15000),
+            /\s/.test(q) ? read('/v1/music/lyrics/find', { q, exact: 'false', limit: '60' }, 15000) : [],
+            read('/v1/lyrics/search', { q, k: String(k) }, 25000),
+        ]);
+        if (parts.every((p, i) => p.status === 'rejected' || (i === 1 && !/\s/.test(q)))) {
+            return res.status(503).json({ error: `vault-raggae did not answer: ${parts[0].reason.message}` });
+        }
+        const [exact, words, near] = parts.map(p => (p.status === 'fulfilled' ? p.value : []));
+        const seen = new Set();
+        const library = [];
+        // every word somewhere in the song says little once the line itself was found: only when it was not
+        for (const [list, isExact] of [[exact, true], [exact.length ? [] : words.slice(0, 20), false]]) {
+            for (const h of list) {
+                if (!h.vw_id || seen.has(h.vw_id) || library.length >= 60) continue;
+                seen.add(h.vw_id);
+                library.push({ vw_id: h.vw_id, line: h.line || null, exact: isExact });
+            }
+        }
+        const catalog = near.map(h => ({
+            title: h.title, artist: h.artist, album: h.album || null, year: h.year || null, duration: h.duration || null,
+            line: (h.lines || [])[h.line || 0] || null, score: h.score,
+            recording_mbid: ((h.recordings || [])[0] || {}).mb_recording_gid || null, release_mbid: h.mb_release_gid || null,
+        }));
+        const errors = {};
+        if (parts[0].status === 'rejected') errors.library = parts[0].reason.message;
+        if (parts[2].status === 'rejected') errors.catalog = parts[2].reason.message;
+        return res.json({ q, library, catalog, errors });
     });
 
     // phase 7 step 3, `like:`: the library songs nearest one in sound (its stored CLaMP 3 vector; no model to start)

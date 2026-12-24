@@ -451,6 +451,25 @@ escan() waits for it and runs one more.
   never added twice (the server keeps one) and you are told; another copy (same artist and title, another file) asks
   "Add anyway".
 
+## Ask bar and radio (1.41.0, desktop 0.30.0, Thu 24 Dec 2026)
+
+- **Ask** (js/ask.js, `Views.ask`; the bar is also on Listen Now): plain words, no syntax. js/ask-query.js (UMD, tested)
+  tells three intents apart: "the song that goes ..." (lyrics only), "a song about ..." (lyrics, then sound), anything
+  else (sound, then lyrics). The parts load on their own: `GET /api/v1/search/goes` (library songs that hold the line,
+  else every word of it; plus vault-raggae's whole lyrics reference by meaning, `/v1/lyrics/search`: songs not here are
+  greyed out with Request, those here come first) and `GET /api/v1/search/songs` (CLaMP 3). The sidebar search and its
+  grammar are unchanged.
+- **Radio** ("Start Radio" in the song menu, `window.Radio`): `GET /api/v1/radio/:vwId` (src/services/radio.js): 200
+  neighbours in sound, nudged by the taste profile (`/v1/taste/default/score`, 0.25 of its score), without podcasts,
+  second copies, a fourth song by an artist, or what was turned down. The song playing goes on; near the end of the
+  list more is fetched from the song playing. The list key `gen:radio:<vw_id>` is `generated` in the history, so
+  skips in it count in the profile. Marking Not for me drops the matching songs from the radio playing.
+- **What was turned down** (src/services/taste-marks.js): active Not for me marks and skips in generated content of the
+  last 60 days with no later play, both read from vault-raggae's history and kept 5 min; no profile is kept here. The
+  history route tells it about new events, so a song's mark counts in the very next radio.
+- **Remote mode**: `/api/v1/app/library` answered 500 (its songs have no file path). They now carry `remote:<vw_id>`
+  as their path.
+
 ## Song versions: live and clean out, YouTube titles, podcasts, artist check (Sat 12 Dec 2026, 1.36.0)
 docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
 - **Live and clean releases** are left out of every new request (`versions.js`, `_isUnwantedVariant`) unless the

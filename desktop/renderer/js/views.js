@@ -59,6 +59,7 @@
         const view = el('view');
         const items = LIB.items;
         view.innerHTML = `<h1 class="view-title">Listen Now</h1>`;
+        if (window.Ask) view.appendChild(Ask.bar());
         const section = (title, sub) => {
             const h = document.createElement('h2');
             h.className = 'section-title';

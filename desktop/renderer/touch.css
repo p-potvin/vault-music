@@ -134,3 +134,7 @@ body.is-touch .mt-cell:hover > .mt-text.mt-slide { animation: none; }
 @media (max-width: 767px) {
   .row-edge__arrow { display: none; }
 }
+
+/* the Ask bar (js/ask.js): 16 px, or iOS zooms into it; the play mark always shown (no hover) */
+.ask-bar__input { font-size: 16px; }
+@media (pointer: coarse) { .ask-row__art span { opacity: 1; background: rgba(0,0,0,0.25); } }

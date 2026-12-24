@@ -450,6 +450,7 @@ class LibraryService {
                 vw_id: it.vw_id,
                 title: it.title || fileName.replace(/\.[^.]+$/, '') || 'Unknown Title',
                 artist: artistName,
+                albumArtist,
                 album: albumTitle,
                 albumId,
                 year: it.year || null,
