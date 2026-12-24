@@ -121,6 +121,7 @@ const catalogJobs = new CatalogJobs({ libraryService, metadataService, compressi
 apiRouter.use('/', createCatalogRouter(catalogJobs));
 // what was turned down (Not for me, skips in generated content), read from vault-raggae's history: radio leaves it out
 const tasteMarks = new TasteMarks({ raggaeUrl: config.RAGGAE_URL, remote: config.LIBRARY_MODE === 'remote' });
+if (require.main === module) tasteMarks.get().catch(() => {});       // ready before the first page asks
 apiRouter.use('/', createHistoryRouter({ marks: tasteMarks }));
 apiRouter.use('/', createTasteRouter({ marks: tasteMarks, groupTaste: new GroupTaste({ raggaeUrl: config.RAGGAE_URL }) }));
 apiRouter.use('/', createReviewsRouter({ reviews: new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH }) }));

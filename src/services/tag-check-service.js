@@ -199,6 +199,21 @@ class TagCheckService {
     }
 
     /**
+     * One read of the MusicBrainz store. Reads only, so a connection that breaks is tried once more: reading every
+     * song's sidecar takes longer than the gateway keeps an idle connection, and the next read then met a closed one
+     * (ECONNRESET, Thu 24 Dec 2026).
+     */
+    async _ask(opts) {
+        const url = `${this.raggaeUrl}/v1/sql/musicbrainz`;
+        try { return await this.fetch(url, opts); }
+        catch (err) {
+            if (err.name === 'TimeoutError') throw err;
+            await new Promise(r => setTimeout(r, 200));
+            return this.fetch(url, { ...opts, signal: AbortSignal.timeout(60000) });
+        }
+    }
+
+    /**
      * The recordings of these MBIDs ({ name, length, artist }, or false when MusicBrainz has none), the cached ones
      * kept. Throws when the gateway cannot answer: then nothing is checked today.
      */
@@ -206,7 +221,7 @@ class TagCheckService {
         const missing = [...new Set(mbids)].filter(m => !(m in this.cache.recordings));
         for (let i = 0; i < missing.length; i += CHUNK) {
             const part = missing.slice(i, i + CHUNK);
-            const r = await this.fetch(`${this.raggaeUrl}/v1/sql/musicbrainz`, {
+            const r = await this._ask({
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-vw-project': 'vault-music' },
                 body: JSON.stringify({
@@ -255,7 +270,7 @@ class TagCheckService {
     }
 
     async _sql(sql, params) {
-        const r = await this.fetch(`${this.raggaeUrl}/v1/sql/musicbrainz`, {
+        const r = await this._ask({
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-vw-project': 'vault-music' },
             body: JSON.stringify({ op: 'read', sql, params }),
