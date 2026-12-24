@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 23:05 (Claude Opus 5.6, laptop: Ask, radio, taste, song version fixes)
+Last updated: Thu, 24 Dec 2026 16:31 (Claude Opus 5.6, laptop: Ask, radio, taste, song version fixes)
 
 ## Mandate
 
