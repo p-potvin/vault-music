@@ -1015,7 +1015,7 @@
         <div class="card__sub">${escapeHtml(sub || '')}</div>${meta ? `<div class="card__meta">${meta}</div>` : ''}</div>`;
 
     /** A release as a card, its text over the art: opens the album when it is in the library; Request, Not for me
-     *  and MusicBrainz in the right-click menu (a click on a release not here opens the menu too). New Releases and
+     *  in the right-click menu (a click opens a release that is not here too: js/albums.js). New Releases and
      *  the catalog search; `r`: { title, artist, type, date, cover, cover_file, rg_mbid?, mbUrl?, genres, known_artist? }. */
     V.releaseCard = function (r, { context = 'new_releases' } = {}) {
         // the same album by the same (album) artist, compared whole: "The Beatles" must not match "The Who"
@@ -1048,6 +1048,7 @@
                 showToast(`Not for me: "${r.title}" stays out of your generated pages`);
             } } : null;
             const mb = (r.mbUrl || r.rg_mbid) ? { label: 'Open on musicbrainz.org', icon: 'external-link', onClick: () => window.open(r.mbUrl || `https://musicbrainz.org/release-group/${r.rg_mbid}`) } : null;
+            // (no MusicBrainz entry for an album that is not here: michael, 18 Dec 2026)
             // in the library: the album's full menu (Tue 15 Dec 2026); its one Not for me (under Add to Favorites) marks
             // the album's songs and the release, which used to be a second entry at the end
             if (inLib.length) {
@@ -1055,15 +1056,15 @@
                 return;
             }
             const items = [{ heading: r.title },
+                { label: 'Open the album', icon: 'layers', onClick: () => Albums.open(r) },
                 { label: c.classList.contains('is-requested') ? 'Requested' : 'Request this album', icon: 'download', onClick: request }];
             if (nfm) items.push('sep', nfm);
-            if (mb) items.push(mb);
             showMenu(e, items);
         };
         c.addEventListener('contextmenu', menu);
         c.addEventListener('click', (e) => {
             if (inLib.length) App.open(`album:${albumKeyOf(inLib[0])}`);
-            else menu(e);
+            else Albums.open(r);
         });
         return c;
     };

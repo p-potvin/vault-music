@@ -50,6 +50,8 @@ const { createAppRouter } = require('./routes/app');
 const { createWebAppRouter } = require('./routes/web-app');
 const { createCatalogRouter } = require('./routes/catalog');
 const { CatalogJobs } = require('./services/catalog-jobs');
+const { AlbumTracks } = require('./services/album-tracks');
+const { createAlbumsRouter } = require('./routes/albums');
 const { ArtistNames } = require('./services/artist-names');
 const { ImportQueue } = require('./services/import-queue');
 const { CoverService } = require('./services/cover-service');
@@ -143,6 +145,8 @@ apiRouter.use('/', createAppRouter({ libraryService, artistNames: new ArtistName
 const tagEditor = new TagEditor();
 const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));
+apiRouter.use('/', createAlbumsRouter({ albumTracks: new AlbumTracks({ read: metadataService.localDb.read.bind(metadataService.localDb), client: metadataService.client,
+    library: libraryService, file: path.join(__dirname, '..', 'data', 'album-tracks.json') }) }));
 apiRouter.use('/', createLibraryRouter(libraryService, { profileService }));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));

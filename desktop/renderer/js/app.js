@@ -88,6 +88,7 @@
             LIB.byTitle.get(t).push(it);
         }
         for (const p of LIB.apple) delete p._match;
+        if (window.Albums) Albums.forget();
     }
 
     async function loadListening(items = LIB.items) {
@@ -301,13 +302,26 @@
             Tracks.renderSidebar();
         },
 
-        /** Opens a track list by key: all, pl:<id>, apple:<id>, album:<artist|album>, artist:<name>. */
+        /** Opens a list by key: all, pl:<id>, apple:<id>, album:<artist|album>, rel:<id> (an album not here),
+         *  artist:<name> (its page, js/albums.js), artist-songs:<name> (its songs as a track list). */
         open(key, { keepFilter = false, replace = false, fromNav = false } = {}) {
             Views.stopPolling();
             if (key !== 'find') Find.cancel();
             if (window.Ask) Ask.cancel();
             if (!replace) pushPlace({ key });
             const before = Tracks.current();
+            if (key.startsWith('artist:') && Albums.songsOf(key.slice(7)).length) {
+                Tracks.clearCurrent();
+                placing++;
+                currentView = null;
+                document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+                openKey = key;
+                if (!keepFilter) el('audio-main').scrollTop = 0;
+                Albums.artist(key);
+                Tracks.renderSidebar();
+                return;
+            }
+            const album = key.startsWith('album:') || key.startsWith('rel:');
             const lists = Tracks.getPlaylists();
             let spec = lists.get(key);
             if (!spec && key.startsWith('album:')) {
@@ -317,10 +331,12 @@
                 const first = items[0] || {};
                 spec = { key, name: first.album || 'Unknown Album', kind: `Album · ${artistText(first.album_artist || first.artist)}${first.year ? ` · ${first.year}` : ''}`, items, sortTrack: true };
             }
-            if (!spec && key.startsWith('artist:')) {
-                const name = key.slice(7);
-                const k = normKey(artistText(name));             // "A;B", "A & B" and "A, B" are one page
-                const items = LIB.items.filter(i => normKey(artistText(i.album_artist || i.artist)) === k || normKey(artistText(i.artist)) === k);
+            if (!spec && key.startsWith('rel:')) spec = Albums.releaseSpec(key);
+            const own = spec ? spec.items : [];
+            if (spec && album) spec = Albums.complete(spec);
+            if (!spec && /^artist(-songs)?:/.test(key)) {
+                const name = key.slice(key.indexOf(':') + 1);
+                const items = Albums.songsOf(name);
                 // by record (album, then disc / track), not by title (operator, Mon 30 Nov 2026)
                 spec = { key, name: artistText(name), kind: 'Artist', items, defaultSort: { by: 'album', dir: 1 } };
             }
@@ -334,6 +350,7 @@
             if (!keepFilter) el('audio-main').scrollTop = 0;
             openKey = spec.key;
             Tracks.renderTrackList(spec, { keepSort: keepFilter });
+            if (album && openKey === key) Albums.load(key, own);      // its whole song list, drawn when it arrives
         },
 
         /** The open track list's key (the listening history's context), else the view's name. */

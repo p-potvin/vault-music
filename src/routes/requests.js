@@ -17,7 +17,8 @@ function createRequestsRouter({ requestService, finishService, compression, clea
         if (error) return res.status(400).json({ error });
         // already in the library as an extra (or a Taste Pages song): it becomes the asker's at once, no download
         const promoted = requestService.promoteInLibrary(value, libraryService);
-        if (promoted.length) return res.status(200).json({ inLibrary: true, promoted, request: null });
+        // `whole`: an album some of whose songs are here is asked for all the same (its missing songs)
+        if (promoted.length && !(req.body && req.body.whole === true)) return res.status(200).json({ inLibrary: true, promoted, request: null });
         const { request, duplicate } = requestService.add(value);
         res.status(duplicate ? 200 : 202).json({ duplicate, request });
     });

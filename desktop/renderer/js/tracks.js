@@ -728,7 +728,7 @@
         return isNaN(d) ? '—' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
     }
     function cellText(key, item, idx) {
-        if (item.missing && !['index', 'title', 'artist', 'album'].includes(key)) return '';
+        if (item.missing && !['index', 'title', 'artist', 'album'].includes(key) && !(['duration', 'track', 'disc', 'album_artist'].includes(key) && item[key])) return '';
         switch (key) {
             case 'index': return String(idx + 1);
             case 'title': return musicTitleOf(item);
@@ -1033,9 +1033,10 @@
         const view = el('view');
         const items = spec.items || [];
         const missing = spec.missing || [];
-        const totalSecs = items.reduce((a, it) => a + (it.duration || 0), 0);
-        const metaBits = [`${items.length} track${items.length !== 1 ? 's' : ''}`];
-        if (missing.length) metaBits[0] = `${items.length} of ${items.length + missing.length} tracks in the library`;
+        const totalSecs = (spec.all || items).reduce((a, it) => a + (it.duration || 0), 0);
+        const metaBits = [spec.note && !items.length ? '' : `${items.length} track${items.length !== 1 ? 's' : ''}`].filter(Boolean);
+        if (missing.length && !items.length) metaBits[0] = `${missing.length} track${missing.length !== 1 ? 's' : ''}, none in the library`;
+        else if (missing.length) metaBits[0] = `${items.length} of ${items.length + missing.length} tracks in the library`;
         if (totalSecs > 0) metaBits.push(longDuration(totalSecs));
 
         view.innerHTML = `
@@ -1049,6 +1050,7 @@
                         <div class="hdr-buttons">
                             <button id="audio-btn-play-all" class="btn btn-primary">${icon('play', 14)} Play All</button>
                             <button id="audio-btn-shuffle" class="btn">${icon('shuffle', 14)} Shuffle</button>
+                            ${spec.request ? `<button id="audio-btn-request-album" class="btn"${Albums.isRequested(spec.key) ? ' disabled' : ''}>${icon('download', 14)} ${Albums.isRequested(spec.key) ? 'Requested' : 'Request album'}</button>` : ''}
                             ${spec.apple && missing.length ? `<button id="audio-btn-request-missing" class="btn">${icon('download', 14)} Request missing albums</button>` : ''}
                         </div>
                     </div>
@@ -1059,8 +1061,24 @@
 
         const art = el('audio-album-art');
         art.innerHTML = coverHtml(spec.key, items, spec.name, true);
-        art.style.cursor = 'pointer';
-        art.onclick = () => assignCover(spec.key);
+        if (spec.cover && !items.length && !chosenCover(spec.key)) {      // an album not in the library: the archive's cover
+            const img = document.createElement('img');
+            img.className = 'mt-cover__own';
+            img.alt = '';
+            img.onerror = () => img.remove();
+            img.src = spec.cover;
+            art.firstElementChild.appendChild(img);
+        }
+        if (spec.key.startsWith('rel:')) art.title = '';
+        else {
+            art.style.cursor = 'pointer';
+            art.onclick = () => assignCover(spec.key);
+        }
+        const req = el('audio-btn-request-album');
+        if (req) req.onclick = async () => {
+            req.disabled = true;
+            if (await spec.request()) req.textContent = 'Requested'; else req.disabled = false;
+        };
 
         const playable = () => activeSortedTracks.filter(t => !t.missing);
         el('audio-btn-play-all').onclick = () => { const p = playable(); if (p.length) window.playAudio(p[0], p, 0); };
@@ -1109,7 +1127,7 @@
             all = all.filter(it => [musicTitleOf(it), it.artist, artistText(it.artist), it.album, it.genre].some(v => (v || '').toString().toLowerCase().includes(term)));
         }
         if (!all.length) {
-            tracklist.innerHTML = `<div class="empty">${trackFilterTerm ? 'No track matches the filter.' : 'No tracks here yet.'}</div>`;
+            tracklist.innerHTML = `<div class="empty">${trackFilterTerm ? 'No track matches the filter.' : escapeHtml(current.note || 'No tracks here yet.')}</div>`;
             activeSortedTracks = [];
             return;
         }
@@ -1251,7 +1269,7 @@
         }
     }
 
-    window.Tracks = { renderTrackList, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
+    window.Tracks = { renderTrackList, refresh, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
         getPlaylists, reloadShared, requestTrack, deleteFromLibrary, showGroupMenu, pickAlbums, isFavorite, migrateCovers, listState, restoreList, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

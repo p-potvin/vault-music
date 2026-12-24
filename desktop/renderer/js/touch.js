@@ -106,7 +106,7 @@
         const view = (window.App && App.currentKey && App.currentKey()) || '';
         document.querySelectorAll('#m-tabs button[data-view]').forEach(b => {
             const v = b.dataset.view;
-            b.classList.toggle('is-active', v === view || (v === 'songs' && /^(all|songs|artists|albums|playlists|recent_playlists|favorites|offline|album:|artist:|pl:|apple:)/.test(view)));
+            b.classList.toggle('is-active', v === view || (v === 'songs' && /^(all|songs|artists|albums|playlists|recent_playlists|favorites|offline|album:|rel:|artist:|artist-songs:|pl:|apple:)/.test(view)));
         });
     }
     function layout() {
@@ -151,7 +151,7 @@
     // a tap on a song (not on its links or buttons) plays it: the desktop's double click
     function onClick(e) {
         if (!coarse.matches) return;
-        const row = e.target.closest('.audio-track-row');
+        const row = e.target.closest('.audio-track-row, .aa-row');
         if (!row || e.target.closest('a, button, input')) return;
         row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
     }

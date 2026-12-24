@@ -16,8 +16,8 @@
     function contextOf(key) {
         const k = String(key || '');
         if (k.startsWith('pl:') || k.startsWith('apple:')) return 'playlist';
-        if (k.startsWith('album:')) return 'album';
-        if (k.startsWith('artist:')) return 'artist';
+        if (k.startsWith('album:') || k.startsWith('rel:')) return 'album';
+        if (k.startsWith('artist:') || k.startsWith('artist-songs:')) return 'artist';
         if (k === 'all' || k === 'songs') return 'library';
         if (k === 'favorites') return 'playlist';
         if (k === 'find' || k === 'find_catalog' || k === 'ask') return 'search';      // the sidebar search's list, the Ask view
