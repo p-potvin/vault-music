@@ -4,7 +4,7 @@
  *
  * "A & B" is only taken apart when it is two artists. The MusicBrainz reference says so: the artist credit of that name
  * is made of one artist ("Simon & Garfunkel", "Earth, Wind & Fire") or of several ("Future & Young Thug"); when both
- * exist, the one more recordings use. For a credit it does not have ("A, B & C"), any part of it that is one artist
+ * exist, the one more recordings use. "A/B", another way files write it, goes by the same rule (AC/DC stays). For a credit it does not have ("A, B & C"), any part of it that is one artist
  * stays whole, and the rest is separated only when both sides are artists it knows. Not sure: left as written.
  * Answers are kept 30 days (data/artist-names.json).
  */
@@ -34,7 +34,7 @@ class ArtistNames {
     async show(names) {
         const list = [...new Set((names || []).filter(n => typeof n === 'string' && n && n.length <= 500))];
         const want = new Map();
-        for (const n of list) for (const p of pieces(n)) p.forEach((c, i) => { if (i % 2 === 0 && c.includes('&')) want.set(c.toLowerCase(), c); });
+        for (const n of list) for (const p of pieces(n)) p.forEach((c, i) => { if (i % 2 === 0 && /[&/]/.test(c)) want.set(c.toLowerCase(), c); });
         const fresh = (k) => { const e = this.known.get(k); return e && this.now() - e.at < KEEP_MS; };
         const ask = [...want.values()].filter(c => !fresh(c.toLowerCase()));
         if (ask.length) {
@@ -84,7 +84,7 @@ class ArtistNames {
             else rest.push(c);
         }
         // credits the reference does not have: every run of their parts, looked up as an artist
-        const split = rest.map(c => { const t = c.split(/(, | & )/); return { c, names: t.filter((_, i) => i % 2 === 0), seps: t.filter((_, i) => i % 2) }; });
+        const split = rest.map(c => { const t = c.split(/(, | & | ?\/ ?)/); return { c, names: t.filter((_, i) => i % 2 === 0), seps: t.filter((_, i) => i % 2) }; });
         const text = (s, a, b) => s.names.slice(a, b + 1).map((n, i) => (i ? s.seps[a + i - 1] : '') + n).join('');
         const runs = new Set();
         for (const s of split) for (let a = 0; a < s.names.length; a++) for (let b = a; b < Math.min(s.names.length, a + 4); b++) runs.add(text(s, a, b));
@@ -93,7 +93,7 @@ class ArtistNames {
         for (const s of split) {
             const seps = [...s.seps];
             seps.forEach((sep, k) => {
-                if (sep !== ' & ') return;
+                if (sep === ', ') return;
                 let whole = false;
                 for (let a = Math.max(0, k - 2); a <= k; a++) for (let b = k + 1; b < Math.min(s.names.length, a + 4); b++) if (isOne(text(s, a, b))) whole = true;
                 if (!whole && isOne(s.names[k]) && isOne(s.names[k + 1])) seps[k] = ', ';

@@ -7,7 +7,7 @@ const { ArtistNames } = require('../src/services/artist-names');
 const CREDITS = [['Simon & Garfunkel', 500, ['Simon & Garfunkel', '']], ['Simon & Garfunkel', 0, ['Simon', ' & '], ['Garfunkel', '']],
     ['Earth, Wind & Fire', 500, ['Earth, Wind & Fire', '']], ['Future & Young Thug', 18, ['Future', ' & '], ['Young Thug', '']],
     ['Whitney Houston & Kygo', 1, ['Whitney Houston', ' & '], ['Kygo', '']],
-    ...['Swedish House Mafia', 'The Weeknd', 'Moojo', 'Quavo', 'Drake'].map(n => [n, 9, [n, '']]), ['Quavo & Offset', 2, ['Quavo', ' & '], ['Offset', '']]];
+    ...['AC/DC', 'Don Toliver', 'Swedish House Mafia', 'The Weeknd', 'Moojo', 'Quavo', 'Drake'].map(n => [n, 9, [n, '']]), ['Quavo & Offset', 2, ['Quavo', ' & '], ['Offset', '']]];
 (async () => {
     let reads = 0;
     const read = async (sql, names) => {
@@ -17,8 +17,8 @@ const CREDITS = [['Simon & Garfunkel', 500, ['Simon & Garfunkel', '']], ['Simon 
     };
     const a = new ArtistNames({ read });
     const names = ['Simon & Garfunkel', 'Earth, Wind & Fire', 'Future & Young Thug', 'WHITNEY HOUSTON & Kygo', 'Young Thug;21 Savage; Doe Boy', 'Rich The Kid feat. Quavo & Offset',
-        'Swedish House Mafia, The Weeknd & Moojo', 'Earth, Wind & Fire & Drake', 'Nobody & Noone', 'Tyler, The Creator', 'Drake'];
-    const want = { 'Future & Young Thug': 'Future, Young Thug', 'WHITNEY HOUSTON & Kygo': 'WHITNEY HOUSTON, Kygo', 'Young Thug;21 Savage; Doe Boy': 'Young Thug, 21 Savage, Doe Boy',
+        'Swedish House Mafia, The Weeknd & Moojo', 'Earth, Wind & Fire & Drake', 'Nobody & Noone', 'AC/DC', 'Drake/Don Toliver', 'Drake/Nobody', 'Tyler, The Creator', 'Drake'];
+    const want = { 'Drake/Don Toliver': 'Drake, Don Toliver', 'Future & Young Thug': 'Future, Young Thug', 'WHITNEY HOUSTON & Kygo': 'WHITNEY HOUSTON, Kygo', 'Young Thug;21 Savage; Doe Boy': 'Young Thug, 21 Savage, Doe Boy',
         'Rich The Kid feat. Quavo & Offset': 'Rich The Kid feat. Quavo, Offset', 'Swedish House Mafia, The Weeknd & Moojo': 'Swedish House Mafia, The Weeknd, Moojo' };
     const got = await a.show(names);
     assert.strictEqual(got['Earth, Wind & Fire & Drake'], undefined, 'not sure where the name ends: left as written');

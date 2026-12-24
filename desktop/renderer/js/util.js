@@ -77,7 +77,7 @@
     };
     /** Asks for the names not known yet; true when some are shown differently now. */
     window.learnArtists = async (names) => {
-        const ask = [...new Set(names)].filter(n => n && /[;&]/.test(n) && !artistNames.has(n));
+        const ask = [...new Set(names)].filter(n => n && /[;&/]/.test(n) && !artistNames.has(n));
         let changed = false;
         for (let i = 0; i < ask.length; i += 2000) {
             const d = await api('/api/v1/app/artist-names', { method: 'POST', body: { names: ask.slice(i, i + 2000) }, timeout: 60000 });
