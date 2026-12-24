@@ -953,8 +953,21 @@
             App.open(key);
             return;
         }
-        squaresGrid(page, full);
+        App.go('taste_section', { nav: page, type: s.type, title: s.title });
     }
+
+    /** A taste row opened whole, a page of its own in the back / forward history (24 Dec 2026: it had none). */
+    V.taste_section = async function ({ nav: page, type, title }) {
+        const view = el('view');
+        view.innerHTML = `<h1 class="view-title" data-taste-section="1">${escapeHtml(title)}</h1><div class="empty">Loading…</div>`;
+        const marker = view.firstElementChild;
+        const find = (d) => ((d && d.sections) || []).find(x => x.type === type && x.title === title);
+        const drawn = tasteViews.get(page);
+        let s = null;
+        try { s = find(await tasteGet(tasteBuilds, page, 'sections', false)); } catch (_) { /* the drawn 8 then */ }
+        if (!marker.isConnected) return;                 // navigated away meanwhile
+        squaresGrid(page, s || find(drawn && drawn.data) || { title, items: [] });
+    };
 
     function squaresGrid(page, s) {
         const view = el('view');
@@ -1015,16 +1028,20 @@
         const menu = (e) => {
             e.preventDefault();
             // Not for me on a release: by its release-group MBID alone (no names leave the app)
-            const nfm = r.rg_mbid ? { label: 'Not for me', icon: 'eye-off', onClick: () => {
-                if (window.logListeningEvent) window.logListeningEvent('not_for_me', { release_mbid: r.rg_mbid }, { target: 'album', context });
+            const mark = (on) => {
+                if (window.logListeningEvent) window.logListeningEvent(on ? 'not_for_me' : 'not_for_me_clear', { release_mbid: r.rg_mbid }, { target: 'album', context });
                 window.dispatchEvent(new CustomEvent('vault-music-notforme'));
-                c.classList.add('is-dimmed');
+                c.classList.toggle('is-dimmed', on);
+            };
+            const nfm = r.rg_mbid ? { label: 'Not for me', icon: 'eye-off', onClick: () => {
+                mark(true);
                 showToast(`Not for me: "${r.title}" stays out of your generated pages`);
             } } : null;
             const mb = (r.mbUrl || r.rg_mbid) ? { label: 'Open on musicbrainz.org', icon: 'external-link', onClick: () => window.open(r.mbUrl || `https://musicbrainz.org/release-group/${r.rg_mbid}`) } : null;
-            // in the library: the album's full menu (Tue 15 Dec 2026), with the release's own entries at the end
+            // in the library: the album's full menu (Tue 15 Dec 2026); its one Not for me (under Add to Favorites) marks
+            // the album's songs and the release, which used to be a second entry at the end
             if (inLib.length) {
-                Tracks.showGroupMenu(e, { kind: 'album', key: `album:${albumKeyOf(inLib[0])}`, name: r.title, songs: inLib, extra: [nfm, mb].filter(Boolean) });
+                Tracks.showGroupMenu(e, { kind: 'album', key: `album:${albumKeyOf(inLib[0])}`, name: r.title, songs: inLib, extra: [mb].filter(Boolean), onNotForMe: nfm && mark });
                 return;
             }
             const items = [{ heading: r.title },

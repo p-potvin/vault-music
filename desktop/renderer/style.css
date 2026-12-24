@@ -151,7 +151,7 @@ select.input option { background: var(--vault-console-surface); }
 .mt-side.is-drop { outline: 2px dashed var(--vault-accent); }
 .mt-side__thumb { width: 26px; height: 26px; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
 .mt-side__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.mt-side__count { font-size: 10px; font-family: var(--font-mono); opacity: 0.7; }
+.mt-side__count { min-width: 34px; text-align: right; flex-shrink: 0; font-size: 10px; font-family: var(--font-mono); opacity: 0.7; }
 .mt-side__heading { font-size: 9.5px; text-transform: uppercase; color: var(--vault-slate); font-family: var(--font-mono); margin: 10px 0 2px; letter-spacing: 0.05em; font-weight: 700;
   display: flex; justify-content: space-between; cursor: pointer; }
 
@@ -436,7 +436,7 @@ body.nav-collapsed .nav-item .nl, body.nav-collapsed .nav-sep { display: none; }
 body.nav-collapsed .nav-item .ni { width: auto; font-size: 16px; }
 body.nav-collapsed #audio-sidebar { padding: 8px 6px; }
 body.nav-collapsed #audio-sidebar h4, body.nav-collapsed .mt-side__heading, body.nav-collapsed .mt-new-playlist,
-body.nav-collapsed .mt-side__name, body.nav-collapsed .mt-side__count { display: none; }
+body.nav-collapsed .mt-side__name, body.nav-collapsed .mt-side__count, body.nav-collapsed .mt-side__pin { display: none; }
 body.nav-collapsed .mt-side { justify-content: center; padding: 4px; }
 body.nav-collapsed .mt-side__thumb { width: 40px; height: 40px; border-radius: 4px; }
 body.nav-collapsed #server-status { font-size: 0; padding: 8px 0; text-align: center; }
@@ -488,7 +488,7 @@ body.nav-collapsed .mt-side { padding: 1px 4px; }
 #audio-tracklist { user-select: none; }
 .btn .vwi { margin: -2px 0; }
 .mt-head-sort { display: inline-flex; vertical-align: middle; margin-left: 3px; }
-.mt-side__pin { color: var(--vault-slate); display: inline-flex; }
+.mt-side__pin { color: var(--vault-slate); display: inline-flex; flex-shrink: 0; }   /* in line down the list: the count has a fixed width */
 .mt-side.active .mt-side__pin { color: inherit; }
 .card__art { position: relative; }
 .card__overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 9px; display: flex; flex-direction: column; gap: 1px;
@@ -714,3 +714,8 @@ body.edges-glow .row-edge:hover::after { opacity: 1; }
 .rv-row__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rv-row__name { font-weight: 600; }
 .rv-more { margin: 14px auto; display: block; }
+
+/* the focus ring: for the keyboard only (js/util.js sets by-keyboard on Tab) */
+body:not(.by-keyboard) :focus-visible { outline: none; }
+/* Windows keeps every click on a drag area for itself: none while a menu is open, so a click there closes it */
+body:has(> .mt-menu) * { -webkit-app-region: no-drag !important; }
