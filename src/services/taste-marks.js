@@ -89,6 +89,9 @@ class TasteMarks {
             if (e.kind === 'not_for_me' || e.kind === 'not_for_me_clear') {
                 stale = true;
                 if ((e.target || 'song') === 'song' && e.vw_id) this.value.hidden[e.kind === 'not_for_me' ? 'add' : 'delete'](e.vw_id);
+                // a New Releases card names its release or artist by MBID alone
+                const mbid = e.target === 'album' ? e.release_mbid : e.target === 'artist' ? e.artist_mbid : null;
+                if (mbid) this.value[e.target][e.kind === 'not_for_me' ? 'add' : 'delete'](mbid);
             } else if (e.kind === 'skip' || (e.kind === 'play' && known)) stale = true;
         }
         if (!stale) return;
@@ -106,6 +109,29 @@ class TasteMarks {
         if (!whole && ((it.recording_mbid && v.song.has(it.recording_mbid)) || (it.title && v.song.has(pair(it.artist, it.title))))) return true;
         if ([it.rg_mbid, it.release_mbid].some(id => id && v.album.has(id)) || (album && v.album.has(pair(artist, album)))) return true;
         return Boolean((it.artist_mbid && v.artist.has(it.artist_mbid)) || (artist && v.artist.has(nameKey(artist))));
+    }
+
+    /**
+     * A taste page without what was turned down. vault-raggae leaves marked items out when it builds a page (daily) and
+     * draws each visit from that build, so a mark made since would still show. A playlist loses its marked and skipped
+     * songs; a playlist or a row left empty goes.
+     */
+    page(data, v = this.value) {
+        const item = (it) => {
+            if (!it) return null;
+            if (it.kind === 'playlist') {
+                const songs = (it.songs || []).filter(x => !this.hides(x, v) && !(x.vw_id && v.skipped.has(x.vw_id)));
+                if (!songs.length) return null;
+                return songs.length === (it.songs || []).length ? it : { ...it, songs, count: songs.length };
+            }
+            return this.hides(it, v) ? null : it;
+        };
+        const out = { ...data };
+        if (Array.isArray(data.items)) out.items = data.items.map(item).filter(Boolean);
+        if (Array.isArray(data.sections)) {
+            out.sections = data.sections.map(s => ({ ...s, items: (s.items || []).map(item).filter(Boolean) })).filter(s => s.items.length);
+        }
+        return out;
     }
 }
 

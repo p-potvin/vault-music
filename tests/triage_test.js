@@ -327,7 +327,7 @@ async function main() {
     const tf = await tc.inspect();
     assert.deepStrictEqual(tf.map(f => [path.relative(tlib, f.path), f.kind, f.reason]), [
         ['A\\Good\\01.m4a', 'tag-mismatch', 'duration 4:00 vs 3:00'],
-        ['A\\Good\\02.m4a', 'tag-recording-unknown', 'the matched recording is not in MusicBrainz (merged or removed since)'],
+        ['A\\Good\\02.m4a', 'tag-recording-unknown', 'the matched recording is not in the local MusicBrainz copy (not checked on musicbrainz.org)'],
     ], 'missing files, dot folders and bad MBIDs left out');
     assert.deepStrictEqual(queried.sort(), [M('a'), M('b')]);
     queried.length = 0;

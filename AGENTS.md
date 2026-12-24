@@ -18,9 +18,8 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   or the runner API on `127.0.0.1:8760`). Since Sun 29 Nov 2026 every VaultWares server and job on Clopeux-Desktop
   runs as a runnable; the old Windows tasks were imported and left disabled on purpose. `service/start.ps1`,
   `stop.ps1`, `restart.ps1` (after a pull) and `status.ps1` drive the runnable by its id, never its name (names can be
-  edited); another id with `-Id` or `$env:VAULT_MUSIC_RUNNABLE_ID` (1.36.1). `install-task.ps1` and
-  `install-apple-music-refresh.ps1` still register the old tasks: don't run them, and don't re-enable or re-register
-  the tasks.
+  edited); another id with `-Id` or `$env:VAULT_MUSIC_RUNNABLE_ID` (1.36.1). The scripts that
+  registered the old Windows tasks are gone (1.43.0): don't re-enable or re-register the tasks.
 
 ## Service layout
 
@@ -467,8 +466,34 @@ escan() waits for it and runs one more.
 - **What was turned down** (src/services/taste-marks.js): active Not for me marks and skips in generated content of the
   last 60 days with no later play, both read from vault-raggae's history and kept 5 min; no profile is kept here. The
   history route tells it about new events, so a song's mark counts in the very next radio.
+  On another device (remote mode) neither applies: its history stays local, and its radio goes by sound alone, less
+  what the app itself knows is marked.
 - **Remote mode**: `/api/v1/app/library` answered 500 (its songs have no file path). They now carry `remote:<vw_id>`
   as their path.
+- **Marks and skips reach the profile** (1.41.1, desktop 0.30.1): the iOS app's events carry a source vault-raggae's
+  store refuses (`vault-music-ios`), so all of them were dropped; the history route now stores them as a phone's web
+  events (`forStore`) and logs any refusal. The sidebar search's list counts as `search` (was `other`). A song queued by
+  hand is `other` even when a generated list is playing: its skip says nothing about our choice. The taste pages are
+  drawn from a daily build, so `TasteMarks.page` takes out what was marked or skipped since.
+- **Shared taste on New Releases** (1.42.0): src/services/group-taste.js asks vault-raggae
+  `POST /v1/taste-groups/general/score` without vault-music's own profile (the rows are already ranked by it) and nudges
+  each row's order by 0.2 of the score; `filtered` releases go. No route (404: asked again after 10 min), an error or
+  over 3 s: the page as built.
+
+## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
+
+- `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,
+  src/services/version-fixes.js. A folder half off goes to the release that fits most of it (`folder-release`), a single
+  song to the same artist's recording of that title and length (`single-recording`): **album.json only**. A second copy
+  (same recording, same title, within 10 s) goes to the recycle bin (`duplicate`). The rest is reported, `live-own`
+  included (live takes of songs in the Apple Music library). `manual-answer`: the operator's answers of Sun 06 Dec 2026
+  (`ANSWERS`; files are not renamed or moved). Report: `data/triage/versions.json`.
+- The local MusicBrainz copy has no disambiguation comments: a live take under the plain title can pass for the
+  studio one, so look at the dry run before `--apply`.
+- Part 6 asks musicbrainz.org (1 a second, 60 a run, answers kept in tag-cache.json) before `tag-recording-unknown`.
+- **Manual Reviews** (Tools; js/reviews.js, `/api/v1/reviews`, src/services/reviews.js): the findings of the last triage
+  and version reports, one kind at a time, marked Right or Wrong in `data/reviews.json`. A finding comes back only when
+  its reason changes. It changes no song.
 
 ## Song versions: live and clean out, YouTube titles, podcasts, artist check (Sat 12 Dec 2026, 1.36.0)
 docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
