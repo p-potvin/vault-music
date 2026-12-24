@@ -414,7 +414,7 @@
         items.push(
             'sep',
             { label: `Go to Album "${item.album || '?'}"`, icon: 'layers', onClick: () => App.open(`album:${albumKeyOf(item)}`) },
-            { label: `Go to Artist "${item.artist || '?'}"`, icon: 'user', onClick: () => App.open(`artist:${item.artist}`) },
+            { label: `Go to Artist "${artistText(item.artist) || '?'}"`, icon: 'user', onClick: () => App.open(`artist:${item.artist}`) },
             'sep',
             { label: 'Song Info', icon: 'info', onClick: () => SongInfo.open(item, playable) },
             { label: 'Match with MusicBrainz', icon: 'database', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
@@ -467,7 +467,7 @@
         items.push('sep', { label: `Go to ${kind === 'album' ? 'Album' : 'Artist'} "${name}"`, icon: kind === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
         if (kind === 'album' && have.length) {
             const artist = have[0].album_artist || have[0].artist;
-            if (artist) items.push({ label: `Go to Artist "${artist}"`, icon: 'user', onClick: () => App.open(`artist:${artist}`) });
+            if (artist) items.push({ label: `Go to Artist "${artistText(artist)}"`, icon: 'user', onClick: () => App.open(`artist:${artist}`) });
         }
         if (have.length) {
             items.push('sep',
@@ -732,7 +732,8 @@
         switch (key) {
             case 'index': return String(idx + 1);
             case 'title': return musicTitleOf(item);
-            case 'artist': return item.artist || 'Unknown';
+            case 'artist': return artistText(item.artist) || 'Unknown';
+            case 'album_artist': return artistText(item.album_artist);
             case 'duration': return item.duration ? formatDuration(item.duration) : '--:--';
             case 'plays': return String(item.plays || 0);
             case 'skips': return String(item.skips || 0);
@@ -748,7 +749,7 @@
     function sortValue(key, it) {
         switch (key) {
             case 'title': return musicTitleOf(it).toLowerCase();
-            case 'artist': return (it.artist || '').toLowerCase();
+            case 'artist': case 'album_artist': return artistText(it[key]).toLowerCase();
             case 'last_played': return it.last_played || '';
             case 'mtime': return it.mtime || 0;
             default: {
@@ -907,7 +908,7 @@
             return item.album ? { key: `album:${albumKeyOf(item)}`, title: `Go to the record "${item.album}"` } : null;
         }
         const name = kind === 'album_artist' ? (item.album_artist || item.artist) : item.artist;
-        return name ? { key: `artist:${name}`, title: `Go to ${name}` } : null;
+        return name ? { key: `artist:${name}`, title: `Go to ${artistText(name)}` } : null;
     }
 
     // ── The playing song's wave between # and the cover (js/wave.js: three layered spline waves, a lens about the
@@ -1105,7 +1106,7 @@
         let all = current.all ? [...current.all] : [...(current.items || []), ...(current.missing || [])];
         if (trackFilterTerm) {
             const term = trackFilterTerm.toLowerCase().trim();
-            all = all.filter(it => [musicTitleOf(it), it.artist, it.album, it.genre].some(v => (v || '').toString().toLowerCase().includes(term)));
+            all = all.filter(it => [musicTitleOf(it), it.artist, artistText(it.artist), it.album, it.genre].some(v => (v || '').toString().toLowerCase().includes(term)));
         }
         if (!all.length) {
             tracklist.innerHTML = `<div class="empty">${trackFilterTerm ? 'No track matches the filter.' : 'No tracks here yet.'}</div>`;

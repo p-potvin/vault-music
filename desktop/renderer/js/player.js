@@ -267,17 +267,17 @@
     function updateTrackInfo(item) {
         const shown = window.musicTitleOf ? window.musicTitleOf(item) : item.title;
         el('audio-bar-title').textContent = shown || '--';
-        el('audio-bar-artist').textContent = item.artist || 'Unknown Artist';
+        el('audio-bar-artist').textContent = artistText(item.artist) || 'Unknown Artist';
         el('audio-bar-dash').textContent = item.album ? '—' : '';
         el('audio-bar-album').textContent = item.album || '';
         const art = artOf(item);
         el('audio-bar-cover').innerHTML = art ? `<img src="${escapeHtml(art)}" alt="">` : icon('music', 20);
-        document.title = `${shown} — ${item.artist || ''} · Vault Music`;
+        document.title = `${shown} — ${artistText(item.artist)} · Vault Music`;
         if ('mediaSession' in navigator) {
             try {
                 navigator.mediaSession.metadata = new MediaMetadata({
                     title: shown || 'Track',
-                    artist: item.artist || 'Vault Music',
+                    artist: artistText(item.artist) || 'Vault Music',
                     album: item.album || '',
                     artwork: art ? [{ src: art, sizes: '600x600', type: 'image/jpeg' }] : [],
                 });

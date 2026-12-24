@@ -65,7 +65,7 @@
                 <button class="ask-row__art" title="${item.missing ? 'Request this song' : 'Play'}" aria-label="${item.missing ? 'Request' : 'Play'} ${escapeHtml(item.title || '')}">
                     ${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy">` : ''}<span>${icon(item.missing ? 'download' : 'play', 16)}</span></button>
                 <div class="ask-row__text"><div class="ask-row__title">${escapeHtml(item.missing ? item.title : musicTitleOf(item))}</div>
-                    <div class="muted">${escapeHtml([item.artist, item.album].filter(Boolean).join(' · '))}</div>
+                    <div class="muted">${escapeHtml([artistText(item.artist), item.album].filter(Boolean).join(' · '))}</div>
                     ${line ? `<div class="ask-row__line">“${escapeHtml(line)}”</div>` : ''}</div>
                 <span class="muted mono">${item.duration ? formatDuration(item.duration) : ''}</span>
                 <button class="icon-btn ask-row__more" title="More" aria-label="More">${icon('more-h', 16)}</button></div>`;

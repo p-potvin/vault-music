@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 16:31 (Claude Opus 5.6, laptop: Ask, radio, taste, song version fixes)
+Last updated: Thu, 24 Dec 2026 18:09 (Claude Opus 5.6, laptop: step 1 of PLAN-FROM-THOUGHTS, daily bugs)
 
 ## Mandate
 
@@ -20,11 +20,14 @@ to the tailnet; port 8733).
 - 1.41.0-1.43.0 (Thu 24 Dec 2026): Ask bar and radio; Not for me and skips from every app, and the taste pages without
   them at once; New Releases nudged by the shared taste; song version fixes; Manual Reviews. AGENTS.md has a section
   on each.
-- The desktop app needs a new installer for these (0.31.0, `npm run desktop:dist`); the web app at `/app/` has them.
+- 1.44.0-1.46.0 (Thu 24 Dec 2026): the bugs of daily use (back, late search, sort, menus, artists shown one way), and
+  imports matched, given lyrics and embedded by themselves. AGENTS.md has both.
+- The desktop app needs its installer (`npm run desktop:dist`, 0.33.0); the web app at `/app/` has them.
 
 ## In flight
 
-- vault-raggae#259 (shared taste groups): until it is live, New Releases stay as built (the route answers 404).
+- Steps 2 to 5 of the plan from michael's notes (open any album; playlists, sidebar, queue; Listen Now; lyrics), one after
+  the other.
 
 ## Next actions
 
@@ -34,9 +37,9 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 2. To-do 7: `live-own` in `data/triage/versions.json` lists the live takes of the operator's own songs. Requesting the
    studio versions (and removing the live ones) is not built.
 3. Files the operator said to rename and move (Disturbed, Young Thug, both in Unknown Artist): not built.
-4. vault-raggae: accept `source: vault-music-ios` and `device: ios` in `app/history.py`; `forStore` in
-   `src/routes/history.js` can then go.
-5. iOS app: Ask and radio (the routes are there).
+4. iOS app: a new build is owed (michael starts it): it fixes "App Transport Security" refusing the server. Ask, radio
+   and artists shown one way are not in the app yet.
+5. Songs from before 1.45.0 are not matched by themselves: Tag New Songs (Catalog Matching) takes them.
 
 ## Operator asks
 
@@ -54,8 +57,7 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 ## Decisions on record
 
 - Thu 24 Dec 2026, Claude [flag]: skips count for the radio and the pages only in generated content, as the profile
-  does; a song queued by hand never counts as our choice. Phone events are stored as `vault-music-web` / `phone`,
-  because vault-raggae's store refuses `vault-music-ios`. The triage asks musicbrainz.org about at most 60 unknown
+  does; a song queued by hand never counts as our choice. The triage asks musicbrainz.org about at most 60 unknown
   recordings a day, one a second.
 - Sat 12 Dec 2026, michael: "keep skipping live versions of the songs": a live release stays out even when it is the
   only one found. Agents merge their own PRs.

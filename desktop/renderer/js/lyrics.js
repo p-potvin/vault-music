@@ -290,7 +290,7 @@
             const now = window.getCurrentAudioItem ? getCurrentAudioItem() : null;
             paintCover(now);
             q('title').textContent = now ? (window.musicTitleOf ? musicTitleOf(now) : now.title || '') : (compact ? 'Lyrics' : '');
-            q('artist').textContent = now ? now.artist || '' : '';
+            q('artist').textContent = now ? artistText(now.artist) : '';
             if (q('full')) q('full').disabled = !now;
             const body = q('body');
             const a = audio();
