@@ -467,6 +467,8 @@ escan() waits for it and runs one more.
 - **What was turned down** (src/services/taste-marks.js): active Not for me marks and skips in generated content of the
   last 60 days with no later play, both read from vault-raggae's history and kept 5 min; no profile is kept here. The
   history route tells it about new events, so a song's mark counts in the very next radio.
+  On another device (remote mode) neither applies: its history stays local, and its radio goes by sound alone, less
+  what the app itself knows is marked.
 - **Remote mode**: `/api/v1/app/library` answered 500 (its songs have no file path). They now carry `remote:<vw_id>`
   as their path.
 - **Marks and skips reach the profile** (1.41.1, desktop 0.30.1): the iOS app's events carry a source vault-raggae's
@@ -474,6 +476,10 @@ escan() waits for it and runs one more.
   events (`forStore`) and logs any refusal. The sidebar search's list counts as `search` (was `other`). A song queued by
   hand is `other` even when a generated list is playing: its skip says nothing about our choice. The taste pages are
   drawn from a daily build, so `TasteMarks.page` takes out what was marked or skipped since.
+- **Shared taste on New Releases** (1.42.0): src/services/group-taste.js asks vault-raggae
+  `POST /v1/taste-groups/general/score` without vault-music's own profile (the rows are already ranked by it) and nudges
+  each row's order by 0.2 of the score; `filtered` releases go. No route (404: asked again after 10 min), an error or
+  over 3 s: the page as built.
 
 ## Song versions: live and clean out, YouTube titles, podcasts, artist check (Sat 12 Dec 2026, 1.36.0)
 docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.

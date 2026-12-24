@@ -42,6 +42,7 @@ const { CreditsService } = require('./services/credits-service');
 const { createSearchRouter } = require('./routes/search');
 const { createRadioRouter } = require('./routes/radio');
 const { TasteMarks } = require('./services/taste-marks');
+const { GroupTaste } = require('./services/group-taste');
 const { Radio } = require('./services/radio');
 const { createAppRouter } = require('./routes/app');
 const { createWebAppRouter } = require('./routes/web-app');
@@ -119,7 +120,7 @@ apiRouter.use('/', createCatalogRouter(catalogJobs));
 // what was turned down (Not for me, skips in generated content), read from vault-raggae's history: radio leaves it out
 const tasteMarks = new TasteMarks({ raggaeUrl: config.RAGGAE_URL, remote: config.LIBRARY_MODE === 'remote' });
 apiRouter.use('/', createHistoryRouter({ marks: tasteMarks }));
-apiRouter.use('/', createTasteRouter({ marks: tasteMarks }));
+apiRouter.use('/', createTasteRouter({ marks: tasteMarks, groupTaste: new GroupTaste({ raggaeUrl: config.RAGGAE_URL }) }));
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)

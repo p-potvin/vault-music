@@ -18,7 +18,7 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
 const PAGES = new Set(['for_you', 'discover', 'new_releases']);
 const PARTS = new Set(['view', 'sections']);
 
-function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote', marks = null } = {}) {
+function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote', marks = null, groupTaste = null } = {}) {
     const router = express.Router();
 
     if (remote) {
@@ -70,7 +70,9 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         const page = String(req.params.page || '');
         const part = String(req.params.part || '');
         if (!PAGES.has(page) || !PARTS.has(part)) return res.status(404).json({ error: 'page: for_you, discover or new_releases; then view or sections' });
-        return relay(res, `${raggaeUrl}/v1/taste/${profile}/pages/${page}${part === 'view' ? '/view' : ''}`, shape);
+        return relay(res, `${raggaeUrl}/v1/taste/${profile}/pages/${page}${part === 'view' ? '/view' : ''}`,
+            // new releases: what the other apps' shared taste says of them too (group-taste.js)
+            async (out) => { const seen = await shape(out); return page === 'new_releases' && groupTaste ? groupTaste.page(seen) : seen; });
     });
 
     return router;
