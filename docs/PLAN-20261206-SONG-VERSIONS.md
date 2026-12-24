@@ -1,21 +1,21 @@
 # Plan: the right version of each song (Sun 06 Dec 2026)
 
-## Status (Sat, 12 Dec 2026 12:00)
+## Status (Thu, 24 Dec 2026 23:05)
 
 | Item | State |
 |---|---|
 | Step 1 release filter (live, clean out; explicit first) | **done** in 1.36.0 (`versions.js`) |
-| Step 2 whole folders re-matched | not started (approved) |
-| Step 3 single songs | not started (approved) |
-| Step 4 duplicates | not started |
+| Step 2 whole folders re-matched | built in 1.43.0 (`scripts/fix-song-versions.js`), dry run only: 16 folders; `--apply` waits (STATE A3) |
+| Step 3 single songs | built in 1.43.0, dry run only: 342 songs; rejecting live / clip releases of a request is not built |
+| Step 4 duplicates | built in 1.43.0, dry run only: 398 files, 1.5 GB |
 | Step 5 YouTube titles, any separator; looser YouTube duration (to-do 5) | **done** in 1.36.0 (`youtube-title.js`, Part 6 `tag-youtube-title`, rewritten with `--apply`) |
 | Step 6 clean detection | waiting on the operator's choice of method |
-| To-do 2 manual review answers | not started |
+| To-do 2 manual review answers | links built (`ANSWERS`), dry run only; Otis Redding's match is right; renames and moves not built |
 | To-do 3 artist check: composer's performer, one-off credit on the right album | **done** in 1.36.0 (Part 6 `credits()`) |
-| To-do 4 `tag-recording-unknown` checked on musicbrainz.org | not started |
+| To-do 4 `tag-recording-unknown` checked on musicbrainz.org | **done** in 1.43.0 |
 | To-do 6 `kind` (music / podcast), Alan Watts a podcast | **done** in 1.36.0 (`song-kind.js`, `PODCAST_ARTISTS`) |
-| To-do 7 live versions of the operator's songs replaced | not started (request origins exist since phase 4) |
-| To-do 8 Manual Reviews tab | not started |
+| To-do 7 live versions of the operator's songs replaced | listed in 1.43.0 (`live-own`); replacing them is not built |
+| To-do 8 Manual Reviews tab | **done** in 1.43.0 (Right / Wrong; edits in Song Info) |
 
 What 1.36.0 does is in AGENTS.md ("Song versions"). Choices made there, open to the operator's veto: a live or clean
 release is left out even when it is the only candidate (the request then searches the album or fails, rather than

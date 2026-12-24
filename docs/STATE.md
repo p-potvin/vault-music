@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Sun, 13 Dec 2026 01:00 (Claude Opus 5.5, cloud session: service scripts by runnable id)
+Last updated: Thu, 24 Dec 2026 23:05 (Claude Opus 5.6, laptop: Ask, radio, taste, song version fixes)
 
 ## Mandate
 
@@ -15,36 +15,36 @@ to the tailnet; port 8733).
 
 ## Live now
 
-- 1.36.0 on `main` (this file was started with it); 1.36.1 in flight. Express API + web app on 8733, `VaultMusic` service, qBittorrent
-  on 8082 (runnable 37), Music Triage (runnable 76) still a dry run.
-- Not verified on the PC from the cloud session: the 1.36.0 changes are covered by `tests/song_versions_test.js`.
+- Express API + web app on 8733 (runnable 35), qBittorrent on 8082 (runnable 37), Music Triage (runnable 76) still a
+  dry run, Download Folders Clean-up (runnable 92).
+- 1.41.0-1.43.0 (Thu 24 Dec 2026): Ask bar and radio; Not for me and skips from every app, and the taste pages without
+  them at once; New Releases nudged by the shared taste; song version fixes; Manual Reviews. AGENTS.md has a section
+  on each.
+- The desktop app needs a new installer for these (0.31.0, `npm run desktop:dist`); the web app at `/app/` has them.
 
 ## In flight
 
-- **Service scripts by runnable id (Sun 13 Dec, 1.36.1, PR open):** `service/start.ps1`, `stop.ps1`, `status.ps1`
-  and the new `restart.ps1` drive the VaultMusic runnable (35) through the runner API, by id with a check that it
-  runs `start-service.ps1` (`service/runnables.ps1`); `task.ps1` removed. Written in the cloud (no PowerShell there),
-  not run: on the PC after merge, pull and run `service\status.ps1` then `service\restart.ps1` once.
+- vault-raggae#259 (shared taste groups): until it is live, New Releases stay as built (the route answers 404).
 
 ## Next actions
 
 From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 
-1. To-do 2: apply the operator's manual-review answers (Otis Redding, Pop Smoke, shinigami, Disturbed, Young Thug).
-2. To-do 4: `tag-recording-unknown` looked up on musicbrainz.org before it is reported (1 request a second).
-3. Steps 2-3: re-match whole folders, then single songs, by duration (`--apply`).
-4. Step 4: duplicates in one folder (report-only until `--apply`).
-5. To-do 7: live versions of the operator's own songs replaced by studio versions.
-6. To-do 8: the Manual Reviews tab under Tools.
-
-Outside that plan:
-
-7. `service/install-task.ps1` and `install-apple-music-refresh.ps1` still register Windows scheduled tasks; since Sun
-   29 Nov 2026 VaultMusic (35) and Apple Music Refresh (36) run as runnables. Remove them or turn them into notes
-   (start / stop / restart / status moved to the runner API in 1.36.1).
+1. After A3: apply the song version fixes, then run the dry run again and look at what is left.
+2. To-do 7: `live-own` in `data/triage/versions.json` lists the live takes of the operator's own songs. Requesting the
+   studio versions (and removing the live ones) is not built.
+3. Files the operator said to rename and move (Disturbed, Young Thug, both in Unknown Artist): not built.
+4. vault-raggae: accept `source: vault-music-ios` and `device: ios` in `app/history.py`; `forStore` in
+   `src/routes/history.js` can then go.
+5. iOS app: Ask and radio (the routes are there).
 
 ## Operator asks
 
+- **A3 (Thu 24 Dec 2026):** apply the song version fixes? Dry run over 13,887 songs: 398 second copies (1.5 GB) to the
+  recycle bin, 16 folders and 342 single songs linked to the edition or recording their length fits, 3 of your review
+  answers. Links change `album.json` only. I'd start with `node scripts/fix-song-versions.js --apply
+  --only=manual-answer,folder-release`, then `duplicate` after a look at the list, then `single-recording` (the local
+  MusicBrainz copy cannot tell a live take filed under the plain title).
 - **A2 (Sat 12 Dec 2026):** switch "Music Triage" (runnable 76) to `-Apply` and run `fix-cut-album-folders.js
   --apply`? Since 1.36.0, `--apply` also rewrites YouTube titles (title tag and album.json, file names kept). I'd look
   at one dry-run report's `tag-youtube-title` lines first, then switch. Blocks: every triage repair.
@@ -53,6 +53,10 @@ Outside that plan:
 
 ## Decisions on record
 
+- Thu 24 Dec 2026, Claude [flag]: skips count for the radio and the pages only in generated content, as the profile
+  does; a song queued by hand never counts as our choice. Phone events are stored as `vault-music-web` / `phone`,
+  because vault-raggae's store refuses `vault-music-ios`. The triage asks musicbrainz.org about at most 60 unknown
+  recordings a day, one a second.
 - Sat 12 Dec 2026, michael: "keep skipping live versions of the songs": a live release stays out even when it is the
   only one found. Agents merge their own PRs.
 - Sat 12 Dec 2026, Claude [flag]: a live or clean release is left out even when it is the only candidate (the
