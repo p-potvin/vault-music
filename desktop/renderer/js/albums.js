@@ -100,7 +100,6 @@
 
     // ── The artist page ──
     const folded = new Map();            // artist key -> Set of folded album keys, for this session
-    let page = null;                     // the artist page in view: { key, songs: in the order shown }
 
     /** The artist's songs: every spelling of the name, and the songs it is the first artist of. */
     function songsOf(name) {
@@ -155,7 +154,6 @@
         if (!items.length) return false;
         const albums = albumsOf(items);
         const songs = albums.flatMap(a => a.items);
-        page = { key, songs };
         if (!folded.has(key)) folded.set(key, new Set());
         const shut = folded.get(key);
         const named = albums.filter(a => !a.loose).length;
@@ -233,7 +231,16 @@
         const p = item && String(item.path).replace(/\//g, '\\').toLowerCase();
         document.querySelectorAll('.aa-row').forEach(r => r.classList.toggle('is-current', r.dataset.path === p));
     }
+    /** Shows a song on the artist page: its album opened, scrolled to. */
+    function reveal(item) {
+        const row = document.querySelector(`.aa-row[data-path="${CSS.escape(String(item.path).replace(/\//g, '\\').toLowerCase())}"]`);
+        if (!row) return false;
+        const sec = row.closest('.aa-album');
+        if (sec.classList.contains('is-shut')) sec.querySelector('.aa-album__title').click();
+        row.scrollIntoView({ block: 'center' });
+        return true;
+    }
     window.addEventListener('vault-music-track', (e) => mark(e.detail && e.detail.item));
 
-    window.Albums = { open, complete, releaseSpec, load, forget, isRequested, artist, songsOf };
+    window.Albums = { open, complete, releaseSpec, load, forget, isRequested, artist, songsOf, reveal };
 })();

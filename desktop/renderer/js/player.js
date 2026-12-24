@@ -731,7 +731,7 @@
         if (!item || !window.App) return;
         const key = currentContext;
         const lists = window.getPlaylists ? window.getPlaylists() : new Map();
-        if (key && (lists.has(key) || /^(album|artist):/.test(key))) App.open(key);
+        if (key && (lists.has(key) || /^(album|artist|artist-songs|rel):/.test(key))) App.open(key);
         else App.open('all');
         setTimeout(() => window.Tracks && Tracks.reveal(item), 50);
     }

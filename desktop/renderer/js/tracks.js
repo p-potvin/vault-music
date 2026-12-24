@@ -893,6 +893,7 @@
 
     /** Shows a song in the open list: rendered, scrolled to, selected (the player's title link). */
     function reveal(item) {
+        if (!el('audio-tracklist')) return Boolean(window.Albums && Albums.reveal(item));      // an artist's page
         const idx = activeSortedTracks.findIndex(t => norm(t.path) === norm(item.path));
         if (idx < 0) return false;
         while (renderedCount <= idx) renderTrackRowsChunk(renderedCount, CHUNK_SIZE);
