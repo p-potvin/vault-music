@@ -109,6 +109,14 @@ const service = (more = {}) => new TagCheckService({ roots: [root], exclude: [],
     assert.strictEqual(await fixes.apply(kind('clip')[0]), null, 'reported only');
     console.log('✓ version fixes: album.json linked, a copy to the recycle bin, nothing done twice');
 
+    // the gateway closed an idle connection: read again once, and only once
+    let broken = 1;
+    const flaky = service({ fetchImpl: async (...a) => { if (broken-- > 0) throw new TypeError('fetch failed'); return fetchImpl(...a); } });
+    assert.ok((await new VersionFixes({ tagCheck: flaky, answers: [] }).plan()).songs > 0);
+    broken = 5;
+    await assert.rejects(() => new VersionFixes({ tagCheck: flaky, answers: [] })._sql('SELECT 1', []), /fetch failed/);
+    assert.strictEqual(broken, 3);
+
     // ── to-do 4: musicbrainz.org before "unknown" ──
     const asked = [];
     let clock = 1e12;
