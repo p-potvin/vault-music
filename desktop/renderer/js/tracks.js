@@ -403,6 +403,7 @@
             { label: 'Play', icon: 'play', onClick: () => window.playAudio(item, playable, Math.max(0, playable.indexOf(item))) },
             { label: 'Play Next', icon: 'skip-forward', onClick: () => { Player.playNext([item]); showToast(`"${musicTitleOf(item)}" plays next`); } },
             { label: 'Play Later', icon: 'list', onClick: () => { Player.playLater([item]); showToast(`"${musicTitleOf(item)}" added to the queue`); } },
+            ...(item.vw_id && window.Radio ? [{ label: 'Start Radio', icon: 'radar', onClick: () => Radio.start(item) }] : []),
             'sep',
             { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu([item]) },
             { label: fav ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', onClick: () => toggleFavoriteItem(item) },

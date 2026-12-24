@@ -489,7 +489,49 @@
 
     // ── The queue (Up Next; js/queue.js shows it) ──
     function queueChanged() { window.dispatchEvent(new CustomEvent('vault-music-queue')); }
+    /** Takes songs out of the list playing (never the one playing), its shuffle order kept. */
+    function dropFromList(isGone) {
+        const cur = currentPlaylist[currentIndex];
+        if (!currentPlaylist.some(i => i !== cur && isGone(i))) return false;
+        const moved = new Map();
+        const next = [];
+        currentPlaylist.forEach((it, k) => { if (it === cur || !isGone(it)) { moved.set(k, next.length); next.push(it); } });
+        const shuffled = shuffleFor === currentPlaylist;
+        currentPlaylist = next;
+        currentIndex = cur ? next.indexOf(cur) : -1;
+        if (shuffled) {
+            shuffledIndices = shuffledIndices.map(k => moved.get(k)).filter(k => k !== undefined);
+            shufflePos = Math.max(0, shuffledIndices.indexOf(currentIndex));
+            shuffleFor = currentPlaylist;
+        }
+        return true;
+    }
     const Player = {
+        /** The song playing goes on and `items` follow it: a new list, from another context (js/ask.js, the radio). */
+        continueWith(items, context) {
+            const cur = currentPlaylist[currentIndex];
+            if (!cur) return false;
+            currentPlaylist = [cur, ...items];
+            currentIndex = 0;
+            currentContext = context;
+            played.splice(histPos + 1);
+            if (isShuffle) buildShuffleQueue(0);
+            queueChanged();
+            return true;
+        },
+        /** More songs at the end of the list playing (the radio goes on), its shuffle order kept. */
+        append(items) {
+            const from = currentPlaylist.length;
+            const shuffled = shuffleFor === currentPlaylist;
+            currentPlaylist = [...currentPlaylist, ...items];
+            if (shuffled) {
+                shuffledIndices.push(...items.map((_, i) => from + i));
+                shuffleFor = currentPlaylist;
+            }
+            queueChanged();
+        },
+        /** Songs just turned down (js/notforme.js) leave a list we made; queued by hand, they stay queued. */
+        dropFromList(isGone) { if (dropFromList(isGone)) queueChanged(); },
         /** Songs to play right after this one, in this order. Nothing playing: the first starts now. */
         playNext(items) {
             const list = [].concat(items).filter(i => i && !i.missing);
@@ -529,19 +571,7 @@
                 played = played.filter(i => i === at || !isGone(i));
                 histPos = at ? played.indexOf(at) : Math.min(histPos, played.length - 1);
             }
-            if (currentPlaylist.some(i => i !== cur && isGone(i))) {
-                const moved = new Map();
-                const next = [];
-                currentPlaylist.forEach((it, k) => { if (it === cur || !isGone(it)) { moved.set(k, next.length); next.push(it); } });
-                const shuffled = shuffleFor === currentPlaylist;
-                currentPlaylist = next;
-                currentIndex = cur ? next.indexOf(cur) : -1;
-                if (shuffled) {
-                    shuffledIndices = shuffledIndices.map(k => moved.get(k)).filter(k => k !== undefined);
-                    shufflePos = Math.max(0, shuffledIndices.indexOf(currentIndex));
-                    shuffleFor = currentPlaylist;
-                }
-            }
+            dropFromList(isGone);
             queueChanged();
         },
         /** A click on a queued song (operator, Tue 08 Dec 2026): it plays, and the queue moves forward to it — the

@@ -57,6 +57,12 @@ function listen(app) {
     assert.deepStrictEqual(album.tracks.map(x => x.title), ['Linoleum', 'Leave It Alone']);
     assert.strictEqual(album.artVwId, VID);
     assert.strictEqual(lib.listTracks({ query: 'linol' }).tracks.length, 1, 'search works on the remote list');
+    // the app's list (GET /api/v1/app/library): these songs have no path here (Thu 24 Dec 2026: it answered 500)
+    const shown = require('../desktop/src/library').mergeLibrary(lib.listTracks({}).tracks, new Map(), { browser: true });
+    const one = shown.find(x => x.title === 'Linoleum');
+    assert.strictEqual(one.path, `remote:${VID}`);
+    assert.strictEqual(one.vw_id, VID);
+    assert.strictEqual(one.sidecar, false, 'its sidecar is on the PC');
     console.log('✓ remote library: songs, albums and search from vault-raggae');
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-remote-'));

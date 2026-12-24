@@ -22,6 +22,7 @@ const testSuites = [
     { name: 'Finish: Staging and No Seeding', script: 'tests/finish_staging_test.js' },
     { name: 'Finish: Seed After Import, Sweep Leftovers', script: 'tests/finish_seed_test.js' },
     { name: 'Search Relay', script: 'tests/search_relay_test.js' },
+    { name: 'Ask Bar and Radio', script: 'tests/ask_radio_test.js' },
     { name: 'Web App Routes', script: 'tests/app_routes_test.js' },
     { name: 'Playlist Covers', script: 'tests/playlist_cover_test.js' },
     { name: 'Shared Settings (desktop)', script: 'tests/shared_settings_test.js' },

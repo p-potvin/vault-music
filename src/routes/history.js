@@ -12,7 +12,7 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *   POST /api/v1/history   { events: [ { at, kind, vw_id, listened_s, length_s, context, shuffle, repeat, device,
  *                                       session, source }, ... ] }
  */
-function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, remote = config.LIBRARY_MODE === 'remote', localPath = config.LOCAL_HISTORY_PATH } = {}) {
+function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, remote = config.LIBRARY_MODE === 'remote', localPath = config.LOCAL_HISTORY_PATH, marks = null } = {}) {
     const router = express.Router();
 
     router.post('/history', tailnetOnly, async (req, res) => {
@@ -36,6 +36,7 @@ function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.
                 signal: AbortSignal.timeout(20000),
             });
             const out = await r.json().catch(() => ({}));
+            if (r.ok && marks) marks.note(events);           // a mark or a skip counts in the next radio
             res.status(r.ok ? 200 : 502).json(out);
         } catch (err) {
             // the client keeps its queue and sends again later

@@ -13,6 +13,9 @@
     const STORE = 'vm-notforme-prompt';          // { lastAt, ignored, snoozeUntil } (a per-machine convenience)
     const GENERATED = new Set(['for_you', 'discover', 'new_releases']);
 
+    /** Whether a list key is content we chose (For You, Discover, New Releases, a radio). */
+    const isGenerated = (key) => { const k = String(key || ''); return GENERATED.has(k) || k.startsWith('gen:') || k.startsWith('taste:'); };
+
     let hidden = new Map();                       // vw_id -> Set of targets ('song' | 'album' | 'artist')
     let songKeys = new Set();                     // marked song keys (vw_id, artist|title): songs not in the library
     let loadedAt = 0;
@@ -52,6 +55,10 @@
             const s = hidden.get(i.vw_id) || new Set();
             if (on) s.add(target); else s.delete(target);
             if (s.size) hidden.set(i.vw_id, s); else hidden.delete(i.vw_id);
+        }
+        // a list we made (radio, a taste section) that is playing drops it at once
+        if (on && window.Player && Player.dropFromList && isGenerated(Player.contextKey())) {
+            Player.dropFromList((i) => match(i) || has(i, target));
         }
         if (!quiet) {
             const what = target === 'song' ? `"${musicTitleOf(item)}"` : target === 'album' ? `the album "${item.album || '?'}"` : `${item.artist || 'this artist'}`;
@@ -99,8 +106,7 @@
 
     /** After a skip: maybe offer "Not for me?" by the Next button. */
     function maybePrompt(item, contextKey) {
-        const key = String(contextKey || '');
-        if (!item || item.missing || !(GENERATED.has(key) || key.startsWith('gen:') || key.startsWith('taste:'))) return;
+        if (!item || item.missing || !isGenerated(contextKey)) return;
         if (window.SETTINGS && SETTINGS.notForMePrompt === false) return;
         const s = promptState();
         const now = Date.now();
@@ -144,7 +150,7 @@
         setTimeout(() => el.remove(), 400);
     }
 
-    window.NotForMe = { load, has, set, submenu, groupEntry, maybePrompt };
+    window.NotForMe = { isGenerated, load, has, set, submenu, groupEntry, maybePrompt };
     // after app.js has read the settings (the server address); then every 5 min at most, when a menu opens
     window.addEventListener('load', () => setTimeout(() => load(true), 3000));
     document.addEventListener('contextmenu', () => { load(); }, true);
