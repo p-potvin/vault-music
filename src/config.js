@@ -86,6 +86,7 @@ module.exports = {
     FINISH_OUTCOMES_PATH: process.env.FINISH_OUTCOMES_PATH || path.join(__dirname, '..', 'data', 'finish-outcomes.jsonl'),
     // the settings every device shares (favorites, playlist covers, search macros): src/routes/app.js
     SHARED_SETTINGS_PATH: process.env.SHARED_SETTINGS_PATH || path.join(__dirname, '..', 'data', 'shared-settings.json'),
+    REVIEWS_PATH: process.env.REVIEWS_PATH || path.join(__dirname, '..', 'data', 'reviews.json'),   // Manual Reviews' answers
     REQUESTS_PATH: process.env.REQUESTS_PATH || path.join(__dirname, '..', 'data', 'requests.json'),
     REQUESTS_MAX_ARTIST_ALBUMS: parseInt(process.env.REQUESTS_MAX_ARTIST_ALBUMS, 10) || 15,
 

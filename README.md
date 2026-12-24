@@ -69,7 +69,7 @@ service\restart.ps1   # after a pull: restart, wait for /health
 service\start.ps1     # service\stop.ps1, service\status.ps1 likewise
 ```
 
-The old `VaultMusic` Windows task stays disabled on purpose: don't run `service\install-task.ps1`.
+The old `VaultMusic` Windows task stays disabled on purpose: don't re-register it.
 
 ---
 

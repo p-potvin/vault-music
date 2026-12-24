@@ -25,6 +25,8 @@ const pipelineRecord = require('./pipeline-record');
 const DURATION_SLACK_S = 5;
 const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHUNK = 200;
+const ONLINE_MAX = 60;                         // musicbrainz.org lookups a run, one a second
+const ONLINE_KEEP_MS = 30 * 24 * 3600 * 1000;  // "not there" is asked again after this
 
 /**
  * Letters and digits only, accents and case folded, "&" / "'n'" read as "and", "$" as "s", a featured artist left out of a title:
@@ -133,7 +135,9 @@ function probe(ffprobe, file) {
 
 class TagCheckService {
     constructor({ roots = config.MUSIC_DIRS, exclude = [config.APPLE_MUSIC_BACKUP_DIR], ffprobe = config.FFPROBE_PATH,
-        raggaeUrl = config.RAGGAE_URL, fetchImpl = globalThis.fetch, probeImpl = null, cachePath = null } = {}) {
+        raggaeUrl = config.RAGGAE_URL, fetchImpl = globalThis.fetch, probeImpl = null, cachePath = null, online = null, now = Date.now } = {}) {
+        this.online = online;                  // a MusicBrainzClient (1 request a second), or null: never ask
+        this.now = now;
         this.roots = roots;
         this.exclude = exclude.filter(Boolean).map(p => path.resolve(p).toLowerCase());
         this.raggaeUrl = raggaeUrl.replace(/\/$/, '');
@@ -225,6 +229,31 @@ class TagCheckService {
         return this.cache.recordings;
     }
 
+    /**
+     * Recordings the local copy lacks, looked up on musicbrainz.org (docs/PLAN-20261206-SONG-VERSIONS.md, to-do 4: most
+     * of them are newer than the copy). MBID -> { name, length, artist }, or false when musicbrainz.org has none either;
+     * an MBID not in the answer was not asked (no client, over ONLINE_MAX, or no reply).
+     */
+    async lookUpOnline(mbids) {
+        const kept = this.cache.online = this.cache.online || {};
+        const out = {};
+        let asked = 0;
+        for (const m of new Set(mbids)) {
+            const hit = kept[m];
+            if (hit && (hit.rec || this.now() - hit.at < ONLINE_KEEP_MS)) { out[m] = hit.rec; continue; }
+            if (!this.online || asked >= ONLINE_MAX) continue;
+            asked += 1;
+            try {
+                const r = await this.online._getJson(`https://${this.online.host}/ws/2/recording/${m}?inc=artist-credits&fmt=json`);
+                const rec = r && r.title ? { name: r.title, length: r.length || null,
+                    artist: (r['artist-credit'] || []).map(c => `${c.name || ''}${c.joinphrase || ''}`).join('') } : false;
+                kept[m] = { at: this.now(), rec };
+                out[m] = rec;
+            } catch (_) { break; }                     // out of reach or refusing: the next run asks
+        }
+        return out;
+    }
+
     async _sql(sql, params) {
         const r = await this.fetch(`${this.raggaeUrl}/v1/sql/musicbrainz`, {
             method: 'POST',
@@ -281,14 +310,16 @@ class TagCheckService {
     /**
      * Findings { part: 6, kind, path, recordingMbid, action, reason }:
      *   tag-mismatch           title, artist or duration differ (report)
-     *   tag-recording-unknown  the MBID is not in the local MusicBrainz store (report)
+     *   tag-recording-unknown  the MBID is neither in the local MusicBrainz store nor on musicbrainz.org (report)
      *   tag-youtube-title      the title still holds a video's name (`title`: the song's own; action `retitle`: the
      *                          title tag and album.json are rewritten with --apply, the file name stays)
      * Podcasts (song-kind.js) are left out. Throws when the gateway is down.
      */
     async inspect() {
         const songs = this.songs();
-        const recs = await this.recordings(songs.map(s => s.recordingMbid));
+        const recs = { ...await this.recordings(songs.map(s => s.recordingMbid)) };
+        const online = await this.lookUpOnline(songs.map(s => s.recordingMbid).filter(m => recs[m] === false));
+        for (const [m, rec] of Object.entries(online)) if (rec) recs[m] = rec;      // compared like any other
         const findings = [];
         const checked = [];
         for (const s of songs) {
@@ -300,7 +331,8 @@ class TagCheckService {
             try { stored = pipelineRecord.get(s.path).kind || null; } catch (_) { }
             if (isPodcast({ kind: stored, artist: tags ? tags.artist : '', albumArtist: (tags && tags.albumArtist) || s.albumArtist })) continue;
             if (rec === false) {
-                findings.push({ ...base, kind: 'tag-recording-unknown', reason: 'the matched recording is not in MusicBrainz (merged or removed since)' });
+                findings.push({ ...base, kind: 'tag-recording-unknown', reason: s.recordingMbid in online ? 'the matched recording is not on musicbrainz.org (removed since)'
+                    : 'the matched recording is not in the local MusicBrainz copy (not checked on musicbrainz.org)' });
                 continue;
             }
             const song = { ...tags, albumArtist: tags.albumArtist || s.albumArtist, file: s.file };

@@ -24,6 +24,8 @@ const testSuites = [
     { name: 'Search Relay', script: 'tests/search_relay_test.js' },
     { name: 'Ask Bar and Radio', script: 'tests/ask_radio_test.js' },
     { name: 'Shared Taste on New Releases', script: 'tests/group_taste_test.js' },
+    { name: 'Song Version Fixes', script: 'tests/version_fixes_test.js' },
+    { name: 'Manual Reviews', script: 'tests/reviews_test.js' },
     { name: 'Web App Routes', script: 'tests/app_routes_test.js' },
     { name: 'Playlist Covers', script: 'tests/playlist_cover_test.js' },
     { name: 'Shared Settings (desktop)', script: 'tests/shared_settings_test.js' },

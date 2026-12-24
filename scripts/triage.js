@@ -26,6 +26,7 @@ const { RequestService } = require('../src/services/request-service');
 const { CoverService } = require('../src/services/cover-service');
 const { TriageActions } = require('../src/services/triage-actions');
 const { TagCheckService } = require('../src/services/tag-check-service');
+const { MusicBrainzClient } = require('../src/musicbrainz/client');
 const { TagEditor } = require('../src/services/tag-editor');
 
 const args = process.argv.slice(2);
@@ -144,7 +145,7 @@ async function main() {
     let tagCheck = withTags ? 'done' : 'skipped';
     if (withTags) {
         try {
-            tagFindings = await new TagCheckService({ cachePath: path.join(REPORT_DIR, 'tag-cache.json') }).inspect();
+            tagFindings = await new TagCheckService({ cachePath: path.join(REPORT_DIR, 'tag-cache.json'), online: new MusicBrainzClient() }).inspect();
         } catch (err) {
             tagCheck = `not checked: ${err.message.slice(0, 160)}`;      // gateway down: tomorrow
         }

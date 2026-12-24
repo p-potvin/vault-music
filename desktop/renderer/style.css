@@ -705,3 +705,12 @@ body.edges-glow .row-edge:hover::after { opacity: 1; }
 .ask-row__text > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-row__title { font-weight: 600; }
 .ask-row__line { font-size: 12px; font-style: italic; color: var(--vault-cyan); }
+
+/* ── Manual Reviews (js/reviews.js) ── */
+#rv-kinds { margin: 10px 0; }
+.rv-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-bottom: 1px solid var(--vault-border); }
+.rv-row:hover { background: var(--vault-hover); }
+.rv-row [disabled] { opacity: 0.3; pointer-events: none; }
+.rv-row__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rv-row__name { font-weight: 600; }
+.rv-more { margin: 14px auto; display: block; }
