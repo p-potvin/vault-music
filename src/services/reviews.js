@@ -11,6 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const KINDS = {
+    'manual-answer': 'Your answers, to be applied',
     'tag-mismatch': 'Tags differ from the match',
     'tag-recording-unknown': 'Match no longer on MusicBrainz',
     'live-own': 'Live versions of your songs',

@@ -45,6 +45,7 @@ const rowsOf = (sql, params) => {
     }
     if (/SELECT gid, name, length FROM recordings/.test(sql)) return [{ gid: id(22), name: 'Edit', length: 240000 }, { gid: id(122), name: 'Edit', length: 181000 },
         { gid: id(123), name: 'Edit (instrumental)', length: 180000 }, { gid: id(125), name: 'Song (Live)', length: 260000 }];
+    if (/ac\.name LIKE \?/.test(sql)) return params[0] === 'Fine' ? [{ gid: id(221), name: 'Fine', length: 201000 }, { gid: id(222), name: 'Fine', length: 240000 }] : [];
     if (/r\.gid, r\.name, r\.length, ac\.name AS artist/.test(sql)) return params.filter(m => RECS[m]).map(m => ({ gid: m, ...RECS[m] }));
     throw new Error(`unexpected SQL: ${sql}`);
 };
@@ -58,11 +59,13 @@ const service = (more = {}) => new TagCheckService({ roots: [root], exclude: [],
 
 (async () => {
     const recycled = [];
-    const fixes = new VersionFixes({ tagCheck: service(), recycle: async (f) => { recycled.push(f); fs.unlinkSync(f); }, ownTitles: new Set([`${norm('Band', false)}|${norm('Song')}`]) });
+    const fixes = new VersionFixes({ tagCheck: service(), recycle: async (f) => { recycled.push(f); fs.unlinkSync(f); }, ownTitles: new Set([`${norm('Band', false)}|${norm('Song')}`]),
+        answers: [{ ends: 'Singles Apart/21 Fine.m4a'.replace('/', path.sep), artist: 'Band', title: 'Fine' }, { ends: '27 Ok.m4a', artist: 'Band', title: 'Ok', recording: null }] });
     const before = fs.readFileSync(path.join(ext, 'album.json'), 'utf8');
     const { findings } = await fixes.plan();
     const kind = (k) => findings.filter(f => f.kind === k);
 
+    assert.deepStrictEqual(kind('manual-answer').map(f => [f.file, f.tracks[0].to]), [['21 Fine.m4a', id(221)], ['27 Ok.m4a', null]], 'the operator said what these are');
     const [folder] = kind('folder-release');
     assert.strictEqual(kind('folder-release').length, 1);
     assert.strictEqual(folder.release, id(901));
@@ -88,6 +91,8 @@ const service = (more = {}) => new TagCheckService({ roots: [root], exclude: [],
     await assert.rejects(() => fixes.apply(folder), /changed since the plan/);
     await fixes.apply(single[0]);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(one, 'album.json'), 'utf8')).tracks[1].recordingMbid, id(122));
+    await fixes.apply(kind('manual-answer')[1]);
+    assert.ok(!('recordingMbid' in JSON.parse(fs.readFileSync(path.join(one, 'album.json'), 'utf8')).tracks[6]), 'a wrong link taken off');
     await fixes.apply(kind('duplicate')[0]);
     assert.deepStrictEqual(recycled, [path.join(dup, '01. Band - King.m4a')]);
     assert.ok(!JSON.parse(fs.readFileSync(path.join(dup, 'album.json'), 'utf8')).tracks.some(t => t.file === '01. Band - King.m4a'));

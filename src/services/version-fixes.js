@@ -23,6 +23,14 @@ const FIT_S = 3;                 // a file fits a track this close to its length
 const MIN_FOLDER = 3;            // fewer songs say nothing about a whole edition
 const MIN_FIT = 0.6;             // "fits most files"
 const COPY_S = 10;               // two copies of one song are at most this far apart
+// the operator's answers to the review of Sun 06 Dec 2026 (docs/reviews/triage-review-2026-12-06.md; to-do 2): what these
+// files are. `recording` null: not on MusicBrainz, so the wrong link goes.
+const ANSWERS = [
+    { ends: 'Pop Smoke\\Meet The Woo 2\\13 War (feat. Lil Tjay) [Bonus].m4a', artist: 'Pop Smoke', title: 'War' },
+    { ends: 'shinigami\\Unknown Album\\the ballad of baphomet [feat. e.m4a', artist: 'shinigami', title: 'the ballad of baphomet', recording: null },
+    { ends: 'Unknown Artist\\Disturbed - The Vengeful One (2015)\\Disturbed_-_The_Vengeful_One.m4a', artist: 'Disturbed', title: 'The Vengeful One' },
+    { ends: 'Unknown Artist\\Unknown Album\\Young Thug - Pelican Fly.m4a', artist: 'Young Thug', title: 'Pelican Fly' },
+];
 const MIXED = /^(unknown album|singles?|downloads?)$/i;
 
 const secs = (ms) => (ms ? ms / 1000 : null);
@@ -64,10 +72,11 @@ function classify(s) {
 }
 
 class VersionFixes {
-    constructor({ tagCheck, recycle = null, ownTitles = null } = {}) {
+    constructor({ tagCheck, recycle = null, ownTitles = null, answers = ANSWERS } = {}) {
         this.tagCheck = tagCheck;
         this.recycle = recycle;
         this.ownTitles = ownTitles;            // Set of "artist|title" keys (norm) of the operator's own library, or null
+        this.answers = answers;
         this.byArtist = new Map();
     }
 
@@ -126,10 +135,34 @@ class VersionFixes {
         return this.byArtist.get(mbid);
     }
 
+    /** The songs the operator named: linked to the recording by that artist and title whose length fits, or unlinked. */
+    async _answers() {
+        const out = [];
+        for (const s of this.tagCheck.songs()) {
+            const a = this.answers.find(x => s.path.toLowerCase().endsWith(x.ends.toLowerCase()));
+            if (!a) continue;
+            const tags = await this.tagCheck.tagsOf(s.path);
+            const base = { kind: 'manual-answer', path: s.path, dir: s.dir, file: s.file, recordingMbid: s.recordingMbid };
+            if (a.recording === null) {
+                out.push({ ...base, action: 'link', tracks: [{ file: s.file, from: s.recordingMbid, to: null, title: a.title }], reason: `"${a.title}" by ${a.artist} is not on MusicBrainz: the wrong link goes` });
+                continue;
+            }
+            const rows = (await this._sql(`SELECT r.gid AS gid, r.name AS name, r.length AS length FROM recordings r JOIN artist_credits ac ON ac.id = r.artist_credit_id
+                WHERE r.name = ? COLLATE NOCASE AND ac.name LIKE ?`, [a.title, `${a.artist}%`])).filter(r => tags && r.length)
+                .sort((x, y) => Math.abs(tags.duration - secs(x.length)) - Math.abs(tags.duration - secs(y.length)));
+            const best = rows[0];
+            if (best && String(best.gid).toLowerCase() === s.recordingMbid) continue;                  // done already
+            if (best && Math.abs(tags.duration - secs(best.length)) <= 5) {
+                out.push({ ...base, action: 'link', tracks: [{ file: s.file, from: s.recordingMbid, to: String(best.gid).toLowerCase(), title: best.name }], reason: `the operator: "${a.title}" by ${a.artist} (${Math.round(secs(best.length))} s, the file ${tags.duration} s)` });
+            } else out.push({ ...base, action: 'report', reason: `the operator: "${a.title}" by ${a.artist}; no recording of the file's length${tags ? ` (${tags.duration} s; nearest ${best ? Math.round(secs(best.length)) : 'none'})` : ''}` });
+        }
+        return out;
+    }
+
     async plan() {
+        const findings = await this._answers();
+        const linked = new Set(findings.map(f => f.path));
         const songs = await this._songs();
-        const findings = [];
-        const linked = new Set();
         const folders = new Map();
         for (const s of songs) { if (!folders.has(s.dir)) folders.set(s.dir, []); folders.get(s.dir).push(s); }
 
@@ -221,7 +254,7 @@ class VersionFixes {
             for (const t of f.tracks) {
                 const e = entry(t.file);
                 if (!e || String(e.recordingMbid || '').toLowerCase() !== t.from) continue;      // changed since the plan
-                e.recordingMbid = t.to;
+                if (t.to) e.recordingMbid = t.to; else delete e.recordingMbid;
                 if (f.release) { delete e.releaseMbid; delete e.releaseGroupMbid; }
                 n++;
             }
@@ -239,4 +272,4 @@ class VersionFixes {
     }
 }
 
-module.exports = { VersionFixes, layOn, classify, FIT_S };
+module.exports = { VersionFixes, ANSWERS, layOn, classify, FIT_S };

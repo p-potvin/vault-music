@@ -486,7 +486,8 @@ escan() waits for it and runs one more.
   src/services/version-fixes.js. A folder half off goes to the release that fits most of it (`folder-release`), a single
   song to the same artist's recording of that title and length (`single-recording`): **album.json only**. A second copy
   (same recording, same title, within 10 s) goes to the recycle bin (`duplicate`). The rest is reported, `live-own`
-  included (live takes of songs in the Apple Music library). Report: `data/triage/versions.json`.
+  included (live takes of songs in the Apple Music library). `manual-answer`: the operator's answers of Sun 06 Dec 2026
+  (`ANSWERS`; files are not renamed or moved). Report: `data/triage/versions.json`.
 - The local MusicBrainz copy has no disambiguation comments: a live take under the plain title can pass for the
   studio one, so look at the dry run before `--apply`.
 - Part 6 asks musicbrainz.org (1 a second, 60 a run, answers kept in tag-cache.json) before `tag-recording-unknown`.
