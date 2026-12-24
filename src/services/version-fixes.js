@@ -15,7 +15,6 @@ const fs = require('fs');
 const path = require('path');
 const { compareTrack, sameTitle, norm } = require('./tag-check-service');
 const { cleanVideoTitle } = require('./youtube-title');
-const { unwantedVersion } = require('./versions');
 const { isPodcast } = require('./song-kind');
 const pipelineRecord = require('./pipeline-record');
 
@@ -61,11 +60,34 @@ function layOn(songs, tracks) {
     return out;
 }
 
+/**
+ * Whether a song's title or folder says it is a live recording. Stricter than versions.js, which only turns releases
+ * away: here "Long.Live.A$AP", "Live The Dream" and the band Live must not pass for concerts. Live in brackets, after a
+ * dash, or before a place or a year; "live in / on" outside brackets only for a folder.
+ */
+const LIVE_TEXT = /[([][^)\]]*\b(?:live|unplugged)\b[^)\]]*[)\]]|\s-\s(?:[^-]*\s)?live$|\blive (?:at|from|(?:19|20)?\d\d)\b|\b(?:mtv )?unplugged\b|\bin concert\b/i;
+const isLive = (title, folder) => LIVE_TEXT.test(String(title || '')) || LIVE_TEXT.test(String(folder || '')) || /\S.*\blive (?:in|on) /i.test(String(folder || ''));
+
+/** A file's own name for its song: no extension, track number or artist ("01. Band - King.m4a" -> "king"). */
+function fileTitle(s) {
+    const stem = path.basename(s.path).replace(/\.[^.]+$/, '').replace(/^[\d\s.\-_]+/, '');
+    const artist = norm(s.tags.artist, false);
+    const n = norm(stem.replace(/_/g, ' '));
+    return artist && n.startsWith(artist) && n.length > artist.length ? n.slice(artist.length) : n;
+}
+/** Two copies of one song: the same title, about the same length, and neither file named after another song. */
+function sameSong(a, b) {
+    if (norm(a.tags.title, false) !== norm(b.tags.title, false) || a.tags.duration == null || b.tags.duration == null) return false;
+    if (Math.abs(a.tags.duration - b.tags.duration) > COPY_S) return false;
+    const [x, y] = [fileTitle(a), fileTitle(b)];
+    return Boolean(x && y) && (x === y || x.startsWith(y) || y.startsWith(x) || [x, y].every(n => n.includes(norm(a.tags.title))));
+}
+
 /** What an off song with no better recording is: by its names, then by its length. */
 function classify(s) {
     const rec = secs(s.rec.length);
     const d = s.tags.duration;
-    if (unwantedVersion(`${s.tags.title} ${path.basename(s.path)} ${path.basename(s.dir)}`, s.tags.artist) === 'live') return 'live-version';
+    if (isLive(s.tags.title, path.basename(s.dir))) return 'live-version';
     if (d > rec * 3) return 'whole-album-file';
     if (d < 45 && d < rec / 2) return 'clip';
     return 'other-version';
@@ -177,7 +199,7 @@ class VersionFixes {
                 const extra = Math.abs(r.tracks.length - list.length);
                 if (!best || laid.length > best.laid.length || (laid.length === best.laid.length && extra < best.extra)) best = { r, laid, extra };
             }
-            if (best && best.laid.length > now && best.laid.length >= list.length * MIN_FIT) {
+            if (best && best.laid.length > now && best.laid.length >= MIN_FOLDER && best.laid.length >= list.length * MIN_FIT) {
                 findings.push({ kind: 'folder-release', action: 'link', dir, path: dir, release: best.r.gid, releaseGroup: best.r.group,
                     tracks: best.laid.map(p => ({ file: p.s.file, from: p.s.recordingMbid, to: p.t.recording, title: p.t.name })),
                     reason: `${bad.length} of ${list.length} songs off; "${best.r.title}" fits ${best.laid.length} (now ${now})` });
@@ -215,8 +237,7 @@ class VersionFixes {
                 const [keep, ...rest] = group.slice().sort((a, b) => Math.round(gap(a) - gap(b)) || size(b) - size(a));
                 for (const s of rest) {
                     // one recording on two different songs is a wrong match, not a copy
-                    const copy = norm(s.tags.title, false) === norm(keep.tags.title, false) && s.tags.duration != null && keep.tags.duration != null
-                        && Math.abs(s.tags.duration - keep.tags.duration) <= COPY_S;
+                    const copy = sameSong(s, keep);
                     findings.push({ kind: copy ? 'duplicate' : 'shared-recording', action: copy ? 'recycle' : 'report', path: s.path, dir, file: s.file,
                         recordingMbid: s.recordingMbid, keep: keep.path, bytes: size(s),
                         reason: copy ? `the same recording as "${keep.file}", which is kept` : `matched to the same recording as "${keep.file}", but not the same song` });
@@ -227,7 +248,7 @@ class VersionFixes {
         // to-do 7: live versions among the operator's own songs (their studio version is what they listen to)
         if (this.ownTitles) {
             for (const s of songs) {
-                if (s.origin !== 'user_requested' || unwantedVersion(`${s.tags.title} ${path.basename(s.dir)}`, s.tags.artist) !== 'live') continue;
+                if (s.origin !== 'user_requested' || !isLive(s.tags.title, path.basename(s.dir))) continue;
                 const plain = String(s.tags.title).replace(/\s*[([][^)\]]*\blive\b[^)\]]*[)\]]|\s-\s.*\blive\b.*$/gi, '').trim();
                 const own = this.ownTitles.has(`${norm(s.tags.artist, false)}|${norm(plain)}`);
                 findings.push({ kind: 'live-own', action: 'report', path: s.path, dir: s.dir, file: s.file, recordingMbid: s.recordingMbid, wanted: plain, own,
@@ -272,4 +293,4 @@ class VersionFixes {
     }
 }
 
-module.exports = { VersionFixes, ANSWERS, layOn, classify, FIT_S };
+module.exports = { VersionFixes, ANSWERS, layOn, classify, isLive, sameSong, FIT_S };

@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { TagCheckService, norm } = require('../src/services/tag-check-service');
-const { VersionFixes } = require('../src/services/version-fixes');
+const { VersionFixes, isLive, sameSong } = require('../src/services/version-fixes');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-versions-'));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -58,6 +58,15 @@ const fetchImpl = async (_url, opts) => {
 const service = (more = {}) => new TagCheckService({ roots: [root], exclude: [], raggaeUrl: 'http://gw', fetchImpl, probeImpl: async (f) => TAGS[f], ...more });
 
 (async () => {
+    // names from the first dry run on the PC (Thu 24 Dec 2026)
+    for (const [title, folder] of [["Fuckin' Problems", 'Long.Live.A$AP (Deluxe Edition)'], ['Long Live A$AP', 'LONG.LIVE.A$AP'], ['Your Heart Is a Muscle', 'Live The Dream'],
+        ['Track04', 'Live - Four Songs, Mental Jewelry, Throwing Copper'], ['Live Forever', 'Definitely Maybe'], ['Alive', 'Ten']]) assert.ok(!isLive(title, folder), `${title} / ${folder}`);
+    for (const [title, folder] of [['Wildflower', 'HIT ME HARD AND SOFT_ THE TOUR (LIVE)'], ['Foxy Lady - live', 'Band Of Gypsys'], ['Dédé', 'Les Colocs Live 1993 - 1998'],
+        ['Tomboy (Live)', 'x'], ['Alone', 'pb band live 25 at power station'], ['Think', 'Live at the Apollo [Deluxe Edition]'], ['One', 'MTV Unplugged in New York']]) assert.ok(isLive(title, folder), `${title} / ${folder}`);
+    const t = (file, title, artist = 'Bones') => ({ path: path.join('x', file), tags: { title, artist, duration: 150 } });
+    assert.ok(!sameSong(t('06.LordForgiveMe.m4a', 'Dashboard'), t('01.Dashboard.m4a', 'Dashboard')), 'the same tag on another song');
+    assert.ok(sameSong(t('09 - Angeles .m4a', 'Angeles', 'Elliott Smith'), t('09. Elliott Smith - Angeles.m4a', 'Angeles', 'Elliott Smith')));
+    assert.ok(sameSong(t('01-01-Mac_Miller-Congratulations_feat_Bilal-SMR.m4a', 'Congratulations', 'Mac Miller'), t('01. Congratulations (feat. Bilal).m4a', 'Congratulations', 'Mac Miller')));
     const recycled = [];
     const fixes = new VersionFixes({ tagCheck: service(), recycle: async (f) => { recycled.push(f); fs.unlinkSync(f); }, ownTitles: new Set([`${norm('Band', false)}|${norm('Song')}`]),
         answers: [{ ends: 'Singles Apart/21 Fine.m4a'.replace('/', path.sep), artist: 'Band', title: 'Fine' }, { ends: '27 Ok.m4a', artist: 'Band', title: 'Ok', recording: null }] });
