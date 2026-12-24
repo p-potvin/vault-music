@@ -518,6 +518,23 @@ escan() waits for it and runs one more.
   is the old song list. Songs count for their first credited artist. Off-screen albums are not laid out
   (`content-visibility`), one listener serves the page.
 
+## Playlists, sidebar, queue and menus (1.48.0, desktop 0.35.0, Thu 24 Dec 2026)
+
+- **Queue** (`Player.moveNext`, `removeUpcoming`, `reorder`): all that is next moves and leaves, in the queue and in the
+  list alike, on the player's own copy: the order holds when the list loops, the saved playlist never changes. Songs
+  played do not move. Keyboard: Alt+Up / Alt+Down, Delete; touch: the row's menu.
+- **Sidebar**: `#side-filter` looks in folded sections too; the last pinned first; Apple Music A to Z; yours by
+  `SETTINGS.sidebarSort` (per device); a second click within 450 ms plays shuffled (the row is redrawn between the two
+  clicks, so `dblclick` never fires).
+- **Covers** (js/covers.js): the picker makes one picture on a canvas (artists' pictures, collage, generated) and sends it
+  to the covers store like a file. Pictures come from the server, never file:// (a canvas may not read those).
+  "Download cover art" saves what the list shows.
+- **CSP**: inline handlers (`onerror="…"`) are refused by the page. Use `data-fail="hide|remove"` on a picture.
+- **Find duplicates** (Downloads; src/services/duplicates.js, `GET /api/v1/library/duplicates`): title + artist or title +
+  album, then version-fixes.js `sameSong`, 5 s at most apart, the same version words. It only lists; each Remove is
+  `DELETE /api/v1/tracks` for that one song (recycle bin), after a confirmation.
+- **Grids** draw 300 cards at a time as the page scrolls; the A to Z strip draws up to the letter first.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,
