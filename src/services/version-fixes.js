@@ -65,8 +65,8 @@ function layOn(songs, tracks) {
  * away: here "Long.Live.A$AP", "Live The Dream" and the band Live must not pass for concerts. Live in brackets, after a
  * dash, or before a place or a year; "live in / on" outside brackets only for a folder.
  */
-const LIVE_TEXT = /[([][^)\]]*\b(?:live|unplugged)\b[^)\]]*[)\]]|\s-\s(?:[^-]*\s)?live$|\blive (?:at|from|(?:19|20)?\d\d)\b|\b(?:mtv )?unplugged\b|\bin concert\b/i;
-const isLive = (title, folder) => LIVE_TEXT.test(String(title || '')) || LIVE_TEXT.test(String(folder || '')) || /\S.*\blive (?:in|on) /i.test(String(folder || ''));
+const LIVE_TEXT = /[([][^)\]]*\b(?:live|unplugged)\b[^)\]]*[)\]]|\s-\s(?:[^-]*\s)?live$|\S.*\blive (?:at|from|(?:19|20)?\d\d)\b|\b(?:mtv )?unplugged\b|\bin concert\b/i;
+const isLive = (title, folder) => LIVE_TEXT.test(String(title || '')) || LIVE_TEXT.test(String(folder || '')) || /^live (?:at|from) |\S.*\blive (?:in|on) /i.test(String(folder || ''));
 
 /** A file's own name for its song: no extension, track number or artist ("01. Band - King.m4a" -> "king"). */
 function fileTitle(s) {
@@ -75,10 +75,13 @@ function fileTitle(s) {
     const n = norm(stem.replace(/_/g, ' '));
     return artist && n.startsWith(artist) && n.length > artist.length ? n.slice(artist.length) : n;
 }
+const VERSION_WORDS = /instrumental|intrumental|acapella|a cappella|clean|explicit|dirty|live|acoustic|demo|remix|mix|edit|radio|extended/g;
+const versionOf = (s) => [...new Set(path.basename(s.path).toLowerCase().replace(/_/g, ' ').match(VERSION_WORDS) || [])].sort().join();
 /** Two copies of one song: the same title, about the same length, and neither file named after another song. */
 function sameSong(a, b) {
     if (norm(a.tags.title, false) !== norm(b.tags.title, false) || a.tags.duration == null || b.tags.duration == null) return false;
     if (Math.abs(a.tags.duration - b.tags.duration) > COPY_S) return false;
+    if (versionOf(a) !== versionOf(b)) return false;          // "(clean)" and "(instrumental)" under one tag
     const [x, y] = [fileTitle(a), fileTitle(b)];
     return Boolean(x && y) && (x === y || x.startsWith(y) || y.startsWith(x) || [x, y].every(n => n.includes(norm(a.tags.title))));
 }
