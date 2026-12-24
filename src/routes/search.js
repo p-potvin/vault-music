@@ -1,6 +1,7 @@
 const express = require('express');
 const config = require('../config');
 const { tailnetOnly } = require('../middleware/tailnet-only');
+const { oneAtATime } = require('../services/one-at-a-time');
 
 /**
  * The desktop sidebar's search (operator, Thu 03 Dec 2026): the library's words are matched in the app; meaning and
@@ -20,6 +21,9 @@ const MODES = { words: 'fts', meaning: 'semantic', hybrid: 'hybrid' };
 
 function createSearchRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL } = {}) {
     const router = express.Router();
+    // searches by meaning: one at a time for each model
+    const lanes = { sound: oneAtATime(), catalog: oneAtATime(), lyrics: oneAtATime() };
+    const goneOf = (res) => { let gone = false; res.on('close', () => { gone = !res.writableEnded; }); return () => gone; };
 
     const relay = async (res, url, timeout) => {
         try {
@@ -48,7 +52,8 @@ function createSearchRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.R
             return relay(res, `${raggaeUrl}/v1/catalog/browse?${qs}`, 60000);
         }
         const qs = new URLSearchParams({ q, category: 'music', mode, limit: String(limit), ...filters });
-        return relay(res, `${raggaeUrl}/v1/catalog/search?${qs}`, 60000);
+        const search = () => relay(res, `${raggaeUrl}/v1/catalog/search?${qs}`, 60000);
+        return mode === 'fts' ? search() : lanes.catalog(search, goneOf(res));
     });
 
     // the sound model starts on demand (up to ~40 s the first time)
@@ -56,7 +61,7 @@ function createSearchRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.R
         const q = String(req.query.q || '').trim();
         if (!q) return res.status(400).json({ error: 'q: the words to look for' });
         const k = Math.max(1, Math.min(200, parseInt(req.query.k, 10) || 60));
-        return relay(res, `${raggaeUrl}/v1/songs/search?${new URLSearchParams({ q, k: String(k) })}`, 120000);
+        return lanes.sound(() => relay(res, `${raggaeUrl}/v1/songs/search?${new URLSearchParams({ q, k: String(k) })}`, 120000), goneOf(res));
     });
 
     // phase 7 step 3, `l:`: library songs whose stored lyrics hold the words (or, exact, the phrase)
@@ -80,7 +85,7 @@ function createSearchRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.R
         const parts = await Promise.allSettled([
             read('/v1/music/lyrics/find', { q, exact: 'true', limit: '60' }, 15000),
             /\s/.test(q) ? read('/v1/music/lyrics/find', { q, exact: 'false', limit: '60' }, 15000) : [],
-            read('/v1/lyrics/search', { q, k: String(k) }, 25000),
+            lanes.lyrics(() => read('/v1/lyrics/search', { q, k: String(k) }, 25000), goneOf(res)).then(hits => hits || []),
         ]);
         if (parts.every((p, i) => p.status === 'rejected' || (i === 1 && !/\s/.test(q)))) {
             return res.status(503).json({ error: `vault-raggae did not answer: ${parts[0].reason.message}` });

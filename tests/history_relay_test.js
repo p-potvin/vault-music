@@ -24,10 +24,10 @@ async function serve(router) {
     assert.deepStrictEqual(await r.json(), { stored: 1, duplicates: 0, refused: 0 });
     assert.strictEqual(sent[0][0], 'http://gw/v1/history/events');
     assert.deepStrictEqual(sent[0][1], { events: [ev] });
-    // the iOS app's events: the store refuses its source, so they go as a phone's (Thu 24 Dec 2026)
+    // the iOS app's events go as they are: vault-raggae's store takes their source and device since 24 Dec 2026
     const phone = { at: '2026-12-24T05:41:00Z', kind: 'skip', vw_id: 'S1', context: 'for_you', device: 'ios', source: 'vault-music-ios' };
     await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: [phone] }) });
-    assert.deepStrictEqual(sent[1][1].events, [{ ...phone, device: 'phone', source: 'vault-music-web' }]);
+    assert.deepStrictEqual(sent[1][1].events, [phone]);
     // where a song was played from: skips count in the taste profile in generated content only
     const { contextOf } = require('../desktop/renderer/js/history-event');
     for (const [key, want] of [['gen:radio:S1', 'generated'], ['taste:discover:x', 'discover'], ['for_you', 'for_you'], ['find', 'search'],

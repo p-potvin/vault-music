@@ -32,6 +32,7 @@ const { isPodcast } = require('./song-kind');
 
 const LYRICS_RETRY_DAYS = 30;                 // vault-raggae's LRCLIB_RETRY_DAYS
 const FOLDERS_AT_ONCE = 3;
+const RETRY_MS = [2000, 8000, 30000];          // a gateway request that got no answer is sent again after these waits
 const FOLDER_PICTURE = /^(cover|folder|front)\.(jpe?g|png)$/i;
 
 const JOBS = {
@@ -77,8 +78,9 @@ function groupByFolder(files) {
 
 class CatalogJobs extends EventEmitter {
     constructor({ libraryService, metadataService, compression, covers = null, raggaeUrl = config.RAGGAE_URL,
-        fetchImpl = globalThis.fetch, pipeline = record } = {}) {
+        fetchImpl = globalThis.fetch, pipeline = record, retryMs = RETRY_MS } = {}) {
         super();
+        this.retryMs = retryMs;
         this.library = libraryService;
         this.metadata = metadataService;
         this.compression = compression;
@@ -214,15 +216,36 @@ class CatalogJobs extends EventEmitter {
 
     async _tag(job, dir, files) {
         const force = !!JOBS[job.type].force;
+        const got = await this.entries(dir, files, { force, job });
+        if (!got) return;                                  // cancelled
+        const { entry, cover } = got;
+        this._active(job, dir, `lyrics for ${files.length} song(s)`);
+        const lyrics = await this._lyrics(files, force);
+        for (const r of lyrics.values()) if (r.source === 'api') job.totals.lrclib += 1;
+        for (const f of files) {
+            const e = entry.get(f);
+            const l = lyrics.get(f);
+            this.pipeline.set(f, 'matched', { source: e.source, mbid: e.mbid, error: e.error });
+            this.pipeline.set(f, 'cover', cover);
+            this._saveLyrics(f, l);
+            this._row(job, f, { entry: e, cover, lyrics: l || null }, e.error);
+        }
+    }
+
+    /**
+     * The catalog entries and the cover of a folder's songs, album.json and the .nfo files written: { entry: path ->
+     * { source, mbid, error, api }, cover }, or null when `job` was cancelled. Also the import queue's (import-queue.js).
+     */
+    async entries(dir, files, { force = false, job = null } = {}) {
         const sidecars = new Map();
         const matches = [];
         const entry = new Map();
         let k = 0;
         for (const f of files) {
-            if (job.cancelled) return;
+            if (job && job.cancelled) return null;
             k += 1;
             let m = force ? null : this.metadata.linkedEntry(f, sidecars);
-            if (!m) this._active(job, dir, `matching ${k} of ${files.length} (${path.basename(f)})`);
+            if (!m && job) this._active(job, dir, `matching ${k} of ${files.length} (${path.basename(f)})`);
             let source = 'linked';
             let error = null;
             if (!m) {
@@ -243,21 +266,10 @@ class CatalogJobs extends EventEmitter {
                 entry.set(f, { source: 'api', mbid: null, error: error || 'not found', api: true });
             }
         }
-        this._active(job, dir, 'cover art');
+        if (job) this._active(job, dir, 'cover art');
         const album = matches.length ? await this.metadata.writeAlbum(dir, matches) : { cover: null };
-        if (album.cover) job.totals.covers += 1;
-        const cover = await this._coverState(dir, files, album.cover);
-        this._active(job, dir, `lyrics for ${files.length} song(s)`);
-        const lyrics = await this._lyrics(files, force);
-        for (const r of lyrics.values()) if (r.source === 'api') job.totals.lrclib += 1;
-        for (const f of files) {
-            const e = entry.get(f);
-            const l = lyrics.get(f);
-            this.pipeline.set(f, 'matched', { source: e.source, mbid: e.mbid, error: e.error });
-            this.pipeline.set(f, 'cover', cover);
-            this._saveLyrics(f, l);
-            this._row(job, f, { entry: e, cover, lyrics: l || null }, e.error);
-        }
+        if (album.cover && job) job.totals.covers += 1;
+        return { entry, cover: await this._coverState(dir, files, album.cover) };
     }
 
     /**
@@ -323,14 +335,7 @@ class CatalogJobs extends EventEmitter {
         for (let i = 0; i < ask.length; i += 50) {
             const part = ask.slice(i, i + 50);
             try {
-                const r = await this.fetch(`${this.raggaeUrl}/v1/music/lyrics/check`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
-                    body: JSON.stringify({ paths: part, force }),
-                    signal: AbortSignal.timeout(10 * 60 * 1000),
-                });
-                if (!r.ok) throw new Error(r.status === 404 ? 'the gateway has no lyrics check (vault-raggae older than 0.53.0)' : `lyrics check: HTTP ${r.status}`);
-                const items = (await r.json()).items || [];
+                const items = (await this._post('/v1/music/lyrics/check', { paths: part, force }, 10 * 60 * 1000)).items || [];
                 for (const it of items) {
                     const v = it.vocals && it.vocals.verdict ? { verdict: it.vocals.verdict, score: it.vocals.score ?? null, source: it.vocals.source } : null;
                     // source "vocals": vault-raggae did not look it up, its vocals verdict says instrumental
@@ -383,31 +388,68 @@ class CatalogJobs extends EventEmitter {
         if (changed && this.library.scanLibrary) await rescanOf(this.library);
     }
 
-    async _embed(job, todo) {
-        const post = async (route, body, timeout) => {
-            const r = await this.fetch(`${this.raggaeUrl}${route}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
-                body: JSON.stringify(body),
-                signal: AbortSignal.timeout(timeout),
-            });
-            if (!r.ok) throw new Error(`${route}: HTTP ${r.status}`);
-            return r.json();
-        };
-        for (let i = 0; i < todo.length; i += 200) {
-            if (job.cancelled) return;
-            const part = todo.slice(i, i + 200);
+    /**
+     * One request to vault-raggae's gateway. No answer (a dropped connection, a time-out) or a 5xx is not the songs'
+     * fault: it is sent again after each of `retryMs`. The error thrown says so with `noAnswer`.
+     */
+    async _post(route, body, timeout) {
+        for (let k = 0; ; k++) {
+            let err;
             try {
-                const known = await post('/v1/songs/embedded', { paths: part }, 60000);
-                const missing = new Set(known.missing || []);
-                if (missing.size) await post('/v1/songs/ingest', { paths: [...missing] }, 30000);
+                const r = await this.fetch(`${this.raggaeUrl}${route}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
+                    body: JSON.stringify(body),
+                    signal: AbortSignal.timeout(timeout),
+                });
+                if (r.ok) return await r.json();
+                err = Object.assign(new Error(`${route}: HTTP ${r.status}`), { noAnswer: r.status >= 500 });
+            } catch (e) {
+                err = Object.assign(new Error(`${route}: ${e.message}`), { noAnswer: true });
+            }
+            if (!err.noAnswer || k >= this.retryMs.length) throw err;
+            await new Promise(done => setTimeout(done, this.retryMs[k]));
+        }
+    }
+
+    /** Has vault-raggae embed the songs it has no vector for (200 at most): the Set of those, posted just now. */
+    async embedFiles(files) {
+        const missing = new Set((await this._post('/v1/songs/embedded', { paths: files }, 60000)).missing || []);
+        if (missing.size) await this._post('/v1/songs/ingest', { paths: [...missing] }, 30000);
+        return missing;
+    }
+
+    /** Whether the gateway answers anything at all. */
+    async _gatewayUp() {
+        try { await this.fetch(`${this.raggaeUrl}/health`, { signal: AbortSignal.timeout(15000) }); return true; } catch (_) { return false; }
+    }
+
+    /**
+     * 200 songs a request. A request that keeps failing is split in two, down to the song it fails for, which alone is
+     * marked failed (one dropped connection used to mark all 200, Tue 22 Dec 2026). With the gateway gone the job stops
+     * and the songs left are not touched: the next press takes them.
+     */
+    async _embed(job, todo) {
+        const parts = [];
+        for (let i = 0; i < todo.length; i += 200) parts.push(todo.slice(i, i + 200));
+        while (parts.length && !job.cancelled) {
+            const part = parts.shift();
+            try {
+                const missing = await this.embedFiles(part);
                 for (const f of part) {
-                    const value = missing.has(f) ? { model: 'clamp3', queued: true, error: null } : { model: 'clamp3', queued: false, error: null };
+                    const value = { model: 'clamp3', queued: missing.has(f), error: null };
                     this.pipeline.set(f, 'embedded', value);
                     this._row(job, f, { embed: value });
                 }
             } catch (err) {
-                for (const f of part) this._row(job, f, { embed: { error: err.message } }, err.message.slice(0, 200));
+                if (err.noAnswer && !(await this._gatewayUp())) {
+                    const left = part.length + parts.reduce((n, p) => n + p.length, 0);
+                    throw new Error(`vault-raggae does not answer: ${left} song(s) left for the next press`);
+                }
+                if (part.length > 1) {
+                    const half = Math.ceil(part.length / 2);
+                    parts.unshift(part.slice(0, half), part.slice(half));
+                } else this._row(job, part[0], { embed: { error: err.message } }, err.message.slice(0, 200));
             }
         }
     }
