@@ -47,6 +47,10 @@ class SongReplacer {
         const name = path.basename(file, path.extname(file));
         const bare = (s) => norm(String(s || '').replace(VERSION, ' '));
         const inName = nameKey(String(target.title).replace(VERSION, ' ')).split(' ').filter(Boolean);
+        // a rip with neither titles nor names (`Track03`): by its number, in a folder named after the album
+        const n = /^(?:track|piste)?\s*0*(\d{1,2})$/i.exec(name);
+        if (!tags.title && target.track && target.album && n && Number(n[1]) === target.track
+            && nameKey(path.basename(path.dirname(file))).includes(nameKey(target.album))) return null;
         const titled = tags.title ? bare(tags.title) === bare(target.title) : inName.every(w => ` ${nameKey(name)} `.includes(` ${w} `));
         if (!titled) return 'another title';
         // a word of the artist's name is no version (the band Live)

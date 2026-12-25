@@ -111,7 +111,7 @@ class RequestService {
             const length = Number(t && t.length);
             if (!track) return { error: `replace: ${t && t.id} is not a song of this library` };
             if (!title || !(length > 0)) return { error: 'replace: each song needs its title and length in seconds' };
-            value.push({ path: track.filePath, title, length, artist: t.artist ? String(t.artist) : null, album: t.album ? String(t.album) : null, mbid: t.mbid ? String(t.mbid) : null });
+            value.push({ path: track.filePath, title, length, artist: t.artist ? String(t.artist) : null, album: t.album ? String(t.album) : null, mbid: t.mbid ? String(t.mbid) : null, track: Number.isInteger(t.track) && t.track > 0 ? t.track : null });
         }
         return { value };
     }
@@ -310,7 +310,9 @@ class RequestService {
     async _processTrack(r) {
         // 1. the track as a single / its own release
         const releases = await this.reconstructor.searchJackett(`${r.artist} ${r.title}`, { tag: 'music', timeout: 10000 });
-        const single = this.reconstructor._selectBestRelease(releases, { artist: r.artist, targetTitle: r.title, trackCount: 3 });
+        // one already rejected for this request is no single: the album is looked for then
+        const out = new Set((r.excluded || []).map(t => this._key(t)));
+        const single = this.reconstructor._selectBestRelease(releases.filter(x => !out.has(this._key(x.title))), { artist: r.artist, targetTitle: r.title, trackCount: 3 });
         if (single.bestRelease) return this._grab(r, rankedReleases(single), { onlyTitle: r.title, note: 'single / title match' });
 
         // 2. the album the recording is on (MusicBrainz reference through vault-raggae)
