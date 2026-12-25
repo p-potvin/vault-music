@@ -42,6 +42,7 @@ const testSuites = [
     { name: 'Find Duplicates', script: 'tests/duplicates_test.js' },
     { name: 'Lyrics Files', script: 'tests/lyrics_import_test.js' },
     { name: 'Damaged Songs Replaced', script: 'tests/song_replace_test.js' },
+    { name: 'Tag Trial', script: 'tests/tag_trial_test.js' },
     { name: 'Request Origins', script: 'tests/request_origins_test.js' },
     { name: 'Instrumentals', script: 'tests/instrumentals_test.js' },
     { name: 'Names (case-insensitive)', script: 'tests/names_test.js' },

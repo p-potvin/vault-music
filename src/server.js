@@ -46,6 +46,7 @@ const { createSearchRouter } = require('./routes/search');
 const { createRadioRouter } = require('./routes/radio');
 const { TasteMarks } = require('./services/taste-marks');
 const { Reviews } = require('./services/reviews');
+const { createTagTrialRouter } = require('./routes/tag-trial');
 const { createReviewsRouter } = require('./routes/reviews');
 const { GroupTaste } = require('./services/group-taste');
 const { Radio } = require('./services/radio');
@@ -147,6 +148,7 @@ if (require.main === module) tasteMarks.get().catch(() => {});       // ready be
 apiRouter.use('/', createHistoryRouter({ marks: tasteMarks }));
 apiRouter.use('/', createTasteRouter({ marks: tasteMarks, groupTaste: new GroupTaste({ raggaeUrl: config.RAGGAE_URL }) }));
 apiRouter.use('/', createReviewsRouter({ reviews: new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH }) }));
+apiRouter.use('/', createTagTrialRouter());
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)
