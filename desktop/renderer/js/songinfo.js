@@ -171,12 +171,63 @@
     function lyrics() {
         const fileLyr = st.server && st.server.lyrics;
         const rl = st.raggaeLyrics;
-        const text = st.lyricsEdit !== null ? st.lyricsEdit : (fileLyr || (rl && rl.plain) || '');
-        const source = st.lyricsEdit !== null || st.customLyrics ? 'Custom lyrics: written into the file with OK'
+        // a lyrics file you imported wins over the song's own tag and over what was downloaded
+        const own = rl && rl.source === 'import' ? rl : null;
+        const text = st.lyricsEdit !== null ? st.lyricsEdit : ((own && own.plain) || fileLyr || (rl && rl.plain) || '');
+        const KINDS = { enhanced: 'timed word by word', lrc: 'timed line by line', plain: 'without times' };
+        const source = own && st.lyricsEdit === null ? `Imported: ${(own.import && own.import.name) || 'a lyrics file'}${own.import && KINDS[own.import.format] ? `, ${KINDS[own.import.format]}` : ''}`
+            : st.lyricsEdit !== null || st.customLyrics ? 'Custom lyrics: written into the file with OK'
             : fileLyr ? 'From the file' : rl ? 'Found by vault-raggae (LRCLIB): not in the file' : (st.item.instrumental ? 'Instrumental: no lyrics' : st.raggaeLyrics === undefined ? 'Looking for lyrics…' : 'No lyrics found');
         return `<textarea class="input si-lyrics" id="si-lyrics" ${st.customLyrics ? '' : 'readonly'}>${escapeHtml(text)}</textarea>
             <div class="row"><label class="si-check"><input type="checkbox" id="si-custom-lyrics" ${st.customLyrics ? 'checked' : ''}> Custom lyrics</label>
-            <span class="muted grow">${escapeHtml(source)}</span></div>`;
+            <span class="muted grow">${escapeHtml(source)}</span>
+            ${own ? '<button class="btn" data-act="lyrics-undo" title="The downloaded lyrics come back">Remove import</button>' : ''}
+            ${st.item.vw_id && !(st.server && st.server.readOnly) ? `<button class="btn" data-act="lyrics-import" title="An .lrc file, word-by-word ones too, or plain text">${icon('upload', 14)} Import lyrics…</button>` : ''}</div>`;
+    }
+
+    /** A lyrics file chosen here, as { name, data: base64 }, or null. */
+    const pickLyrics = () => new Promise((resolve) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.lrc,.txt';
+        input.oncancel = () => resolve(null);
+        input.onchange = () => {
+            const f = input.files && input.files[0];
+            if (!f) { resolve(null); return; }
+            if (f.size > 512 * 1024) { showToast('A lyrics file is at most 512 KB', 'error'); resolve(null); return; }
+            const r = new FileReader();
+            r.onload = () => resolve({ name: f.name, data: String(r.result).split(',')[1] || '' });
+            r.onerror = () => { showToast('The file could not be read', 'error'); resolve(null); };
+            r.readAsDataURL(f);
+        };
+        input.click();
+    });
+
+    /** Sends a lyrics file to vault-raggae for this song (the music file is not touched); `remove`: the undo. */
+    async function importLyrics(remove = false) {
+        const item = st.item;
+        const url = `/api/v1/tracks/${encodeURIComponent(item.id)}/lyrics/import`;
+        const send = (extra) => api(url, { method: 'PUT', body: { vwId: item.vw_id, ...extra }, timeout: 60000 });
+        try {
+            let out;
+            if (remove) out = await api(url, { method: 'DELETE', body: { vwId: item.vw_id }, timeout: 60000 });
+            else {
+                const file = await pickLyrics();
+                if (!file) return;
+                try { out = await send(file); } catch (e) {
+                    if (!e.data || e.data.code !== 'does_not_fit') throw e;
+                    if (!await showConfirmDialog(e.message, 'These lyrics are for another version', 'Keep the words without the times')) return;
+                    out = await send({ ...file, wordsOnly: true });
+                }
+            }
+            showToast(remove ? 'Import removed: the downloaded lyrics are back' : `Lyrics imported: ${out.lines} line${out.lines === 1 ? '' : 's'}${out.replaced_timed ? '. This file has no times, so the lyrics no longer follow the song' : ''}`, 'success');
+            if (window.LyricsPanel) LyricsPanel.reload(item);
+            if (!st || st.item !== item) return;
+            st.raggaeLyrics = out.lyrics || null;
+            st.lyricsEdit = null;
+            st.customLyrics = false;
+            paint();
+        } catch (e) { showToast(`${remove ? 'Not removed' : 'Not imported'}: ${e.message}`, 'error'); }
     }
 
     function options() {
@@ -298,6 +349,10 @@
             st.picture = pic;
             paint();
         };
+        const imp = wrap.querySelector('[data-act="lyrics-import"]');
+        if (imp) imp.onclick = () => importLyrics();
+        const undo = wrap.querySelector('[data-act="lyrics-undo"]');
+        if (undo) undo.onclick = () => importLyrics(true);
         const custom = wrap.querySelector('#si-custom-lyrics');
         if (custom) custom.onchange = () => {
             st.customLyrics = custom.checked;

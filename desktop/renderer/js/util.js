@@ -97,7 +97,7 @@
         const text = await res.text();
         let data;
         try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { raw: text }; }
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, data });
         return data;
     };
 

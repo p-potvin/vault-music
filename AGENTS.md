@@ -549,6 +549,18 @@ escan() waits for it and runs one more.
 - **Pause icon**: icons.js differs from the vaultsqware sprite on purpose (no gap in the left bar). Keep it when the file is
   generated again.
 
+## Lyrics: credits, files, word by word (1.50.0, desktop 0.37.0, Thu 24 Dec 2026)
+
+- **Credits roll** (lyrics.js `roll`): credits that fit stop at the top; longer ones until their last line is at 80 % of the
+  screen. The ! button holds what was asked for (`hand`) until the song changes or is sought in: the end of the lyrics only
+  opens the credits by itself while nobody chose.
+- **Lyrics files** (.lrc, word-by-word ones, text): Song Info > Lyrics > Import lyrics…, and vault-raggae's watched folder
+  (listed in Catalog Matching). vault-raggae keeps them; the music file is not touched. `PUT / DELETE
+  /api/v1/tracks/:id/lyrics/import` relays, with the gate of a tag edit; a gateway without the route answers 501 here. An
+  import wins over the file's own tag and over downloads. A file for another version (422 `does_not_fit`) can be kept
+  without its times.
+- **Word by word**: `words` beside `synced` drives the fill of the line (`wordFill`, by letters); without it, as before.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,
