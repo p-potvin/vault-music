@@ -44,6 +44,11 @@ const { RequestService } = require('../src/services/request-service');
     assert.deepStrictEqual([out.done.length, out.left.length, bin.length], [0, 1, 0]);
     assert.ok(before.equals(fs.readFileSync(old)), 'untouched');
 
+    // a rip with no titles goes by its number, in the album's own folder only
+    const bare = { ...target, track: 3, album: 'Mental Jewelry' };
+    assert.strictEqual(SongReplacer.notTheSong(bare, 'x/Live - 3 Albums/Mental Jewelry/Track03.flac'), null);
+    assert.ok(SongReplacer.notTheSong(bare, 'x/Live - 3 Albums/Four Songs/Track03.flac') && SongReplacer.notTheSong(bare, 'x/Mental Jewelry/Track04.flac'));
+
     // through the request and the finish hook: the first release is bad, the second good
     const library = { rescans: 0, async rescan() { this.rescans++; } };
     const tags = [], removed = [], queued = [], extrasIn = [];
