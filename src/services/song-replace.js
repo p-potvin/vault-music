@@ -76,8 +76,8 @@ class SongReplacer {
                 .sort((a, b) => b.info.kbps - a.info.kbps);                       // the best copy first
             let why = 'not in this release';
             let took = null;
+            for (const p of mine) used.add(p.file);              // another copy of it is no extra song
             for (const p of mine) {
-                used.add(p.file);
                 const heard = await this.decode(p.file);
                 if (!heard.clean) { why = `the new copy is damaged too (${heard.error})`; continue; }
                 if (Math.abs(heard.seconds - target.length) > LENGTH_S) { why = `another version: ${Math.round(heard.seconds)} s instead of ${Math.round(target.length)} s`; continue; }
