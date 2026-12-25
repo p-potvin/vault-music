@@ -413,28 +413,34 @@
         // settings: the server address, and whether a skip may offer "Not for me?" (operator, Tue 01 Dec 2026)
         el('btn-settings').addEventListener('click', (e) => showMenu(e, [
             ...(window.vm.isWeb ? [] : [{ label: 'Server address…', icon: 'settings', onClick: openSettings }]),
+            ...(window.vm.isWeb ? [] : ['sep']),
             { label: 'Offer "Not for me?" after a skip', check: SETTINGS.notForMePrompt !== false, onClick: async () => {
                 SETTINGS.notForMePrompt = SETTINGS.notForMePrompt === false;
                 await saveSettings();
                 showToast(SETTINGS.notForMePrompt ? 'A skip in your generated pages may offer "Not for me?" again' : '"Not for me?" will not be offered after skips');
             } },
             // operator, Tue 08 Dec 2026: to try the visualizer along the bottom, and lyrics lit a little early
-            { label: 'Visualizer at the bottom', check: SETTINGS.visualizerBottom !== false, onClick: async () => {
+            'sep',
+            { heading: 'Visualizer' },
+            { label: 'At the bottom', check: SETTINGS.visualizerBottom !== false, onClick: async () => {
                 SETTINGS.visualizerBottom = SETTINGS.visualizerBottom === false;
                 if (window.placeVisualizer) placeVisualizer();
                 await saveSettings();
             } },
-            ...[['waves', 'Visualizer: waves'], ['bars', 'Visualizer: bars']].map(([style, label]) => ({
+            ...[['waves', 'Waves'], ['bars', 'Bars']].map(([style, label]) => ({
                 label, check: (SETTINGS.visualizerStyle === 'bars' ? 'bars' : 'waves') === style,
                 onClick: async () => { SETTINGS.visualizerStyle = style; await saveSettings(); },
             })),
             // row ends (Tue 15 Dec 2026): two looks to compare, chevrons on hover or a glow
-            ...[['arrows', 'Row ends: arrows on hover'], ['glow', 'Row ends: glow on hover']].map(([look, label]) => ({
+            'sep',
+            { heading: 'Row ends' },
+            ...[['arrows', 'Arrows on hover'], ['glow', 'Glow on hover']].map(([look, label]) => ({
                 label, check: (SETTINGS.rowEdges === 'glow' ? 'glow' : 'arrows') === look,
                 onClick: async () => { SETTINGS.rowEdges = look; document.body.classList.toggle('edges-glow', look === 'glow'); await saveSettings(); },
             })),
+            ...(window.LyricsPanel ? ['sep', { heading: 'Lyrics' }] : []),
             ...(window.LyricsPanel ? LyricsPanel.LEADS_MS : []).map(ms => ({
-                label: ms ? `Lyrics: lit ${ms} ms early` : 'Lyrics: lit on time',
+                label: ms ? `Lit ${ms} ms early` : 'Lit on time',
                 check: (SETTINGS.lyricsLeadMs ?? LyricsPanel.LEAD_DEFAULT_MS) === ms,
                 onClick: async () => { SETTINGS.lyricsLeadMs = ms; await saveSettings(); },
             })),

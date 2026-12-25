@@ -126,11 +126,16 @@
         }
         return `background: ${bars.join(', ')}, linear-gradient(180deg, ${top} 0%, ${top} 35%, ${mid} 80%, ${low} 100%);`;
     }
+    // a picture that does not load steps aside; the page's CSP refuses inline handlers, which did nothing until 1.48.0
+    document.addEventListener('error', (e) => {
+        const how = e.target && e.target.dataset && e.target.dataset.fail;
+        if (how === 'remove') e.target.remove(); else if (how) e.target.style.visibility = 'hidden';
+    }, true);
     /** The cover as HTML for a box of any size; `withName` writes the name in the top-left corner. */
     function coverHtml(key, items, name, withName) {
         const c = coverParts(key, items);
-        const img = (src) => `<img src="${escapeHtml(src)}" alt="" draggable="false" loading="lazy" onerror="this.style.visibility='hidden'">`;
-        const own = c.own ? `<img class="mt-cover__own" src="${escapeHtml(c.own)}" alt="" draggable="false" loading="lazy" onerror="this.remove()">` : '';
+        const img = (src) => `<img src="${escapeHtml(src)}" alt="" draggable="false" loading="lazy" data-fail="hide">`;
+        const own = c.own ? `<img class="mt-cover__own" src="${escapeHtml(c.own)}" alt="" draggable="false" loading="lazy" data-fail="remove">` : '';
         if (c.kind === 'collage') return `<div class="mt-cover mt-cover--collage">${c.srcs.map(img).join('')}${own}</div>`;
         if (c.kind === 'image') return `<div class="mt-cover">${img(c.srcs[0])}${own}</div>`;
         return `<div class="mt-cover mt-cover--abstract" style="${abstractStyle(name)}">${withName ? `<span class="mt-cover__name">${escapeHtml(name)}</span>` : ''}${own}</div>`;
@@ -140,16 +145,21 @@
         const r = await api('/api/v1/app/playlist-cover', { method: 'PUT', body: { data }, timeout: 90000 });
         return r.value;
     }
-    async function assignCover(key) {
-        const pic = await window.vm.pickImageData();
-        if (!pic) return;
-        if (pic.error) { showToast(pic.error, 'error'); return; }
+    /** Opens the cover picker (js/covers.js) for a list. */
+    function assignCover(key, list = null) {
+        const pl = list || getPlaylists().get(key) || (current && current.key === key ? current : null);
+        if (pl) Covers.pick({ key, name: pl.name, items: pl.items || [] });
+    }
+    /** `pic` ({ data }, base64) becomes the list's cover; true when it did. */
+    async function useCover(key, pic) {
+        if (!pic) return false;
         let value;
-        try { value = await uploadCover(pic.data); } catch (err) { showToast(`The cover could not be saved: ${err.message}`, 'error'); return; }
+        try { value = await uploadCover(pic.data); } catch (err) { showToast(`The cover could not be saved: ${err.message}`, 'error'); return false; }
         SETTINGS.playlistCovers = { ...(SETTINGS.playlistCovers || {}), [key]: value };
         await saveSettings();
         showToast('Playlist cover updated', 'success');
         refresh();
+        return true;
     }
     /** Covers chosen before Tue 08 Dec 2026 are paths on this PC: copied into the covers store once (a file gone is
      *  dropped, and the playlist shows its automatic cover). */
@@ -379,13 +389,14 @@
         return out;
     }
 
-    function showSongMenu(item, playable, ev) {
+    /** `before`: entries of the place the menu is opened from (the queue), put first. */
+    function showSongMenu(item, playable, ev, before = []) {
         playable = (playable || [item]).filter(t => !t.missing);
-        const many = selected.size > 1 && selected.has(norm(item.path))
+        const many = !before.length && selected.size > 1 && selected.has(norm(item.path))
             ? activeSortedTracks.filter(t => selected.has(norm(t.path))) : null;
         if (many) return showBatchMenu(many, ev);
         const fav = isFavorite(item);
-        const items = [];
+        const items = [...before];
         const other = notMine(item);
         if (other) {
             // an extra or a taste-pages song (greyed out): asking for it keeps it as the operator's, with no download
@@ -474,6 +485,7 @@
                 { label: have.length === 1 ? 'Song Info' : `Song Info (${have.length} songs)`, icon: 'info', onClick: () => (have.length === 1 ? SongInfo.open(have[0], have) : SongInfo.openBatch(have)) });
             const ids = have.map(t => t.id).filter(Boolean);
             if (ids.length) items.push({ label: 'Match with MusicBrainz', icon: 'database', onClick: () => App.go('musicbrainz', { trackIds: ids }) });
+            if (kind === 'album') items.push(Covers.menuEntry({ key, name, items: have }));
             if (kind === 'album' && window.vm.showInFolder) items.push({ label: 'Show in Explorer', icon: 'folder-open', onClick: () => window.vm.showInFolder(have[0].path) });
         }
         if (extra.length) items.push('sep', ...extra);
@@ -554,10 +566,14 @@
         const items = [];
         // its songs into another playlist (operator, Thu 03 Dec 2026)
         const songs = (pl.items || []).filter(i => i && !i.missing);
-        if (songs.length) items.push({ label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu(songs) }, 'sep');
+        if (songs.length) items.push(
+            { label: 'Play', icon: 'play', onClick: () => window.playAudio(songs[0], songs, 0, pl.key) },
+            { label: 'Shuffle', icon: 'shuffle', onClick: () => playShuffled(pl) },
+            'sep',
+            { label: 'Add to Playlist', icon: 'plus-circle', submenu: () => playlistSubmenu(songs) }, 'sep');
         if (pl.user) items.push({ label: 'Rename Playlist', onClick: () => renamePlaylist(pl.plId, pl.name) });
-        items.push({ label: 'Change Cover Image', onClick: () => assignCover(pl.key) });
-        if ((SETTINGS.playlistCovers || {})[pl.key]) items.push({ label: 'Reset Cover to Default', onClick: () => removeCover(pl.key) });
+        items.push({ label: 'Change cover…', icon: 'image', onClick: () => assignCover(pl.key, pl) }, Covers.menuEntry({ key: pl.key, name: pl.name, items: songs }));
+        if ((SETTINGS.playlistCovers || {})[pl.key]) items.push({ label: 'Automatic cover', onClick: () => removeCover(pl.key) });
         if (pl.apple) items.push({ label: 'Copy to an editable playlist', onClick: () => createPlaylist(pl.name, pl.items) });
         if (pl.user || pl.apple) items.push({ label: isPinned(pl.key) ? 'Unpin' : 'Pin to the top', icon: 'pin', onClick: () => togglePin(pl.key) });
         if (pl.user) items.push('sep', { label: 'Delete Playlist', danger: true, onClick: () => deletePlaylist(pl.plId, pl.name) });
@@ -1043,7 +1059,7 @@
         view.innerHTML = `
             <div id="audio-header">
                 <div class="hdr-left">
-                    <div id="audio-album-art" title="Click to choose a picture (right-click the playlist to reset it)"></div>
+                    <div id="audio-album-art" title="Click to choose a cover"></div>
                     <div class="hdr-text">
                         <span class="hdr-kind">${escapeHtml(spec.kind || 'Playlist')}</span>
                         <h2 id="audio-playlist-title">${escapeHtml(spec.name)}</h2>
@@ -1073,7 +1089,7 @@
         if (spec.key.startsWith('rel:')) art.title = '';
         else {
             art.style.cursor = 'pointer';
-            art.onclick = () => assignCover(spec.key);
+            art.onclick = () => assignCover(spec.key, spec);
         }
         const req = el('audio-btn-request-album');
         if (req) req.onclick = async () => {
@@ -1183,6 +1199,43 @@
     });
 
     // ── Sidebar ──
+    let sideFilter = '';
+    let lastSide = { key: null, at: 0 };          // the entry clicked last, for the second click that plays it
+    const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base', numeric: true });
+    const SIDE_SORTS = { made: 'In the order made', name: 'By name', changed: 'Changed last', created: 'Newest', songs: 'Most songs' };
+    /** Your playlists in the order chosen with the button beside the fold arrow (SETTINGS.sidebarSort, this device's). */
+    function sortedPlaylists(list) {
+        const how = SETTINGS.sidebarSort || 'made';
+        const of = new Map(LIB.shared.map(p => [`pl:${p.id}`, p]));
+        const when = (p, f) => { const v = (of.get(p.key) || {})[f]; return Number(v) || Date.parse(v) || 0; };
+        if (how === 'name') return list.sort(byName);
+        if (how === 'changed') return list.sort((a, b) => when(b, 'updatedAt') - when(a, 'updatedAt'));
+        if (how === 'created') return list.sort((a, b) => when(b, 'createdAt') - when(a, 'createdAt'));
+        if (how === 'songs') return list.sort((a, b) => b.items.length - a.items.length);
+        return list;
+    }
+    function sortMenu(e) {
+        const now = SETTINGS.sidebarSort || 'made';
+        showMenu(e, Object.entries(SIDE_SORTS).map(([key, label]) => ({ label, check: now === key, onClick: () => { SETTINGS.sidebarSort = key; saveSettings(); renderSidebar(); } })));
+    }
+    /** Plays a list in shuffle mode, from a song at random. */
+    function playShuffled(pl) {
+        const songs = (pl.items || []).filter(t => !t.missing);
+        if (!songs.length) { showToast('None of its songs is in the library'); return; }
+        if (!window.getAudioPlaylist().isShuffle) el('audio-bar-shuffle').click();
+        const i = Math.floor(Math.random() * songs.length);
+        window.playAudio(songs[i], songs, i, pl.key);
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+        const box = el('side-filter');
+        let timer = null;
+        const apply = () => { sideFilter = box.value.trim(); renderSidebar(); };
+        box.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(apply, 90); });
+        box.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && box.value) { e.stopPropagation(); box.value = ''; apply(); }
+            else if (e.key === 'Enter') { const hit = document.querySelector('#audio-playlist-list .mt-side'); if (hit) hit.click(); }
+        });
+    });
     function renderSidebar() {
         const list = el('audio-playlist-list');
         if (!list || !window.LIB) return;
@@ -1194,13 +1247,31 @@
         list.appendChild(newBtn);
 
         const lists = getPlaylists();
+        const wanted = normKey(sideFilter);
+        const shows = (pl) => !wanted || normKey(pl.name).includes(wanted) || pl.name.toLowerCase().includes(sideFilter.toLowerCase().trim());
         const addEntry = (pl) => {
+            if (!shows(pl)) return;
             const div = document.createElement('div');
             div.className = 'audio-sidebar-item mt-side' + (current && current.key === pl.key ? ' active' : '');
             div.innerHTML = `<span class="mt-side__thumb">${coverHtml(pl.key, pl.items, pl.name, false)}</span>
                 <span class="mt-side__name">${escapeHtml(pl.name)}</span>${isPinned(pl.key) ? `<span class="mt-side__pin" title="Pinned">${icon('pin', 11)}</span>` : ''}<span class="mt-side__count">${pl.items.length}</span>`;
-            div.title = pl.missing && pl.missing.length ? `${pl.items.length} of ${pl.total} songs in the library` : pl.name;
-            div.addEventListener('click', () => App.open(pl.key));
+            div.title = pl.missing && pl.missing.length ? `${pl.name}\n${pl.items.length} of ${pl.total} songs in the library` : pl.name;
+            div.tabIndex = 0;
+            div.setAttribute('role', 'button');
+            div.dataset.key = pl.key;
+            // a click opens it, a second one right after plays it shuffled (the row is drawn again in between, so no dblclick)
+            div.addEventListener('click', () => {
+                const twice = lastSide.key === pl.key && Date.now() - lastSide.at < 450;
+                lastSide = twice ? { key: null, at: 0 } : { key: pl.key, at: Date.now() };
+                if (twice) playShuffled(pl); else App.open(pl.key);
+            });
+            div.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' || e.target !== div) return;
+                e.preventDefault();
+                App.open(pl.key);
+                const again = document.querySelector(`.mt-side[data-key="${CSS.escape(pl.key)}"]`);
+                if (again) again.focus();
+            });
             div.addEventListener('contextmenu', (e) => showPlaylistContextMenu(pl, e));
             if (pl.user) {
                 div.addEventListener('dragover', (e) => { e.preventDefault(); div.classList.add('is-drop'); });
@@ -1220,11 +1291,13 @@
             }
             list.appendChild(div);
         };
-        const heading = (text, key) => {
+        const heading = (text, key, onSort = null) => {
             const h = document.createElement('div');
             h.className = 'mt-side__heading';
-            const collapsed = (SETTINGS.collapsed || {})[key];
-            h.innerHTML = `<span>${escapeHtml(text)}</span><span>${icon(collapsed ? 'chevron-right' : 'chevron-down', 11)}</span>`;
+            const collapsed = (SETTINGS.collapsed || {})[key] && !wanted;          // a filter looks in folded sections too
+            h.innerHTML = `<span>${escapeHtml(text)}</span><span class="mt-side__tools">${onSort ? `<button class="mt-side__tool" data-t="sort" title="Sort these playlists" aria-label="Sort these playlists">${icon('sort', 11)}</button>` : ''}
+                <button class="mt-side__tool" data-t="fold" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Open' : 'Fold'} ${escapeHtml(text)}">${icon(collapsed ? 'chevron-right' : 'chevron-down', 11)}</button></span>`;
+            if (onSort) h.querySelector('[data-t="sort"]').addEventListener('click', onSort);
             h.addEventListener('click', () => {
                 SETTINGS.collapsed = { ...(SETTINGS.collapsed || {}), [key]: !collapsed };
                 saveSettings();
@@ -1235,11 +1308,15 @@
         };
         addEntry(lists.get('all'));
         addEntry(lists.get('favorites'));
-        const pinnedFirst = (arr) => [...arr.filter(p => isPinned(p.key)), ...arr.filter(p => !isPinned(p.key))];
-        const shared = pinnedFirst([...lists.values()].filter(p => p.user));
-        if (heading(`Playlists (${shared.length})`, 'shared')) shared.forEach(addEntry);
-        const apple = pinnedFirst([...lists.values()].filter(p => p.apple));
-        if (apple.length && heading(`Apple Music (${apple.length})`, 'apple')) apple.forEach(addEntry);
+        // the last pinned first, then the others in their order
+        const pins = SETTINGS.pinnedPlaylists || [];
+        const pinnedFirst = (arr) => [...arr.filter(p => isPinned(p.key)).sort((a, b) => pins.indexOf(b.key) - pins.indexOf(a.key)), ...arr.filter(p => !isPinned(p.key))];
+        const count = (arr) => (wanted ? `${arr.filter(shows).length} of ${arr.length}` : arr.length);
+        const shared = pinnedFirst(sortedPlaylists([...lists.values()].filter(p => p.user)));
+        if (heading(`Playlists (${count(shared)})`, 'shared', sortMenu)) shared.forEach(addEntry);
+        const apple = pinnedFirst([...lists.values()].filter(p => p.apple).sort(byName));
+        if (apple.length && heading(`Apple Music (${count(apple)})`, 'apple')) apple.forEach(addEntry);
+        if (wanted && !list.querySelector('.mt-side')) list.insertAdjacentHTML('beforeend', '<div class="muted mt-side__none">No playlist by that name.</div>');
     }
 
     // ── Pins (operator, Tue 01 Dec 2026): a pinned playlist stays at the top of its own category ──
@@ -1270,7 +1347,7 @@
         }
     }
 
-    window.Tracks = { renderTrackList, refresh, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
+    window.Tracks = { renderTrackList, refresh, useCover, removeCover, chosenCover, playShuffled, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
         getPlaylists, reloadShared, requestTrack, deleteFromLibrary, showGroupMenu, pickAlbums, isFavorite, migrateCovers, listState, restoreList, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

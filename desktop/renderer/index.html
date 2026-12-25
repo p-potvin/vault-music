@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <!-- v0.34.0 -->
+  <!-- v0.35.0 -->
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self' file: data: blob: http:; img-src 'self' file: data: blob: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Vault Music</title>
@@ -64,6 +64,7 @@
       <div id="audio-sidebar">
         <button class="nav-section" data-section="playlists"><span>Playlists</span><span class="caret" data-icon="chevron-down" data-size="12"></span></button>
         <div class="nav-group" data-group="playlists">
+        <input id="side-filter" class="input" type="search" placeholder="Filter playlists…" aria-label="Filter playlists" autocomplete="off" spellcheck="false">
         <div id="audio-playlist-list"></div></div>
       </div>
       <div id="server-status" class="server-status">connecting…</div>
@@ -128,6 +129,7 @@
   <script src="js/queue.js"></script>
   <script src="js/lyrics.js"></script>
   <script src="js/tracks.js"></script>
+  <script src="js/covers.js"></script>
   <script src="js/notforme.js"></script>
   <script src="js/songinfo.js"></script>
   <script src="js/views.js"></script>

@@ -120,21 +120,49 @@
     };
 
     // ── Artists / Albums / Playlists grids ──
-    function gridView(title, entries, { round = false, filterPlaceholder = 'Filter…', sorts = null } = {}) {
+    /** `letterOf(entry, sort key)`: what the A to Z strip goes by; null for a sort it does not fit (it sorts by name then). */
+    function gridView(title, entries, { round = false, filterPlaceholder = 'Filter…', sorts = null, letterOf = null } = {}) {
         const view = el('view');
         view.innerHTML = `<div class="row"><h1 class="view-title grow">${escapeHtml(title)}</h1>
             ${sorts ? `<select class="input" id="grid-sort">${sorts.map(s => `<option value="${s.key}">${escapeHtml(s.label)}</option>`).join('')}</select>` : ''}
             <input class="input" id="grid-filter" placeholder="${escapeHtml(filterPlaceholder)}" style="width:220px"></div>
-            <div class="grid" id="grid"></div>`;
+            <div class="az-wrap"><div class="grid${round ? ' grid--round' : ''}" id="grid"></div>${letterOf ? '<nav class="az" id="grid-az" aria-label="Jump to a letter"></nav>' : ''}</div>`;
         const grid = el('grid');
+        const CHUNK = 300;
+        let list = [];
+        let shown = 0;
+        const more = (to = shown + CHUNK) => {
+            const frag = document.createDocumentFragment();
+            for (const e of list.slice(shown, to)) frag.appendChild(card({ ...e, round }));
+            shown = Math.max(shown, Math.min(list.length, to));
+            grid.appendChild(frag);
+        };
+        gridMore = () => { if (grid.isConnected && shown < list.length) more(); };
+        const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+        const letter = (text) => { const c = String(text || '').trim().normalize('NFKD').charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c : '#'; };
+        const at = (e) => letterOf(e, sorts ? el('grid-sort').value : 'name');
+        const drawLetters = () => {
+            if (!letterOf) return;
+            const have = new Set(list.map(e => letter(at(e) ?? e.name)));
+            el('grid-az').innerHTML = LETTERS.map(l => `<button data-l="${l}"${have.has(l) ? '' : ' disabled'} aria-label="${l === '#' ? 'Numbers and symbols' : l}">${l}</button>`).join('');
+        };
+        if (letterOf) el('grid-az').addEventListener('click', (e) => {
+            const l = e.target.dataset && e.target.dataset.l;
+            if (!l || !list.length) return;
+            if (at(list[0]) === null) { el('grid-sort').value = 'name'; draw(); }       // sorted by date, say: by name first
+            const i = list.findIndex(x => letter(at(x)) === l);
+            if (i < 0) return;
+            if (i + 60 > shown) more(i + 60);
+            grid.children[i].scrollIntoView({ block: 'start' });
+        });
         const draw = () => {
             const term = el('grid-filter').value.toLowerCase().trim();
-            let list = term ? entries.filter(e => `${e.name} ${e.sub || ''}`.toLowerCase().includes(term)) : entries;
+            list = term ? entries.filter(e => `${e.name} ${e.sub || ''}`.toLowerCase().includes(term)) : entries;
             if (sorts) { const s = sorts.find(x => x.key === el('grid-sort').value); if (s) list = [...list].sort(s.fn); }
             grid.innerHTML = '';
-            const frag = document.createDocumentFragment();
-            list.slice(0, 600).forEach(e => frag.appendChild(card({ ...e, round })));
-            grid.appendChild(frag);
+            shown = 0;
+            more();
+            drawLetters();
             if (!list.length) grid.innerHTML = '<div class="empty">Nothing here.</div>';
         };
         el('grid-filter').addEventListener('input', draw);
@@ -142,10 +170,16 @@
         draw();
     }
 
+    let gridMore = null;         // draws the grid's next cards as the page scrolls
+    document.addEventListener('DOMContentLoaded', () => {
+        const main = el('audio-main');
+        main.addEventListener('scroll', () => { if (gridMore && el('grid') && main.scrollTop + main.clientHeight >= main.scrollHeight - 900) gridMore(); });
+    });
+
     V.artists = function () {
         const entries = artistGroups(LIB.items).map(a => ({ key: a.key, name: a.name, sub: `${a.albums.size} album${a.albums.size !== 1 ? 's' : ''} · ${a.items.length} song${a.items.length !== 1 ? 's' : ''}`, items: a.items, count: a.items.length }));
         gridView('Artists', entries, {
-            round: true,
+            round: true, letterOf: (e, sort) => (sort === 'name' ? e.name : null),
             sorts: [
                 { key: 'name', label: 'Name', fn: (a, b) => a.name.localeCompare(b.name) },
                 { key: 'songs', label: 'Most songs', fn: (a, b) => b.count - a.count },
@@ -156,6 +190,7 @@
     V.albums = function () {
         const entries = albumGroups(LIB.items).map(a => ({ key: a.key, name: a.name, sub: [a.artist, a.year].filter(Boolean).join(' · '), items: a.items, added: a.added, year: a.year || 0, artist: a.artist }));
         gridView('Albums', entries, {
+            letterOf: (e, sort) => (sort === 'name' ? e.name : sort === 'artist' ? e.artist : null),
             sorts: [
                 { key: 'added', label: 'Recently added', fn: (a, b) => b.added - a.added },
                 { key: 'name', label: 'Title', fn: (a, b) => a.name.localeCompare(b.name) },
@@ -512,6 +547,9 @@
                 <div class="row muted">Parts: ${Object.entries(CU_PARTS).map(([k, [head]]) => `<label><input type="checkbox" data-part="${k}" ${k === 'stuck' ? '' : 'checked'}> ${escapeHtml(head)}</label>`).join(' ')}</div>
                 <div id="cu-log" class="cu-log" hidden></div>
                 <div id="cu-out" class="muted">Preview lists what each ticked part would do; Apply does it and lists what was done.</div></div>
+            <div class="panel"><div class="row"><div class="section-title grow">Find duplicates <small>same title and artist, or same title and album · nothing is removed by itself</small></div>
+                    <button class="btn btn-primary" id="dd-find">Find duplicates</button></div>
+                <div id="dd-out" class="muted">Live, clean, remixed and different-length versions are not counted as duplicates.</div></div>
             <details class="panel" id="dl-panel"><summary class="section-title">qBittorrent (8082) <small id="dl-count">category music</small></summary><div id="dl-queue" class="muted">Loading…</div></details>`;
         const draw = async () => {
             try {
@@ -525,6 +563,7 @@
             } catch (e) { el('dl-queue').textContent = `Queue unavailable: ${e.message}`; }
         };
         poll(draw, 4000);
+        el('dd-find').onclick = findDuplicates;
 
         const show = (r) => {
             el('cu-out').classList.remove('muted');
@@ -591,6 +630,40 @@
             run(false);
         };
     };
+
+    /** The library's copies (GET /library/duplicates): each has its own Remove, which asks, then uses the recycle bin. */
+    async function findDuplicates() {
+        const out = el('dd-out');
+        const btn = el('dd-find');
+        btn.disabled = true;
+        out.textContent = 'Comparing the songs…';
+        let d;
+        try { d = await api('/api/v1/library/duplicates', { timeout: 120000 }); }
+        catch (e) { out.textContent = `Not done: ${e.message}`; btn.disabled = false; return; }
+        btn.disabled = false;
+        if (!out.isConnected) return;
+        if (!d.groups.length) { out.textContent = 'No duplicates.'; return; }
+        const canDelete = !window.vm.offline;
+        out.classList.remove('muted');
+        const SHOWN = 200;
+        out.innerHTML = `<p class="muted">${d.groups.length} song${d.groups.length === 1 ? '' : 's'} with ${d.songs} extra cop${d.songs === 1 ? 'y' : 'ies'}${d.groups.length > SHOWN ? `, the first ${SHOWN} shown` : ''}. The first of each is the one I would keep.</p>
+            ${d.groups.slice(0, SHOWN).map((g, i) => `<div class="dd-group"><div class="dd-group__name">${escapeHtml(g.title)} <span class="muted">${escapeHtml(artistText(g.artist))}</span></div>
+                ${g.songs.map((s, k) => `<div class="dd-row" data-g="${i}" data-k="${k}"><button class="icon-btn" data-do="play" title="Play" aria-label="Play">${icon('play', 14)}</button>
+                    <span class="dd-row__text"><span>${escapeHtml(s.album || '')}${k ? '' : ' <span class="muted">(keep)</span>'}</span><span class="muted mono" title="${escapeHtml(s.path)}">${escapeHtml(s.path)}</span></span>
+                    <span class="mono muted">${s.duration ? formatDuration(s.duration) : ''} · ${formatBytes(s.size)}</span>
+                    ${canDelete ? '<button class="btn btn-sm btn-danger" data-do="remove">Remove…</button>' : ''}</div>`).join('')}</div>`).join('')}`;
+        out.onclick = async (e) => {
+            const b = e.target.closest('[data-do]');
+            if (!b) return;
+            const r = b.closest('.dd-row');
+            const s = d.groups[+r.dataset.g].songs[+r.dataset.k];
+            const it = LIB.byId.get(s.id);
+            if (!it) { showToast('This song is not in the library any more'); return; }
+            if (b.dataset.do === 'play') { window.playAudio(it, [it], 0); return; }
+            await Tracks.deleteFromLibrary([it]);
+            if (!LIB.byId.get(s.id)) { r.classList.add('is-gone'); r.querySelectorAll('button').forEach(x => { x.disabled = true; }); }
+        };
+    }
 
     // ── Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 1) ──
     // Each button starts a job on the server (src/services/catalog-jobs.js) over every library song; a song's sidecar
@@ -856,7 +929,8 @@
                 { label: 'Play Later', icon: 'list', disabled: !has, onClick: () => { Player.playLater(songs); showToast(`"${pl.title}" added to the queue`); } },
                 'sep',
                 { label: `Open (${n} songs)`, icon: 'chevron-right', onClick: open },
-                { label: 'Save as Playlist…', icon: 'plus', disabled: !has, onClick: () => Tracks.createPlaylist(pl.title, songs) }]);
+                { label: 'Save as Playlist…', icon: 'plus', disabled: !has, onClick: () => Tracks.createPlaylist(pl.title, songs) },
+                Covers.menuEntry({ key, name: pl.title, items: songs })]);
         });
         return c;
     }
@@ -1059,6 +1133,7 @@
                 { label: 'Open the album', icon: 'layers', onClick: () => Albums.open(r) },
                 { label: c.classList.contains('is-requested') ? 'Requested' : 'Request this album', icon: 'download', onClick: request }];
             if (nfm) items.push('sep', nfm);
+            items.push(Covers.menuEntry({ name: r.title, src: r.cover }));
             showMenu(e, items);
         };
         c.addEventListener('contextmenu', menu);

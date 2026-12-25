@@ -4,6 +4,7 @@ const config = require('../config');
 const { rescanOf } = require('../services/library-service');
 const { recycle } = require('../services/triage-actions');
 const { tailnetOnly } = require('../middleware/tailnet-only');
+const { findDuplicates } = require('../services/duplicates');
 
 /** Inside one of the library folders, and not in a dot folder (.downloads, .incomplete are not the library). */
 function inLibrary(file, roots) {
@@ -16,6 +17,12 @@ function inLibrary(file, roots) {
 
 function createLibraryRouter(libraryService, { profileService = null, roots = config.MUSIC_DIRS, recycleImpl = recycle } = {}) {
     const router = express.Router();
+
+    // Find duplicates (Downloads tab): only lists; a copy is removed by its own click, DELETE /tracks below
+    router.get('/library/duplicates', tailnetOnly, (req, res) => {
+        const groups = findDuplicates(libraryService.tracks);
+        res.json({ groups, songs: groups.reduce((n, g) => n + g.songs.length - 1, 0) });
+    });
 
     router.get('/tracks', (req, res) => {
         const { query, artist, album, downloaded, page, limit, sort, order } = req.query;

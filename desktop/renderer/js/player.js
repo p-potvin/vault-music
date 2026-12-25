@@ -509,6 +509,31 @@
         }
         return true;
     }
+    /** Changes the order the list plays in: `change` gets its songs in that order ({ item, i: its place now }) and moves
+     *  or removes some, never the one playing. Works on a copy; without shuffle, that order is the list. */
+    function reorder(change) {
+        const shuffled = isShuffle && shuffleFor === currentPlaylist && shuffledIndices.length;
+        const cur = currentIndex;
+        const all = (shuffled ? shuffledIndices : currentPlaylist.map((_, i) => i)).map(i => ({ item: currentPlaylist[i], i }));
+        const before = new Set(all.map(e => e.i));
+        change(all);
+        if (!shuffled) {
+            currentPlaylist = all.map(e => e.item);
+            currentIndex = all.findIndex(e => e.i === cur);
+        } else {
+            // the list keeps its own order (shuffle turned off goes back to it), new songs at its end
+            const left = new Set(all.map(e => e.i));
+            const next = [];
+            const at = new Map();
+            currentPlaylist.forEach((item, i) => { if (!before.has(i) || left.has(i)) { at.set(i, next.length); next.push(item); } });
+            shuffledIndices = all.map(e => { if (e.i >= 0) return at.get(e.i); next.push(e.item); return next.length - 1; });
+            currentPlaylist = next;
+            currentIndex = at.has(cur) ? at.get(cur) : -1;
+            shufflePos = shuffledIndices.indexOf(currentIndex);
+            shuffleFor = currentPlaylist;
+        }
+        queueChanged();
+    }
     const Player = {
         /** The song playing goes on and `items` follow it: a new list, from another context (js/ask.js, the radio). */
         continueWith(items, context) {
@@ -556,13 +581,36 @@
         },
         queue: () => [...upNext],
         removeFromQueue(i) { upNext.splice(i, 1); queueChanged(); },
-        moveInQueue(from, to) {
-            if (from === to || from < 0 || from >= upNext.length) return;
-            const [it] = upNext.splice(from, 1);
-            upNext.splice(Math.max(0, Math.min(upNext.length, to)), 0, it);
-            queueChanged();
-        },
         clearQueue() { upNext = []; queueChanged(); },
+        /** Takes a song out of what follows from the list: for this listening session, the playlist itself stays. */
+        removeUpcoming(i) { reorder((all) => all.splice(all.findIndex(e => e.i === i), 1)); },
+        /** Takes a song gone back over out of what comes next again. */
+        removeAhead(at) { if (at > histPos) { played.splice(at, 1); queueChanged(); } },
+        /**
+         * Moves a song of what is next before (or `after`) another one: `from` and `to` are { part: 'queue' | 'list', i }
+         * (`i`: its place in the queue, or in the list as upcomingAt gives it). The list's new order holds when it
+         * loops; it is the player's own copy, so the saved playlist never changes.
+         */
+        moveNext(from, to, after = false) {
+            if (from.part === to.part && from.i === to.i) return;
+            if (from.part === 'queue' && to.part === 'queue') {
+                const target = upNext[to.i];
+                const [it] = upNext.splice(from.i, 1);
+                let at = to.i - (from.i < to.i ? 1 : 0);
+                if (upNext[at] !== target) at = upNext.indexOf(target);
+                upNext.splice(at + (after ? 1 : 0), 0, it);
+                queueChanged();
+                return;
+            }
+            let it = null;
+            if (from.part === 'queue') [it] = upNext.splice(from.i, 1);
+            reorder((all) => {
+                let entry = { item: it, i: -1 };
+                if (from.part === 'list') [entry] = all.splice(all.findIndex(e => e.i === from.i), 1);
+                if (to.part === 'queue') upNext.splice(to.i + (after ? 1 : 0), 0, entry.item);
+                else all.splice(all.findIndex(e => e.i === to.i) + (after ? 1 : 0), 0, entry);
+            });
+        },
         /** Songs deleted from the library (operator, Wed 09 Dec 2026) leave the queue, the list playing (its shuffle
          *  order kept) and the history; the song playing now plays on. */
         forget(ids) {
@@ -796,6 +844,23 @@
             saveCurrentState();
         });
         a.volume = parseFloat(volInput.value || 0.8);
+
+        // the time under the pointer on the seek bar
+        const bar = el('audio-bar-progress-track');
+        const tip = document.createElement('div');
+        tip.className = 'seek-tip';
+        tip.hidden = true;
+        document.body.appendChild(tip);
+        bar.addEventListener('mousemove', (e) => {
+            tip.hidden = !(a.duration > 0);
+            if (tip.hidden) return;
+            const r = bar.getBoundingClientRect();
+            const x = Math.max(r.left, Math.min(r.right, e.clientX));
+            tip.textContent = formatDuration((x - r.left) / r.width * a.duration);
+            tip.style.left = `${x}px`;
+            tip.style.top = `${r.bottom + 8}px`;
+        });
+        bar.addEventListener('mouseleave', () => { tip.hidden = true; });
 
         el('audio-bar-progress-track').addEventListener('mousedown', (e) => {
             if (e.button !== 0) return;             // a right-click opens the song's menu and does not seek
