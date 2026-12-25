@@ -822,3 +822,38 @@ body.nav-collapsed #side-filter { display: none; }
 @media (max-width: 1050px) { .song-row { grid-auto-columns: calc((100% - 28px) / 2); } }
 @media (max-width: 767px) { .song-row { grid-auto-columns: 88%; column-gap: 14px; } .row-edges--plain > .row-edge { display: none; } }
 body.edges-glow .row-edges--plain .row-edge__arrow { display: inline-flex; }
+
+/* ── Tag Trial (js/tagtrial.js) ── */
+.nav-item[hidden] { display: none; }
+.tt-page { display: flex; flex-direction: column; gap: 20px; max-width: 980px; }
+.tt-progress { display: flex; align-items: center; gap: 14px; font-size: 12px; }
+.tt-failed { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--vault-danger); border-radius: 8px; }
+.tt-song { display: flex; gap: 20px; align-items: center; }
+.tt-song h2 { margin: 3px 0; font-size: 26px; }
+.tt-song__art { position: relative; width: 120px; height: 120px; flex-shrink: 0; padding: 0; border: 1px solid var(--vault-border); border-radius: 8px; overflow: hidden; background: var(--vault-console-raised); color: #fff; cursor: pointer; }
+.tt-song__art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tt-song__art span { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); }
+.tt-group h3 { margin: 0 0 8px; font-size: 12px; color: var(--vault-slate); font-weight: 600; }
+.tt-chips { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+.tt-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 5px 13px; border-radius: 17px; border: 1px solid rgba(255,255,255,0.22); background: transparent; color: var(--vault-text); font: inherit; font-size: 13px; cursor: pointer; }
+.tt-chip:hover { border-color: var(--vault-accent); }
+.tt-chip__mark:empty { display: none; }
+.tt-chip__mark { display: inline-flex; }
+.tt-chip kbd { font: 10px var(--font-mono); opacity: 0.55; }
+.tt-chip.is-right { background: var(--vault-ok); border-color: var(--vault-ok); color: #06210f; font-weight: 700; }
+.tt-chip.is-wrong { border: 1px dashed var(--vault-danger); color: var(--vault-danger); }
+.tt-chip.is-wrong .tt-chip__label { text-decoration: line-through; }
+.tt-chip.is-unsaved { box-shadow: 0 0 0 2px var(--vault-gold); }
+.tt-chip.is-missing-tag { background: rgba(176,124,255,0.18); border-color: var(--vault-accent); }
+.tt-chip--add { border-style: dashed; color: var(--vault-slate); }
+.tt-foot { margin-top: 6px; }
+.tt-list { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; margin: 10px 0; }
+.tt-pick { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 7px 10px; border: none; border-radius: 6px; background: none; color: var(--vault-text); font: inherit; cursor: pointer; }
+.tt-pick:hover, .tt-pick.is-on { background: var(--vault-hover); }
+.tt-pick .muted { font-size: 11.5px; }
+/* the sidebar never makes the window taller than it is: its entries scroll, the playlists keep some room */
+@media (min-width: 768px) {
+  html, body { overflow: hidden; }
+  body:not(.nav-collapsed) #nav-items { flex: 0 1 auto; min-height: 90px; overflow-y: auto; }
+  body:not(.nav-collapsed) #audio-sidebar { min-height: 150px; }
+}

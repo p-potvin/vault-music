@@ -121,7 +121,7 @@
     function checkPlayCounted() {
         const a = audioEl;
         const item = currentPlaylist[currentIndex];
-        if (!a || !item || countedFor === item.path || !a.duration) return;
+        if (!a || !item || countedFor === item.path || !a.duration || currentContext === 'audition') return;
         if (a.currentTime >= Math.min(a.duration / 2, 240)) {
             countedFor = item.path;
             logEvent('play', item);
@@ -139,6 +139,8 @@
     function logEvent(kind, item = currentPlaylist[currentIndex], extra = {}) {
         // a song not in the library may still be marked Not for me (a For You / Discover row: sent by artist|title)
         if (!item || (item.missing && !extra.target) || !window.vm.addHistory) return;
+        // listened to for the Tag Trial, from the middle on: says nothing about taste
+        if (currentContext === 'audition' && ['play_start', 'play', 'skip', 'pause', 'resume', 'seek', 'end', 'repeat'].includes(kind)) return;
         Promise.resolve(window.vm.addHistory({ kind, item, listened: audioEl ? audioEl.currentTime : null,
             context: extra.context !== undefined ? extra.context : contextNow(), shuffle: isShuffle, repeat: repeatMode,
             ...(extra.target ? { target: extra.target } : {}) })).catch(() => {});
@@ -159,6 +161,7 @@
     function noteSkip() {
         const a = audioEl;
         const item = currentPlaylist[currentIndex];
+        if (currentContext === 'audition') return;
         if (a && item && countedFor !== item.path && a.currentTime > startOf(item) && a.currentTime < startOf(item) + 20) {
             recordListening(item, 'skip');
             if (window.NotForMe) NotForMe.maybePrompt(item, contextNow());     // generated content only, rarely

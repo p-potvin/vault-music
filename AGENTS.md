@@ -575,6 +575,13 @@ escan() waits for it and runs one more.
   file untouched. Nothing asked for is imported as a new song; an album's other songs are extras.
 - **Vectors wait** while a batch job holds the GPU (`GPU_LOCK_DIR`, looked at every 30 min, a lock over 24 h old ignored).
 
+## Tag Trial (1.52.0, desktop 0.38.0, Fri 25 Dec 2026)
+
+- Tools > Tag Trial (js/tagtrial.js, `/api/v1/tag-trial`, src/routes/tag-trial.js): marks for the tags vault-raggae proposes
+  for ~100 songs, kept there. The entry shows only while there is a trial, and never on a phone; marking has a tag edit's
+  gate. Each mark goes at once, the last wish for a tag wins, one that failed stays on screen with Try again.
+- What is played there has the context `audition`: it starts in the middle and counts as no play, no skip, no history.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,
