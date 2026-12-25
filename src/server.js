@@ -50,6 +50,7 @@ const { createAppRouter } = require('./routes/app');
 const { createWebAppRouter } = require('./routes/web-app');
 const { createCatalogRouter } = require('./routes/catalog');
 const { CatalogJobs } = require('./services/catalog-jobs');
+const { ImportQueue } = require('./services/import-queue');
 const { CoverService } = require('./services/cover-service');
 const { TagEditor } = require('./services/tag-editor');
 
@@ -83,7 +84,8 @@ const localReconstructor = new LocalDownloadReconstructor({
 });
 const postDownloadProcessor = new PostDownloadProcessor({
     downloadsDir: config.DOWNLOADS_DIR,
-    libraryService: libraryService
+    libraryService: libraryService,
+    metadataService                        // one client, so one request a second to musicbrainz.org in all
 });
 const qbit = new QbitClient();
 const compression = new CompressionService();
@@ -118,7 +120,15 @@ const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService,
 apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup, libraryService, qbit }));
 // Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
 const catalogJobs = new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() });
-apiRouter.use('/', createCatalogRouter(catalogJobs));
+// songs of finished imports, matched and embedded by themselves (the live server only)
+let importQueue = null;
+if (require.main === module && config.LIBRARY_MODE !== 'remote') {
+    importQueue = new ImportQueue({ worker: new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() }),
+        busy: () => catalogJobs.running || !libraryService.lastScanTime, libraryService, file: config.IMPORT_QUEUE_PATH });
+    finishService.onImported = (files) => importQueue.add(files);
+    setTimeout(() => importQueue.kick(), 60 * 1000).unref();          // what a restart left
+}
+apiRouter.use('/', createCatalogRouter(catalogJobs, { imports: importQueue }));
 // what was turned down (Not for me, skips in generated content), read from vault-raggae's history: radio leaves it out
 const tasteMarks = new TasteMarks({ raggaeUrl: config.RAGGAE_URL, remote: config.LIBRARY_MODE === 'remote' });
 if (require.main === module) tasteMarks.get().catch(() => {});       // ready before the first page asks

@@ -694,7 +694,7 @@
             });
             stream.addEventListener('active', (e) => { const a = JSON.parse(e.data) || []; el('cm-active').textContent = a.length ? `Working on: ${a.join(' · ')}` : ''; });
             stream.addEventListener('totals', (e) => { if (job) { job.totals = JSON.parse(e.data); totals(job.totals); } });
-            stream.addEventListener('end', (e) => { job = JSON.parse(e.data); totals(job.totals); busy(false); el('cm-active').textContent = ''; showToast(`${job.label}: ${job.totals.done} done, ${job.totals.failed} failed`, job.totals.failed ? 'error' : 'success'); });
+            stream.addEventListener('end', (e) => { job = JSON.parse(e.data); totals(job.totals); busy(false); el('cm-active').textContent = ''; showToast(`${job.label}: ${job.totals.done} done, ${job.totals.failed} failed${job.error ? `. Stopped: ${job.error}` : ''}`, job.totals.failed || job.error ? 'error' : 'success'); });
         };
         const start = async (type, body = {}) => {
             if (type === 'retag' && !await showConfirmDialog('Match every song in the library again, ignoring the links album.json already has? This asks the MusicBrainz reference for every song and can take a long time.', 'Re-Tag Whole Library', 'Re-tag')) return;

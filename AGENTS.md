@@ -178,6 +178,17 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
 - The album folder writing (cover, album.nfo / artist.nfo, album.json) is `MetadataService.writeAlbum`, shared with
   `populateLibrary` (`POST /api/v1/metadata/populate`, kept for the web UI and the post-download tagging).
 
+- **Imports are matched by themselves** (1.45.0, Thu 24 Dec 2026; `src/services/import-queue.js`): the finish hook hands
+  every import's songs (extras and loose ones too) to a queue in `data/import-queue.json`: catalog entry and cover,
+  lyrics, CLaMP 3, one folder at a time, behind any job of the tab. An import no longer waits for musicbrainz.org, and
+  one client asks it for everything (1 request a second in all). A song vault-raggae's media index has not seen yet is
+  asked about again after 5 min, 15 min, 1 h, 4 h, 12 h, 24 h. Only imports: songs from before stay the buttons'.
+  `GET /api/v1/catalog/jobs` says what waits (`imports`).
+- A gateway request that gets no answer is sent again (2, 8, 30 s). Embed Songs then splits its 200 songs down to the one
+  that fails; with the gateway gone the job stops and marks nothing failed.
+- Searches by meaning run one at a time per model (`src/services/one-at-a-time.js`): the gateway finishes one even when
+  its caller has left.
+
 ## Clean up torrents and Requests (docs/PLAN-20261205-CATALOG-MATCHING.md, phases 2-3, Sun 06 Dec 2026)
 
 - `POST /api/v1/downloads/cleanup {dryRun}` (tailnet only; `src/services/torrent-cleanup.js`). A dry run (the default)
@@ -470,9 +481,9 @@ escan() waits for it and runs one more.
   what the app itself knows is marked.
 - **Remote mode**: `/api/v1/app/library` answered 500 (its songs have no file path). They now carry `remote:<vw_id>`
   as their path.
-- **Marks and skips reach the profile** (1.41.1, desktop 0.30.1): the iOS app's events carry a source vault-raggae's
-  store refuses (`vault-music-ios`), so all of them were dropped; the history route now stores them as a phone's web
-  events (`forStore`) and logs any refusal. The sidebar search's list counts as `search` (was `other`). A song queued by
+- **Marks and skips reach the profile** (1.41.1, desktop 0.30.1): the iOS app's events go to vault-raggae as they are
+  (`source: vault-music-ios`, `device: ios`, taken by its store since Thu 24 Dec 2026); the history route logs any
+  refusal. The sidebar search's list counts as `search` (was `other`). A song queued by
   hand is `other` even when a generated list is playing: its skip says nothing about our choice. The taste pages are
   drawn from a daily build, so `TasteMarks.page` takes out what was marked or skipped since.
 - **Shared taste on New Releases** (1.42.0): src/services/group-taste.js asks vault-raggae
@@ -654,7 +665,7 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
   That run is the only compile check. `ios/scripts/package-unsigned-ipa.sh` makes the IPA, as in vault-streaming.
 - `ios/VaultMusic.xcodeproj/project.pbxproj` is written by hand: a new Swift file needs its file reference, build
   file, group and Sources entries.
-- History events from the phone carry `device: ios`, `source: vault-music-ios` (not checked against vault-raggae).
+- History events from the phone carry `device: ios`, `source: vault-music-ios`.
 - The app talks to a server's tailnet address only. Through `music.vaultwares.ca`, the routes behind `tailnetOnly`
   (`src/middleware/tailnet-only.js`), which include the app's `/api/v1/app/library` and the other `/api/v1/app/*`
   routes, refuse the phone: greencloud's nginx forwards the phone's public address. Other routes, such as

@@ -12,13 +12,6 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *   POST /api/v1/history   { events: [ { at, kind, vw_id, listened_s, length_s, context, shuffle, repeat, device,
  *                                       session, source }, ... ] }
  */
-/**
- * The events as the gateway's store takes them. It refuses a source it does not list, and the iOS app's
- * (`vault-music-ios`, `device: ios`) is not on that list: every play, skip and Not for me from the phone was dropped.
- * They are stored as the web app's from a phone, the two values the store has for that.
- */
-const forStore = (e) => (e && e.source === 'vault-music-ios' ? { ...e, source: 'vault-music-web', device: 'phone' } : e);
-
 function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, remote = config.LIBRARY_MODE === 'remote', localPath = config.LOCAL_HISTORY_PATH, marks = null } = {}) {
     const router = express.Router();
 
@@ -39,7 +32,7 @@ function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.
             const r = await fetchImpl(`${raggaeUrl}/v1/history/events`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' },
-                body: JSON.stringify({ events: events.map(forStore) }),
+                body: JSON.stringify({ events }),
                 signal: AbortSignal.timeout(20000),
             });
             const out = await r.json().catch(() => ({}));
@@ -55,4 +48,4 @@ function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.
     return router;
 }
 
-module.exports = { createHistoryRouter, forStore };
+module.exports = { createHistoryRouter };

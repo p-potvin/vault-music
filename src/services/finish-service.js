@@ -5,7 +5,8 @@
  *   1. its audio is brought into the library (compression-service importFile): compressed to AAC 128k when that
  *      saves space, copied otherwise, into G:\Music\<album artist>\<album>\. The torrent's own files are only read,
  *      so it keeps seeding from G:\Music\.downloads (a dot folder: not part of the library);
- *   2. MusicBrainz tags (.nfo) for the new library files and a library rescan;
+ *   2. a library rescan, then in the background (import-queue.js, the live server) its catalog entry, cover, lyrics and
+ *      CLaMP 3 vector; without that queue, MusicBrainz tags (.nfo) at once;
  *   3. the torrent is tagged `vm-imported`.
  *
  * A request's torrent can hold more than was asked (an album for one track, a discography for one album): only the
@@ -80,7 +81,8 @@ function publishStaged(stage, libraryRoot, outputs = []) {
 }
 
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null, stagingRoot = null, removeAfterImport = false } = {}) {
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null, stagingRoot = null, removeAfterImport = false, onImported = null } = {}) {
+        this.onImported = onImported;              // (files) => count: matched, embedded in the background (import-queue.js)
         this.stagingRoot = stagingRoot;            // null: songs are written straight into the library
         this.removeAfterImport = removeAfterImport;
         this.qbit = qbit;
@@ -173,9 +175,10 @@ class FinishService {
     async _importExtras(extras, fallbackAlbum, request) {
         const summary = await this._staged(`extras-${Date.now()}`, extras, fallbackAlbum);
         this._recordOrigin(summary.outputs, { origin: 'catalog_requested', request });
-        if (this.postDownloadProcessor && summary.outputs.length) await this.postDownloadProcessor.processFiles(summary.outputs);
+        if (this.postDownloadProcessor && !this.onImported && summary.outputs.length) await this.postDownloadProcessor.processFiles(summary.outputs);
         await rescanOf(this.libraryService);
-        if (this.songVectors && summary.outputs.length) await this.queueSongVectors(summary.outputs, this.songVectors);
+        if (this.onImported) this.onImported(summary.outputs);
+        else if (this.songVectors && summary.outputs.length) await this.queueSongVectors(summary.outputs, this.songVectors);
         return { scanned: summary.scanned, errors: summary.errors.length, outputs: summary.outputs.length };
     }
 
@@ -198,13 +201,16 @@ class FinishService {
             errors: summary.errors.length,
             bytesSaved: summary.bytesBefore - summary.bytesAfter,
         };
-        if (this.postDownloadProcessor && summary.outputs.length) {
+        if (this.postDownloadProcessor && !this.onImported && summary.outputs.length) {
             const tagged = await this.postDownloadProcessor.processFiles(summary.outputs);
             outcome.tagged = tagged.processedCount;
         }
         await rescanOf(this.libraryService);
-        if (this.songVectors && (summary.outputs.length || extras.length)) {
-            outcome.songsQueued = await this.queueSongVectors(summary.outputs, this.songVectors, extras);
+        // its catalog entry, cover, lyrics and vector follow in the background; extras left with the torrent go now
+        if (this.onImported) outcome.matchQueued = this.onImported(summary.outputs);
+        const embedNow = this.onImported ? [] : summary.outputs;
+        if (this.songVectors && (embedNow.length || extras.length)) {
+            outcome.songsQueued = await this.queueSongVectors(embedNow, this.songVectors, extras);
         }
         return summary;
     }
