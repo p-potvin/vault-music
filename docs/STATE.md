@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Fri, 25 Dec 2026 03:22 (Claude Opus 5.6, laptop: import from Apple Music, people beside the owner)
+Last updated: Fri, 25 Dec 2026 03:53 (Claude Opus 5.6, laptop: step 8, damaged songs done)
 
 ## Mandate
 
@@ -24,26 +24,21 @@ to the tailnet; port 8733).
   imports matched, given lyrics and embedded by themselves. AGENTS.md has both.
 - 1.47.0-1.50.0 (Thu 24 Dec 2026, live 22:39): any album opens, artist page; playlists, sidebar, queue, duplicates; Listen
   Now cards and song rows; credits, lyrics files, word-by-word lyrics. AGENTS.md has a section on each.
-- Desktop installer 0.37.0 (steps 1 to 5) built on the PC (`desktop\dist\Vault-Music-Setup-0.37.0.exe`), not installed by us; the web app at
+- 1.51.0-1.53.0 (Fri 25 Dec 2026, live 03:49): damaged songs fetched again, Tag Trial, people beside the owner, Import from
+  Apple Music.
+- Desktop installer 0.39.0 built on the PC (`desktop\dist\Vault-Music-Setup-0.39.0.exe`), not installed by us; the web app at
   `/app/` has it all.
 
 ## In flight
 
-- **13 damaged songs** (list in vault-raggae's docs/STATE.md; `replace` requests, 1.51.0). At 23:52 on Thu, 24 Dec 2026 nine
-  were replaced and checked (decode whole, same path, `vw.id`, sidecar and origin): American Woman, Thinking Out Loud,
-  Leaving Nara, and Track01, 07, 08, 09, 10, 12 (Throwing Copper). The other four files are as they were:
-  - Bombtrack (Demo), request 289079a9: downloading; the server finishes it, or tries other releases, by itself.
-  - Like Toy Soldiers, 2dd8c4ec: the only release found is the damaged file itself (`not-found`).
-  - Track03 and Track04 (The Beauty of Gray, Brothers Unaware, from Mental Jewelry), 8dd55e25: `failed`, qBittorrent answered
-    409 (it already has the only release found, whose files carry no titles). Next: a release of Mental Jewelry alone.
-  - Before restarting the server: no `*.vwtmp.m4a` / `.vwtmp.mp3` under `G:\Music` (a replacement in hand). A few old
-    `.vwtmp.m4a.json` sidecars there are leftovers of earlier encodes.
-- **Tag Trial** (1.52.0): live since Fri, 25 Dec 2026 03:13, hidden until vault-raggae's trial routes are. Then try it once.
-- **Import from Apple Music, people beside the owner** (1.53.0): server, desktop and iOS written. The desktop part was tried
-  on a stub and its reader on the real library; **the iOS part has never run**. It is in the pending iOS build with the http
-  fix: michael starts "Build Unsigned iOS App" once this is on main. vault-raggae's side (contract D, profiles for people)
-  is not live: imports and listening wait in `data/people/`. `owner` in `data/people/people.json` on the PC decides whose
-  devices are michael's.
+- **iOS build owed, ready on main** (1.1.0: the http fix and Import my Apple Music): michael starts "Build Unsigned iOS App".
+  CodeQL's Swift job compiled it on Fri, 25 Dec 2026 (BUILD SUCCEEDED); it has never run on a device.
+- **People beside the owner**: tried live against vault-raggae 0.83.0 with a made-up person (121 songs, their own For You and
+  history, then removed); the owner's profile, pages, history, marks and settings were unchanged. Owner's devices:
+  `data/people/people.json` on the PC. Listening from before 1.53.0 was all filed as the owner's and is left as it is.
+- **Tag Trial**: its 100 songs are served; no mark has been saved yet.
+- The 13 damaged songs are all replaced and decode whole. The 8 by Live are marked instrumental by vault-raggae's verdict on
+  the damaged files: it has to listen to them again before their lyrics are looked up.
 - Lyrics whose times belong to another version (107 songs) keep their words only: finding the right times, or making them
   from the audio, is vault-raggae's part and not built.
 
