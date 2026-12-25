@@ -20,6 +20,7 @@ const { followPaths } = require('../services/follow-renames');
  *   PUT  /api/v1/app/playback {path, playback}   Song Info > Options: start / stop at, skip when shuffling, volume
  *   GET  /api/v1/app/settings              the settings every device shares (favorites, playlist covers, macros…)
  *   PUT  /api/v1/app/settings {…}          merged in; keys that are not shared are ignored
+ *   POST /api/v1/app/artist-names {names}  the artists to show differently: { names: { "A;B": "A, B" } } (artist-names.js)
  *   PUT  /api/v1/app/playlist-cover {data} a chosen picture (base64) into vault-raggae's covers store: {id, value}
  *   GET  /api/v1/app/playlist-cover/:id    that cover (AVIF)
  *
@@ -38,6 +39,7 @@ function createAppRouter({
     settingsPath = config.SHARED_SETTINGS_PATH,
     raggaeUrl = config.RAGGAE_URL,
     fetchImpl = globalThis.fetch,
+    artistNames = null,
 } = {}) {
     const router = express.Router();
     // generous: one person's devices (a library load, then a listening batch per 400 songs); CodeQL wants a bound on
@@ -169,6 +171,12 @@ function createAppRouter({
         } catch (_) {
             res.status(502).end();
         }
+    });
+
+    router.post('/app/artist-names', tailnetOnly, async (req, res) => {
+        const { names } = req.body || {};
+        if (!Array.isArray(names) || names.length > 5000) return bad(res, 'names: a list of at most 5000');
+        res.json({ names: artistNames ? await artistNames.show(names) : {} });
     });
 
     router.get('/app/settings', tailnetOnly, (req, res) => res.json(readShared()));

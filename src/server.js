@@ -50,6 +50,7 @@ const { createAppRouter } = require('./routes/app');
 const { createWebAppRouter } = require('./routes/web-app');
 const { createCatalogRouter } = require('./routes/catalog');
 const { CatalogJobs } = require('./services/catalog-jobs');
+const { ArtistNames } = require('./services/artist-names');
 const { ImportQueue } = require('./services/import-queue');
 const { CoverService } = require('./services/cover-service');
 const { TagEditor } = require('./services/tag-editor');
@@ -138,7 +139,7 @@ apiRouter.use('/', createReviewsRouter({ reviews: new Reviews({ reportDir: path.
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)
-apiRouter.use('/', createAppRouter({ libraryService }));
+apiRouter.use('/', createAppRouter({ libraryService, artistNames: new ArtistNames({ read: metadataService.localDb.read.bind(metadataService.localDb), file: path.join(__dirname, '..', 'data', 'artist-names.json') }) }));
 const tagEditor = new TagEditor();
 const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));

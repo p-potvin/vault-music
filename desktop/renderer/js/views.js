@@ -30,7 +30,7 @@
         const map = new Map();
         for (const it of items) {
             const key = albumKeyOf(it);
-            if (!map.has(key)) map.set(key, { key: `album:${key}`, name: it.album || 'Unknown Album', artist: it.album_artist || it.artist || '', items: [], year: it.year, added: 0 });
+            if (!map.has(key)) map.set(key, { key: `album:${key}`, name: it.album || 'Unknown Album', artist: artistText(it.album_artist || it.artist), items: [], year: it.year, added: 0 });
             const g = map.get(key);
             g.items.push(it);
             g.added = Math.max(g.added, it.mtime || 0);
@@ -43,7 +43,7 @@
     function artistGroups(items) {
         const map = new Map();
         for (const it of items) {
-            const name = it.album_artist || it.artist || 'Unknown Artist';
+            const name = artistText(it.album_artist || it.artist) || 'Unknown Artist';
             const k = normKey(name);
             if (!map.has(k)) map.set(k, { key: `artist:${name}`, name, items: [], albums: new Set() });
             const g = map.get(k);
@@ -85,7 +85,7 @@
                 if (seen.has(k)) continue;
                 seen.add(k);
                 const grp = items.filter(x => albumKeyOf(x) === k);
-                g2.appendChild(card({ key: `album:${k}`, name: it.album || 'Unknown Album', sub: it.artist, items: grp }));
+                g2.appendChild(card({ key: `album:${k}`, name: it.album || 'Unknown Album', sub: artistText(it.artist), items: grp }));
                 if (seen.size >= 14) break;
             }
         }
@@ -101,7 +101,7 @@
             list.className = 'panel';
             list.innerHTML = `<table class="table"><tbody>${top.slice(0, 10).map((t, i) => `
                 <tr data-i="${i}" style="cursor:default"><td class="num" style="width:28px">${i + 1}</td>
-                <td>${escapeHtml(musicTitleOf(t))}</td><td class="muted">${escapeHtml(t.artist || '')}</td>
+                <td>${escapeHtml(musicTitleOf(t))}</td><td class="muted">${escapeHtml(artistText(t.artist))}</td>
                 <td class="muted">${escapeHtml(t.album || '')}</td><td class="num">${t.plays} plays</td></tr>`).join('')}</tbody></table>`;
             list.querySelectorAll('tr').forEach(tr => tr.addEventListener('dblclick', () => { const i = +tr.dataset.i; window.playAudio(top[i], top, i); }));
             view.appendChild(list);
@@ -769,7 +769,7 @@
             const seen = new Set();
             const cards = [];
             for (const it of s.items) {
-                const c = tasteSquare(it, page, albums, seen);
+                const c = tasteSquare(ownTitle(it, s.title), page, albums, seen);
                 if (c) cards.push(c);
             }
             if (!cards.length) continue;
@@ -788,6 +788,16 @@
     }
 
     const caa = (mbid) => (mbid ? `https://coverartarchive.org/release/${mbid}/front-250` : null);
+
+    const titled = (s) => String(s).replace(/(^|[\s-])\p{L}/gu, c => c.toUpperCase());
+    /** A row's playlist carrying the row's own title ("Fans Of Singer Songwriter Also Like" twice) gets a name of its
+     *  own: the genres it holds, else "… Mix". */
+    function ownTitle(it, rowTitle) {
+        if (it.kind !== 'playlist' || normKey(it.title) !== normKey(rowTitle)) return it;
+        const also = (it.anchor && Array.isArray(it.anchor.also) && it.anchor.also) || [];
+        if (!also.length) return { ...it, title: `${it.title} Mix` };
+        return { ...it, title: also.map(titled).join(', '), description: `What ${it.anchor.value} fans play too` };
+    }
 
     /** One square of a taste row: a playlist, a library album, or a release (album, EP, single) that may not be here
      *  yet. A song alone (a build from before albums and playlists) shows as its album. `seen` drops repeats. */
@@ -979,7 +989,7 @@
         const grid = el('taste-grid');
         const albums = new Map(albumGroups(LIB.items).map(a => [a.key, a]));
         const seen = new Set();
-        for (const it of s.items || []) { const c = tasteSquare(it, page, albums, seen); if (c) grid.appendChild(c); }
+        for (const it of s.items || []) { const c = tasteSquare(ownTitle(it, s.title), page, albums, seen); if (c) grid.appendChild(c); }
     }
 
     /** Art for a card: `src` first, then `fallback`, then a generated cover (the overlay text stays). */
@@ -1014,7 +1024,7 @@
         const c = document.createElement('div');
         c.className = 'card card--release' + (inLib.length ? '' : ' is-missing');
         const meta = escapeHtml([r.type, r.date].filter(Boolean).join(' · ')) + (r.known_artist ? ' · <span title="An artist you listen to">★</span>' : '');
-        c.innerHTML = `<div class="card__art">${inLib.length ? '<span class="card__badge card__badge--ok">In the library</span>' : ''}${overlay(r.title, r.artist, meta)}</div>`;
+        c.innerHTML = `<div class="card__art">${inLib.length ? '<span class="card__badge card__badge--ok">In the library</span>' : ''}${overlay(r.title, artistText(r.artist), meta)}</div>`;
         c.title = (r.genres || []).join(', ');
         // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
         cardArt(c, r.cover_file ? fileUrl(r.cover_file) : r.cover, r.cover, r.title);

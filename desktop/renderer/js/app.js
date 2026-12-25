@@ -153,6 +153,8 @@
         indexLibrary(res.items);
         setStatus(`${res.items.length} songs · ${res.server.replace(/^https?:\/\//, '')}${res.raggae ? '' : ' · no vault-raggae tags'}`, true);
         await loadListening(fresh);
+        learnArtists(res.items.flatMap(i => [i.artist, i.album_artist])).then(changed => { if (changed && (openKey || currentView)) rerender(); })
+            .catch(err => console.warn('[artists]', err.message));
         if (window.Tracks && Tracks.migrateCovers) Tracks.migrateCovers().catch(err => console.warn('[covers]', err.message));
         return true;
     }
@@ -209,9 +211,10 @@
             Tracks.renderUntil(top + main.clientHeight);
             main.scrollTop = top;
             if (focused && el('audio-track-search')) el('audio-track-search').focus();
-        } else if (['listen', 'playlists'].includes(currentView)) {
+        } else if (['listen', 'playlists', 'artists', 'albums'].includes(currentView)) {
+            keepPlace();                                       // the grid's sort and filter, the scroll
             App.go(currentView, {}, { replace: true });
-            main.scrollTop = top;
+            restorePlace(kept.get(entry));
         } else {
             Tracks.renderSidebar();
         }
@@ -312,13 +315,14 @@
                 const items = LIB.items.filter(i => albumKeyOf(i) === k)
                     .sort((a, b) => (a.disc || 0) - (b.disc || 0) || (a.track || 0) - (b.track || 0) || musicTitleOf(a).localeCompare(musicTitleOf(b)));
                 const first = items[0] || {};
-                spec = { key, name: first.album || 'Unknown Album', kind: `Album · ${first.album_artist || first.artist || ''}${first.year ? ` · ${first.year}` : ''}`, items, sortTrack: true };
+                spec = { key, name: first.album || 'Unknown Album', kind: `Album · ${artistText(first.album_artist || first.artist)}${first.year ? ` · ${first.year}` : ''}`, items, sortTrack: true };
             }
             if (!spec && key.startsWith('artist:')) {
                 const name = key.slice(7);
-                const items = LIB.items.filter(i => normKey(i.album_artist || i.artist) === normKey(name) || normKey(i.artist) === normKey(name));
+                const k = normKey(artistText(name));             // "A;B", "A & B" and "A, B" are one page
+                const items = LIB.items.filter(i => normKey(artistText(i.album_artist || i.artist)) === k || normKey(artistText(i.artist)) === k);
                 // by record (album, then disc / track), not by title (operator, Mon 30 Nov 2026)
-                spec = { key, name, kind: 'Artist', items, defaultSort: { by: 'album', dir: 1 } };
+                spec = { key, name: artistText(name), kind: 'Artist', items, defaultSort: { by: 'album', dir: 1 } };
             }
             if (!spec) spec = lists.get('all');
             spec = { ...spec, ordered: Boolean(spec.user || spec.apple || spec.sortTrack || spec.ordered),

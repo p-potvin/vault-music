@@ -149,16 +149,21 @@ class LocalMusicBrainzDb {
         }
     }
 
-    /** One read statement on the gateway's MusicBrainz store; rows as objects. [] when unavailable. */
+    /** One read statement on the gateway's MusicBrainz store; rows as objects. Throws when it does not answer. */
+    async read(sql, params = []) {
+        const out = await this._request('/v1/sql/musicbrainz', {
+            method: 'POST',
+            body: JSON.stringify({ op: 'read', sql, params })
+        });
+        const cols = out.columns || [];
+        return (out.rows || []).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+    }
+
+    /** `read`, but [] when the store is unavailable (and a back-off then). */
     async query(sql, params = []) {
         if (!this.isAvailable) return [];
         try {
-            const out = await this._request('/v1/sql/musicbrainz', {
-                method: 'POST',
-                body: JSON.stringify({ op: 'read', sql, params })
-            });
-            const cols = out.columns || [];
-            return (out.rows || []).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+            return await this.read(sql, params);
         } catch (err) {
             this._fail(err);
             return [];

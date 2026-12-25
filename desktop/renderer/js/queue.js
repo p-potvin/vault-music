@@ -14,7 +14,7 @@
         const art = artOf(item);
         r.innerHTML = `<div class="q-row__art">${art ? `<img src="${escapeHtml(art)}" alt="">` : ''}</div>
             <div class="q-row__text"><span>${escapeHtml(window.musicTitleOf ? musicTitleOf(item) : item.title)}</span>
-            <span class="muted">${escapeHtml(item.artist || '')}</span></div>
+            <span class="muted">${escapeHtml(artistText(item.artist))}</span></div>
             ${queued !== null ? `<button class="icon-btn" title="Remove from the queue">${icon('close', 13)}</button>` : ''}`;
         if (onPlay) {
             r.title = 'Play';

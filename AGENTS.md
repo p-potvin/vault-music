@@ -491,6 +491,21 @@ escan() waits for it and runs one more.
   each row's order by 0.2 of the score; `filtered` releases go. No route (404: asked again after 10 min), an error or
   over 3 s: the page as built.
 
+## Bugs of daily use (1.44.0-1.46.0, desktop 0.32.0-0.33.0, Thu 24 Dec 2026)
+
+- **Back / forward** (app.js `pushPlace`, `keepPlace`, `restorePlace`): every page is one history entry with an id; its
+  scroll, sort and filter come back with it. Chromium goes back by itself on the mouse's back button unless the page
+  keeps the `mouseup` (preventDefault): never add a second handler. A page of its own needs `App.go(view, params)`;
+  `params.nav` names the sidebar entry it belongs to.
+- **Leaving a page cancels its search** (`Find.cancel`, `Ask.cancel`, called by `App.go` / `App.open`): the request is
+  aborted and nothing of it is shown later.
+- **A list's sort** survives a refresh; # goes back to the list's own order.
+- **Menus**: no drag area while one is open (style.css), so a click on the title bar closes it; so does losing the focus.
+- **Focus ring**: only with `body.by-keyboard`, set by Tab.
+- **Artists as shown** (`artistText`, util.js; `src/services/artist-names.js`): "A;B", "A & B" are shown "A, B". The
+  MusicBrainz credit says whether "A & B" is one artist; not sure, it stays as written. Display only: use the raw
+  `artist` for links, requests and matching, `artistText` for anything on screen. The iOS app does not do this yet.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,

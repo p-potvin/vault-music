@@ -44,7 +44,7 @@
             const r = document.createElement('div');
             r.className = 'rv-row';
             r.innerHTML = `<button class="icon-btn" data-a="play" title="Play" ${song ? '' : 'disabled'}>${icon('play', 16)}</button>
-                <div class="rv-row__text"><div class="rv-row__name" title="${escapeHtml(f.path)}">${song ? `${escapeHtml(musicTitleOf(song))} <span class="muted">${escapeHtml(song.artist || '')}</span>` : escapeHtml(nameOf(f.path))}</div>
+                <div class="rv-row__text"><div class="rv-row__name" title="${escapeHtml(f.path)}">${song ? `${escapeHtml(musicTitleOf(song))} <span class="muted">${escapeHtml(artistText(song.artist))}</span>` : escapeHtml(nameOf(f.path))}</div>
                 <div class="muted">${escapeHtml(f.reason)}</div></div>
                 ${f.recordingMbid ? `<a class="icon-btn" href="https://musicbrainz.org/recording/${escapeHtml(f.recordingMbid)}" target="_blank" rel="noopener" title="The match on musicbrainz.org">${icon('external-link', 15)}</a>` : ''}
                 <button class="icon-btn" data-a="menu" title="The song's menu" ${song ? '' : 'disabled'}>${icon('more-h', 16)}</button>

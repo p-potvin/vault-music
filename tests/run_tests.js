@@ -37,6 +37,7 @@ const testSuites = [
     { name: 'Catalog Matching Jobs', script: 'tests/catalog_jobs_test.js' },
     { name: 'Imports Matched By Themselves', script: 'tests/import_queue_test.js' },
     { name: 'Torrent Clean-up and Requests', script: 'tests/torrent_cleanup_test.js' },
+    { name: 'Artist Names As Shown', script: 'tests/artist_names_test.js' },
     { name: 'Request Origins', script: 'tests/request_origins_test.js' },
     { name: 'Instrumentals', script: 'tests/instrumentals_test.js' },
     { name: 'Names (case-insensitive)', script: 'tests/names_test.js' },

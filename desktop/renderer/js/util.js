@@ -68,6 +68,24 @@
         return c.signal;
     }
 
+    // ── Artists shown one way: "A, B" (src/services/artist-names.js decides what is one artist) ──
+    // For display only: links, requests and matching use the name as the file has it.
+    const artistNames = new Map();
+    window.artistText = (name) => {
+        if (!name) return name || '';
+        return artistNames.get(name) || (name.includes(';') ? name.split(';').map(s => s.trim()).filter(Boolean).join(', ') || name : name);
+    };
+    /** Asks for the names not known yet; true when some are shown differently now. */
+    window.learnArtists = async (names) => {
+        const ask = [...new Set(names)].filter(n => n && /[;&/]/.test(n) && !artistNames.has(n));
+        let changed = false;
+        for (let i = 0; i < ask.length; i += 2000) {
+            const d = await api('/api/v1/app/artist-names', { method: 'POST', body: { names: ask.slice(i, i + 2000) }, timeout: 60000 });
+            for (const [name, shown] of Object.entries(d.names || {})) { artistNames.set(name, shown); changed = true; }
+        }
+        return changed;
+    };
+
     // ── The vault-music API ──
     window.api = async (path, { method = 'GET', body = null, timeout = 30000, signal = null } = {}) => {
         const res = await fetch(window.SERVER + path, {
