@@ -88,10 +88,10 @@
             const sung = Number.isFinite(l.sungEnd) && l.sungEnd > l.t && l.sungEnd <= end + 0.05 ? Math.min(l.sungEnd, end) : null;
             if (sung !== null) {
                 if (next && next.t - sung >= GAP_S) {
-                    out.push({ t: l.t, end: sung, fillEnd: sung, text: l.text });
+                    out.push({ t: l.t, end: sung, fillEnd: sung, text: l.text, words: l.words });
                     out.push({ t: sung, end: next.t, text: '', gap: true });
                 } else {
-                    out.push({ t: l.t, end, fillEnd: sung, text: l.text });
+                    out.push({ t: l.t, end, fillEnd: sung, text: l.text, words: l.words });
                 }
                 return;
             }
@@ -99,10 +99,10 @@
             // then stops for GAP_S or more before the next line, the rest is a break
             const guess = Math.min(8, Math.max(2.5, l.text.length * 0.09));
             if (next && next.t - l.t - guess >= GAP_S) {
-                out.push({ t: l.t, end: l.t + guess, fillEnd: l.t + guess, text: l.text });
+                out.push({ t: l.t, end: l.t + guess, fillEnd: l.t + guess, text: l.text, words: l.words });
                 out.push({ t: l.t + guess, end: next.t, text: '', gap: true });
             } else {
-                out.push({ t: l.t, end, fillEnd: end, text: l.text });
+                out.push({ t: l.t, end, fillEnd: end, text: l.text, words: l.words });
             }
         });
         return out;
@@ -124,6 +124,37 @@
         });
     }
 
+    /**
+     * vault-raggae's `words` ([[start, end | null, text], ...] for each line of `synced`, of an imported word-by-word file)
+     * onto the parsed lines: by position when the starts agree, else by the nearest start.
+     */
+    function withWords(lines, words) {
+        if (!Array.isArray(words) || !words.length) return lines;
+        const ok = (w) => Array.isArray(w) && w.length > 0 && w.every(x => Array.isArray(x) && Number.isFinite(x[0]));
+        const same = words.length === lines.length;
+        return lines.map((l, i) => {
+            const mine = same ? words[i] : words.find(w => ok(w) && Math.abs(w[0][0] - l.t) < 0.05);
+            if (!ok(mine) || mine[0][0] < l.t - 0.5) return l;
+            const last = mine[mine.length - 1][1];
+            return { ...l, words: mine, ...(l.sungEnd === undefined && Number.isFinite(last) ? { sungEnd: last } : {}) };
+        });
+    }
+    /** How much of a line is sung at `t`, by its letters: whole words done, and the one being sung in part. */
+    function wordFill(words, t, end) {
+        const size = (w) => String(w[2] || '').trim().length + 1;
+        const total = words.reduce((n, w) => n + size(w), 0);
+        let done = 0;
+        for (let k = 0; k < words.length; k++) {
+            const w = words[k];
+            const next = words[k + 1];
+            const stop = Number.isFinite(w[1]) ? w[1] : next ? next[0] : end;
+            if (t >= stop) { done += size(w); continue; }
+            if (t > w[0]) done += size(w) * (t - w[0]) / Math.max(0.05, stop - w[0]);
+            break;
+        }
+        return Math.max(0, Math.min(1, done / total));
+    }
+
     async function load(item) {
         st = { path: item ? item.path : null, lines: [], synced: false, source: '', loading: Boolean(item) };
         each(v => v.reset());
@@ -136,9 +167,10 @@
             try { raggae = await api(`/api/v1/lyrics/${encodeURIComponent(item.vw_id)}`, { timeout: 15000 }); } catch (_) { raggae = null; }
         }
         if (st.path !== mine) return;
-        let lines = withLineEnds(parseLrc(raggae && raggae.synced), raggae && raggae.line_ends);
+        let lines = withWords(withLineEnds(parseLrc(raggae && raggae.synced), raggae && raggae.line_ends), raggae && raggae.words);
+        const imported = Boolean(raggae && raggae.source === 'import');          // a file you imported wins over the song's own tags
         let source = lines.some(l => l.sungEnd !== undefined) ? 'LRCLIB, timestamped, line ends aligned' : 'LRCLIB, timestamped';
-        if (!lines.length && item.id) {
+        if (!lines.length && item.id && !(imported && raggae.plain)) {
             try { fileLyrics = (await api(`/api/v1/tracks/${encodeURIComponent(item.id)}/tags`, { timeout: 30000 })).lyrics; } catch (_) { fileLyrics = null; }
             if (st.path !== mine) return;
             lines = parseLrc(fileLyrics);
@@ -182,6 +214,7 @@
             <div class="ly-credits__brand">A <b>VaultWares</b> Presentation</div>
         </div>`;
     }
+    const hasCredits = () => Boolean(credits.data && credits.data.sections && credits.data.sections.length);
     /** Every view of the lyrics: the sidebar and the full screen paint the same song. */
     const each = (fn) => [Side, Full].forEach(fn);
     function paint() { each(s => s.paint()); }
@@ -192,7 +225,7 @@
      * otherwise the full screen over the whole window.
      */
     function makeStage({ compact }) {
-        let root = null, lines = [], active = -2, raf = 0, userScrollUntil = 0, inCredits = false, manual = false, coverFor = null, rolled = false, playShown = null;
+        let root = null, lines = [], active = -2, raf = 0, userScrollUntil = 0, inCredits = false, hand = null, wants = false, coverFor = null, rolled = false, playShown = null;
         const audio = () => window.getAudioElement && getAudioElement();
         const q = (name) => root.querySelector(`[data-lys="${name}"]`);
         const isOpen = () => Boolean(root) && (compact ? root.isConnected && !panel().hidden : !root.hidden);
@@ -222,7 +255,9 @@
                 q('close').onclick = close;
                 if (q('play')) q('play').onclick = () => { const b = el('audio-bar-play'); if (b) b.click(); };
                 if (q('full')) q('full').onclick = () => Full.open();
-                q('credits').onclick = () => showCredits(!inCredits, true);
+                // the ! button: credits or lyrics, and it holds: with the lyrics over well before the song, the lyrics asked
+                // for used to give way to the credits at the next frame (michael, 18 Dec 2026)
+                q('credits').onclick = () => { const on = !inCredits; hand = on ? true : (wants ? false : null); showCredits(on, true); };
                 const body = q('body');
                 for (const ev of ['wheel', 'touchmove']) body.addEventListener(ev, () => { userScrollUntil = Date.now() + 5000; }, { passive: true });
                 body.addEventListener('click', (e) => {
@@ -256,7 +291,7 @@
             raf = 0;
             if (Side.isOpen()) { Side.seeked(); Side.loop(); }
         }
-        function reset() { active = -2; inCredits = false; manual = false; rolled = false; if (root) root.classList.remove('is-credits'); }
+        function reset() { active = -2; inCredits = false; hand = null; wants = false; rolled = false; if (root) root.classList.remove('is-credits'); }
 
         /** The cover, blurred behind everything, and its colours for the tint. */
         function paintCover(now) {
@@ -324,29 +359,36 @@
 
         /** Credits over the lyrics (`byHand`: the button, so no roll timing from the song). */
         function showCredits(on, byHand = false) {
-            if (byHand) manual = on;            // opened by hand: the song does not close them again
             if (!root || inCredits === on) return;
             inCredits = on;
             root.classList.toggle('is-credits', on);
             if (on) { rolled = false; roll(byHand); }
         }
-        /** The roll: from the bottom up over what is left of the song (at least 14 s), when it does not fit. */
+        /**
+         * The roll, from the bottom up (michael, 18 Dec 2026): credits that fit stop when they reach the top; longer ones
+         * go on until their last line is at 80 % of the screen. Done before the song ends when it opens them.
+         */
         function roll(byHand = false) {
             const box = q('credits-box');
             const r = q('roll');
+            const block = r.querySelector('.ly-credits');
             r.style.animation = 'none';
+            r.classList.toggle('is-rolling', Boolean(block));
+            if (!block) return;
             void r.offsetHeight;
-            const over = r.scrollHeight - box.clientHeight * 0.8;
-            if (over <= 0) { r.style.removeProperty('--lys-roll'); r.style.animation = ''; r.classList.remove('is-rolling'); return; }
+            const high = box.clientHeight;
+            const top = high * 0.13;                                  // clear of the fade at the top
+            const from = high * (byHand ? 0.6 : 0.95);
+            const bottom = root.clientHeight * 0.8 - box.offsetTop;
+            const to = block.offsetHeight <= high - top ? top : Math.min(top, bottom - block.offsetHeight);
             const a = audio();
-            const left = a && isFinite(a.duration) ? a.duration - a.currentTime : 20;
-            const secs = byHand ? Math.max(18, over / 40) : Math.max(14, Math.min(left, over / 25));
-            // it ends a little above the middle, clear of the fade at the bottom (operator, Tue 08 Dec 2026: too dark at the end)
-            r.style.setProperty('--lys-roll', `-${Math.round(over + box.clientHeight * 0.55)}px`);
+            const left = a && isFinite(a.duration) ? a.duration - a.currentTime - 1 : 20;
+            const secs = byHand ? Math.max(3, (from - to) / 60) : Math.max(5, Math.min(left, (from - to) / 28));
+            r.style.setProperty('--lys-from', `${Math.round(from)}px`);
+            r.style.setProperty('--lys-roll', `${Math.round(to)}px`);
             r.style.animation = `lys-roll ${secs.toFixed(1)}s linear forwards`;
-            r.style.animationPlayState = a && a.paused ? 'paused' : 'running';
-            r.classList.add('is-rolling');
-            rolled = true;
+            r.style.animationPlayState = !byHand && a && a.paused ? 'paused' : 'running';
+            rolled = !byHand;                                          // opened by hand, it rolls while paused too
         }
 
         function frame(force = false) {
@@ -367,7 +409,8 @@
                     const want = max * Math.min(1, t / (a.duration * 0.92));
                     body.scrollTop += (want - body.scrollTop) * 0.08;
                 }
-                if (!manual && isFinite(a.duration) && a.duration > 30 && t >= a.duration - 20 && credits.data && credits.data.sections && credits.data.sections.length) showCredits(true);
+                wants = isFinite(a.duration) && a.duration > 30 && t >= a.duration - 20 && hasCredits();
+                if (hand === null) showCredits(wants);
                 return;
             }
             let i = -1;
@@ -395,10 +438,11 @@
                 // to where the words end: the aligned end when vault-raggae has one, else the next line's start (LRC
                 // stamps are line starts only; operator, Wed 09 Dec 2026: progressive still looks better than lit whole)
                 const end = l.fillEnd || l.end || l.t + LAST_LINE_S;
-                const fill = Math.max(0, Math.min(1, (t - l.t) / Math.max(0.3, end - l.t)));
+                const fill = l.words ? wordFill(l.words, t, end) : Math.max(0, Math.min(1, (t - l.t) / Math.max(0.3, end - l.t)));
                 if (cur) cur.style.setProperty('--fill', fill.toFixed(3));
             }
-            if (!manual) showCredits(over && Boolean(credits.data && credits.data.sections && credits.data.sections.length));
+            wants = over && hasCredits();
+            if (hand === null) showCredits(wants);
         }
 
         function loop() {
@@ -411,7 +455,7 @@
             raf = requestAnimationFrame(step);
         }
 
-        return { open, close, paint, paintCredits, reset, isOpen, loop, seeked() { userScrollUntil = 0; active = -2; } };
+        return { open, close, paint, paintCredits, reset, isOpen, loop, seeked() { userScrollUntil = 0; active = -2; if (hand === false) hand = null; } };
     }
     const Side = makeStage({ compact: true });
     const Full = makeStage({ compact: false });
@@ -428,7 +472,11 @@
         fullScreen: () => Full.open(),
         LEADS_MS,
         LEAD_DEFAULT_MS,
+        /** The open panel reads the song's lyrics again (Song Info imported or removed some). */
+        reload(item) { if (item && st.path && norm(st.path) === norm(item.path)) load(item); },
         parseLrc,
+        wordFill,
+        withWords,
         stageLines,
         withLineEnds,
     };

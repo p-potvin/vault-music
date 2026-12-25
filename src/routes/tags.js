@@ -10,6 +10,9 @@ const { rescanOf } = require('../services/library-service');
  *   PUT /api/v1/tracks/:id/tags    { tags?, lyrics?, picture?: { data: <base64>, mime } } written into the file (ffmpeg stream
  *                                  copy, modification time kept), then the library rescanned and vault-raggae asked
  *                                  to re-read the song's tags (POST /v1/music/tracks/refresh). Tailnet only.
+ *   PUT / DELETE /api/v1/tracks/:id/lyrics/import   { vwId, name, data: <base64>, wordsOnly? } a lyrics file for the song, or
+ *                                  the undo (vault-raggae keeps it; the music file is not touched)
+ *   GET /api/v1/lyrics-imports     what was imported, and what the watched folder left aside
  *   GET /api/v1/tracks/:id/credits the song's credits for the end of the lyrics (src/services/credits-service.js)
  */
 function createTagsRouter({ libraryService, tagEditor, credits = null, fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL } = {}) {
@@ -61,6 +64,45 @@ function createTagsRouter({ libraryService, tagEditor, credits = null, fetchImpl
             res.status(503).json({ error: `vault-raggae did not answer: ${err.message}` });
         }
     });
+
+    // ── Lyrics files (.lrc, word-by-word ones too): kept by vault-raggae, which takes them from this PC only ──
+    const imports = async (res, method, route, body = null) => {
+        try {
+            const r = await fetchImpl(`${raggaeUrl}${route}`, { method, signal: AbortSignal.timeout(60000),
+                headers: { 'X-Raggae-Project': 'vault-music', ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+            const out = await r.json().catch(() => ({}));
+            if (r.ok) return res.json(out);
+            const d = out.detail;
+            // FastAPI's own "Not Found" is a gateway without the route; the route's 404 names the song
+            if (r.status === 404 && (!d || d === 'Not Found')) return res.status(501).json({ error: 'vault-raggae on this PC does not take lyrics files yet: it needs an update', code: 'no_route' });
+            const why = d && typeof d === 'object' ? { ...d, error: d.message || d.code } : { error: typeof d === 'string' ? d : `vault-raggae: HTTP ${r.status}` };
+            return res.status([400, 404, 409, 422].includes(r.status) ? r.status : 502).json(why);
+        } catch (err) {
+            return res.status(503).json({ error: `vault-raggae did not answer: ${err.message}` });
+        }
+    };
+    const vwOf = (req, res) => {
+        const id = String((req.body && req.body.vwId) || '');
+        if (/^[0-9A-Za-z]{10,40}$/.test(id)) return id;
+        res.status(400).json({ error: 'vwId: the media index id' });
+        return null;
+    };
+
+    // the same gate as an edit of the song's tags: the tailnet, and never another device's library
+    router.put('/tracks/:id/lyrics/import', tailnetOnly, (req, res) => {
+        if (!trackOf(req, res)) return null;
+        const id = vwOf(req, res);
+        if (!id) return null;
+        const { name, data, wordsOnly } = req.body;
+        if (typeof data !== 'string' || !data || data.length > 700 * 1024) return res.status(400).json({ error: 'data: the lyrics file, base64, 512 KB at most' });
+        return imports(res, 'PUT', `/v1/music/tracks/${id}/lyrics/import`, { name: String(name || 'lyrics.lrc').slice(0, 200), data, ...(wordsOnly === true ? { words_only: true } : {}) });
+    });
+    router.delete('/tracks/:id/lyrics/import', tailnetOnly, (req, res) => {
+        if (!trackOf(req, res)) return null;
+        const id = vwOf(req, res);
+        return id && imports(res, 'DELETE', `/v1/music/tracks/${id}/lyrics/import`);
+    });
+    router.get('/lyrics-imports', tailnetOnly, (req, res) => imports(res, 'GET', '/v1/music/lyrics/imports'));
 
     router.put('/tracks/:id/tags', tailnetOnly, async (req, res) => {
         const track = trackOf(req, res);

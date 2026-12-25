@@ -335,9 +335,8 @@ body.visualizer-bottom #audio-visualizer-canvas { position: fixed; inset: auto 0
   display: flex; justify-content: center; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 91%, rgba(0,0,0,0.35) 100%); mask-image: linear-gradient(180deg, transparent 0, #000 12%, #000 91%, rgba(0,0,0,0.35) 100%); }
 .ly-stage.is-credits .ly-stage__credits { opacity: 1; pointer-events: auto; }
 .ly-stage.is-credits .ly-stage__body { opacity: 0; transform: translateY(-40px); pointer-events: none; }
-.ly-stage__roll { width: min(560px, 86vw); padding: 6vh 0 10vh; text-align: center; }
-.ly-stage__roll.is-rolling { padding-top: 55vh; }
-@keyframes lys-roll { from { transform: translateY(0); } to { transform: translateY(var(--lys-roll)); } }
+.ly-stage__roll { width: min(560px, 86vw); height: max-content; text-align: center; }
+@keyframes lys-roll { from { transform: translateY(var(--lys-from)); } to { transform: translateY(var(--lys-roll)); } }
 .ly-stage__roll .ly-credits { border: none; margin: 0; font-size: 16px; }
 .ly-stage__roll .ly-credits__head { font-size: 11px; color: rgba(255,255,255,0.6); margin-bottom: 14px; }
 .ly-stage__roll .ly-credits__song { font-size: clamp(22px, 2.6vw, 30px); font-weight: 800; margin-bottom: 28px; }
@@ -369,7 +368,6 @@ body.ly-stage-open .queue-panel { visibility: hidden; }
 .ly-stage.is-compact.is-plain .lys-line { font-size: 15px; }
 .ly-stage.is-compact .ly-stage__credits { top: 64px; bottom: 28px; }
 .ly-stage.is-compact .ly-stage__roll { width: 88%; }
-.ly-stage.is-compact .ly-stage__roll.is-rolling { padding-top: 40vh; }
 .ly-stage.is-compact .ly-stage__roll .ly-credits { font-size: 13px; }
 .ly-stage.is-compact .ly-stage__roll .ly-credits__song { font-size: 17px; margin-bottom: 18px; }
 .ly-stage.is-compact .ly-stage__roll .ly-cr-sec { margin-bottom: 14px; }

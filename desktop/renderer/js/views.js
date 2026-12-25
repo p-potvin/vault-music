@@ -701,7 +701,21 @@
                 <div class="chips" id="cm-totals"></div>
                 <div class="muted mono" id="cm-active"></div>
                 <div id="cm-log" class="cm-log"><div class="muted">No job yet.</div></div></div>
+            <details class="panel" id="cm-lyrics-panel" hidden><summary class="section-title">Lyrics files <small id="cm-lyrics-sub"></small></summary><div id="cm-lyrics" class="muted"></div></details>
             <details class="panel" id="cm-finished-panel"><summary class="section-title">Finished downloads <small>imported from qBittorrent: compressed, tagged, embedded</small></summary><div id="cm-finished" class="muted">…</div></details>`;
+        // lyrics files: the watched folder and what was imported (hidden while vault-raggae has no such list)
+        api('/api/v1/lyrics-imports').then(d => {
+            if (!el('cm-lyrics-panel')) return;
+            const f = d.folder || {};
+            const left = f.left || [];
+            const items = d.items || [];
+            el('cm-lyrics-panel').hidden = false;
+            el('cm-lyrics-sub').textContent = `${items.length} imported${left.length ? ` · ${left.length} not matched` : ''}`;
+            const table = (rows) => `<table class="table"><tbody>${rows.join('')}</tbody></table>`;
+            el('cm-lyrics').innerHTML = `<p>Put .lrc files in <span class="mono">${escapeHtml(f.path || 'the watched folder')}</span>: they are matched once a day${f.checked_at ? ` (last on ${escapeHtml(new Date(f.checked_at).toLocaleString())})` : ''}. For one song, use Import lyrics in its Song Info.</p>
+                ${left.length ? table(left.slice(0, 200).map(x => `<tr class="cm-warn"><td class="clip">${escapeHtml(x.name)}</td><td class="muted">${escapeHtml(x.reason || '')}</td></tr>`)) : ''}
+                ${items.length ? table(items.slice(0, 200).map(x => `<tr><td class="clip">${escapeHtml(x.title || '')}</td><td class="muted">${escapeHtml(artistText(x.artist))}</td><td class="muted clip">${escapeHtml(x.name || '')}</td><td class="mono muted">${x.at ? escapeHtml(new Date(x.at).toLocaleDateString()) : ''}</td></tr>`)) : ''}`;
+        }).catch(() => {});
         api('/api/v1/downloads/finished').then(f => {
             const rec = f.recent || [];
             el('cm-finished').innerHTML = rec.length ? `<table class="table"><tbody>${rec.map(r => `<tr><td class="clip">${escapeHtml(r.name || r.hash)}</td>

@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 22:18 (Claude Opus 5.6, laptop: step 4 of PLAN-FROM-THOUGHTS)
+Last updated: Thu, 24 Dec 2026 22:21 (Claude Opus 5.6, laptop: step 5 of PLAN-FROM-THOUGHTS)
 
 ## Mandate
 
@@ -26,9 +26,11 @@ to the tailnet; port 8733).
 
 ## In flight
 
-- Steps 1 to 3 of the plan from michael's notes (1.44.0-1.48.0) are live on the PC since Thu, 24 Dec 2026 22:13; installer
-  0.35.0 built. Step 4 (1.49.0, Listen Now cards and song rows) is written. Step 5 (lyrics) follows; its imports need
-  vault-raggae's lyrics import routes, which another agent builds. The last installer comes after step 5.
+- The plan from michael's notes: steps 1 to 3 (1.44.0-1.48.0) live since Thu, 24 Dec 2026 22:13; step 4 (1.49.0, Listen Now
+  cards, song rows) and step 5 (1.50.0, credits, lyrics files, word by word) follow. Importing lyrics needs vault-raggae's
+  import routes; until they are live the button says so. The last installer comes after step 5.
+- Lyrics whose times belong to another version (107 songs) keep their words only: finding the right times, or making them
+  from the audio, is vault-raggae's part and not built.
 - Steps 6 to 8 are not vault-music's or wait for michael.
 
 ## Next actions
