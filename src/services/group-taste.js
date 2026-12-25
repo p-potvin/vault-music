@@ -49,7 +49,7 @@ class GroupTaste {
         const scores = await this.score([...byId.values()]);
         if (!scores || ![...scores.values()].some(s => s.filtered || s.score)) return data;      // nothing to say: the order as built
         const of = (it) => scores.get(it.rg_mbid) || { score: 0, filtered: false };
-        return { ...data, sections: sections.map(s => ({ ...s, items: (s.items || []).filter(it => !of(it).filtered)
+        return { ...data, sections: sections.map(s => (s.kind === 'songs' ? s : { ...s, items: (s.items || []).filter(it => !of(it).filtered)
             .map((it, i) => ({ it, i, v: (Number(it.score) || 0) + WEIGHT * of(it).score }))
             .sort((a, b) => b.v - a.v || a.i - b.i).map(x => x.it) })).filter(s => s.items.length) };
     }

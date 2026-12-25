@@ -11,6 +11,7 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *   GET /api/v1/taste/pages/:page?limit=40   for_you | discover | new_releases (the old ranked list)
  *   GET /api/v1/taste/pages/:page/view       one visit: 5 of the page's built sections, 8 items each (Listen Now rows)
  *   GET /api/v1/taste/pages/:page/sections   the page's whole build: every section with all its items ("See all")
+ *        both: ?songs=true adds the rows of songs (sections with kind "songs")
  *   GET /api/v1/taste/not-for-me             the active Not for me marks and the library songs they hide from
  *                                            generated content ({ marks, library_hidden: { vw_id: [targets] } });
  *                                            marks are set and lifted as history events (not_for_me / _clear)
@@ -70,7 +71,9 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         const page = String(req.params.page || '');
         const part = String(req.params.part || '');
         if (!PAGES.has(page) || !PARTS.has(part)) return res.status(404).json({ error: 'page: for_you, discover or new_releases; then view or sections' });
-        return relay(res, `${raggaeUrl}/v1/taste/${profile}/pages/${page}${part === 'view' ? '/view' : ''}`,
+        // rows of songs only for an app that says it can draw them: an older one would make one-song albums of them
+        const songs = req.query.songs === 'true' ? '?songs=true' : '';
+        return relay(res, `${raggaeUrl}/v1/taste/${profile}/pages/${page}${part === 'view' ? '/view' : ''}${songs}`,
             // new releases: what the other apps' shared taste says of them too (group-taste.js)
             async (out) => { const seen = await shape(out); return page === 'new_releases' && groupTaste ? groupTaste.page(seen) : seen; });
     });

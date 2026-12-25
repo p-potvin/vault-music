@@ -647,8 +647,6 @@ details.panel > summary, .cu-part > summary { cursor: pointer; list-style: rever
 .card__overlay .card__title { font-size: 14px; }
 .card__overlay .card__sub { font-size: 12px; }
 .card__overlay .card__meta { color: rgba(255,255,255,0.68); margin-top: 1px; }
-.card.is-missing .card__art img, .card.is-missing .card__art .mt-cover { filter: saturate(0.6) brightness(0.82); }
-.card.is-missing:hover .card__art img { filter: saturate(0.9) brightness(0.95); }
 .card.is-requested .card__badge { display: none; }
 .card__badge { position: absolute; top: 8px; left: 8px; z-index: 1; font-size: 10px; font-family: var(--font-mono); padding: 2px 7px;
   border-radius: 10px; background: rgba(0,0,0,0.62); color: rgba(255,255,255,0.85); pointer-events: none; }
@@ -793,3 +791,36 @@ body.nav-collapsed #side-filter { display: none; }
 .dd-row__text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dd-row__text .mono { font-size: 10.5px; }
 .dd-row.is-gone { opacity: 0.4; text-decoration: line-through; }
+
+/* ── Taste pages: cards on two lines, arrows on the row, rows of songs (1.49.0) ── */
+.card__overlay { padding: 30px 11px 10px; gap: 2px; background: linear-gradient(to top, rgba(0,0,0,0.78), rgba(0,0,0,0.5) 48%, transparent); }
+.card__overlay .card__title { font-size: 14px; line-height: 1.25; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
+.card__overlay .card__sub { font-size: 12px; line-height: 1.3; color: rgba(255,255,255,0.86); text-shadow: 0 1px 2px rgba(0,0,0,0.8); }
+.taste-head { gap: 16px; }
+.taste-head .btn { font-size: 13px; padding: 7px 15px; }
+.row-edges:hover .row-edge.is-on .row-edge__arrow { opacity: 1; transform: none; }
+.row-edges--plain > .row-edge { width: 34px; bottom: 0; }
+.row-edges--plain > .row-edge::before, .row-edges--plain > .row-edge::after { content: none; }
+.row-edges--plain > .row-edge--l { left: -20px; padding: 0; }
+.row-edges--plain > .row-edge--r { right: -20px; padding: 0; }
+.song-row { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-auto-columns: calc((100% - 56px) / 3); column-gap: 28px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+.song-row::-webkit-scrollbar { display: none; }
+.song-row.is-sliding { scroll-snap-type: none; }
+.sr { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 7px 6px; border-top: 1px solid var(--vault-border); cursor: pointer; scroll-snap-align: start; user-select: none; }
+.sr:nth-child(4n + 1) { border-top-color: transparent; }
+.sr:hover { background: var(--vault-hover); }
+.sr:focus-visible { outline-offset: -2px; }
+.sr__art { position: relative; width: 44px; height: 44px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: var(--vault-console-raised); }
+.sr__art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sr__play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); color: #fff; opacity: 0; }
+.sr:hover .sr__play, .sr:focus-visible .sr__play { opacity: 1; }
+.sr__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sr__title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 500; }
+.sr__title > span, .sr__artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr__e { flex-shrink: 0; font: 700 9px/14px var(--font-mono); width: 14px; text-align: center; border-radius: 3px; background: rgba(255,255,255,0.2); color: var(--vault-text); }
+.sr__artist { font-size: 12px; color: var(--vault-slate); }
+.sr.is-current .sr__title { color: var(--vault-accent); }
+.sr.is-missing .sr__text { opacity: 0.6; }
+@media (max-width: 1050px) { .song-row { grid-auto-columns: calc((100% - 28px) / 2); } }
+@media (max-width: 767px) { .song-row { grid-auto-columns: 88%; column-gap: 14px; } .row-edges--plain > .row-edge { display: none; } }
+body.edges-glow .row-edges--plain .row-edge__arrow { display: inline-flex; }

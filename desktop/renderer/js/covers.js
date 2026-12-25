@@ -54,11 +54,13 @@
             for (let k = 22; k > 0; k--) { g.fillStyle = shade(k % 2 ? 0.25 + k / 50 : 0.75 - k / 60); g.beginPath(); g.arc(x, y, k * step, 0, 7); g.fill(); }
         },
         function waves(g, r, shade) {
-            const f = 0.004 + r() * 0.008, amp = 30 + r() * 50;
+            const step = 60, amp = 30 + r() * 50, ph = r() * 6;
             for (let k = 0; k < 10; k++) {
                 g.fillStyle = shade(0.15 + k * 0.08);
                 g.beginPath(); g.moveTo(0, SIZE);
-                for (let x = 0; x <= SIZE; x += 6) g.lineTo(x, k * 62 + Math.sin(x * f + k * 0.7) * amp);
+                const y = (x) => k * 62 + Math.sin(x * 0.011 + ph + k * 0.7) * amp;
+                g.lineTo(0, y(0));
+                for (let x = 0; x < SIZE; x += step) g.quadraticCurveTo(x + step / 2, 2 * y(x + step / 2) - (y(x) + y(x + step)) / 2, x + step, y(x + step));
                 g.lineTo(SIZE, SIZE); g.fill();
             }
         },
@@ -95,19 +97,82 @@
                 g.fillStyle = shade(0.9 - d * 0.5); g.beginPath(); g.arc(cx, cy, s * Math.max(0.08, 0.5 - d * 0.4), 0, 7); g.fill();
             }
         },
+        function bars(g, r, shade) {
+            const n = 7 + Math.floor(r() * 6), w = SIZE / n;
+            for (let k = 0; k < n; k++) {
+                const top = SIZE * (0.2 + r() * 0.55);
+                for (let j = 0; j < 4; j++) { const y = top + (SIZE - top) * j / 4; g.fillStyle = shade(0.35 + j * 0.16); g.fillRect(k * w, y, w + 1, SIZE - y); }
+            }
+        },
+        function stripes(g, r, shade) {
+            const w = 26 + r() * 50, lean = (r() > 0.5 ? 1 : -1) * SIZE * (0.4 + r() * 0.8);
+            for (let x = -SIZE * 1.3, k = 0; x < SIZE * 2.4; x += w, k++) {
+                g.fillStyle = shade([0.2, 0.45, 0.7, 0.35, 0.85][k % 5]);
+                g.beginPath(); g.moveTo(x, 0); g.lineTo(x + w + 1, 0); g.lineTo(x + w + 1 + lean, SIZE); g.lineTo(x + lean, SIZE); g.fill();
+            }
+        },
+        function triangles(g, r, shade) {
+            const n = 4 + Math.floor(r() * 3), s = SIZE / n;
+            for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+                const [X, Y] = [x * s, y * s], flip = r() > 0.5;
+                for (const pts of flip ? [[X, Y, X + s, Y, X, Y + s], [X + s, Y, X + s, Y + s, X, Y + s]] : [[X, Y, X + s, Y, X + s, Y + s], [X, Y, X + s, Y + s, X, Y + s]]) {
+                    g.fillStyle = shade(0.15 + r() * 0.75); g.beginPath(); g.moveTo(pts[0], pts[1]); g.lineTo(pts[2], pts[3]); g.lineTo(pts[4], pts[5]); g.fill();
+                }
+            }
+        },
+        function petals(g, r, shade) {
+            const n = 6 + Math.floor(r() * 6), x = SIZE * (0.35 + r() * 0.3), y = SIZE * (0.35 + r() * 0.3);
+            for (let ring = 3; ring > 0; ring--) for (let k = 0; k < n; k++) {
+                const a = (k + (ring % 2) / 2) / n * Math.PI * 2, d = ring * 125, w = 1.1 / n * Math.PI;
+                g.fillStyle = shade(0.95 - ring * 0.2 - (k % 2) * 0.08);
+                g.beginPath(); g.moveTo(x, y);
+                g.quadraticCurveTo(x + Math.cos(a - w) * d, y + Math.sin(a - w) * d, x + Math.cos(a) * d * 1.15, y + Math.sin(a) * d * 1.15);
+                g.quadraticCurveTo(x + Math.cos(a + w) * d, y + Math.sin(a + w) * d, x, y); g.fill();
+            }
+        },
     ];
+    /** Records a motif as SVG: the few canvas calls the motifs use. */
+    function svgPen() {
+        const out = [];
+        let d = '', open = false;
+        const f = (v) => Math.round(v * 10) / 10;
+        return { out, fillStyle: '',
+            beginPath() { d = ''; open = false; }, moveTo(x, y) { d += `M${f(x)} ${f(y)}`; open = true; }, lineTo(x, y) { d += `L${f(x)} ${f(y)}`; },
+            quadraticCurveTo(a, b, x, y) { d += `Q${f(a)} ${f(b)} ${f(x)} ${f(y)}`; },
+            arc(x, y, r, a, b) {
+                if (b - a >= 6.28) { d += `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0`; return; }
+                d += `${open ? 'L' : 'M'}${f(x + Math.cos(a) * r)} ${f(y + Math.sin(a) * r)}A${f(r)} ${f(r)} 0 ${b - a > Math.PI ? 1 : 0} 1 ${f(x + Math.cos(b) * r)} ${f(y + Math.sin(b) * r)}`;
+            },
+            fill() { out.push(`<path fill="${this.fillStyle}" d="${d}"/>`); },
+            fillRect(x, y, w, h) { out.push(`<path fill="${this.fillStyle}" d="M${f(x)} ${f(y)}h${f(w)}v${f(h)}h${f(-w)}z"/>`); } };
+    }
+    const drawn = new Map();
+    /** The same generated cover as a CSS background (a small SVG), for the lists and cards. */
+    function background(name) {
+        if (!drawn.has(name)) {
+            if (drawn.size > 500) drawn.clear();
+            const pen = svgPen();
+            paint(pen, name, 0);
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}" preserveAspectRatio="xMidYMid slice">${pen.out.join('')}</svg>`;
+            drawn.set(name, `background: url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29')}') center / cover;`);
+        }
+        return drawn.get(name);
+    }
     /** A generated cover for `name`; another `variant`, another motif and hue. */
     function abstract(name, variant = 0) {
+        const c = canvas();
+        paint(c.getContext('2d'), name, variant);
+        return c;
+    }
+    function paint(g, name, variant) {
         let seed = 2166136261;
         for (const ch of `${name}|${variant}`) { seed ^= ch.codePointAt(0); seed = Math.imul(seed, 16777619); }
         const r = random(seed);
         for (let i = 0; i < 4; i++) r();
         const hue = Math.floor(r() * 360), sat = 45 + r() * 25;
         const shade = (v) => `hsl(${hue}, ${sat}%, ${Math.round(12 + Math.max(0, Math.min(1, v)) * 68)}%)`;
-        const c = canvas(), g = c.getContext('2d');
         g.fillStyle = shade(0.08); g.fillRect(0, 0, SIZE, SIZE);
         MOTIFS[(Math.floor(r() * MOTIFS.length) + variant) % MOTIFS.length](g, r, shade);
-        return c;
     }
 
     const shuffled = (list) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -209,5 +274,5 @@
     }
     const menuEntry = (what) => ({ label: 'Download cover art', icon: 'image', onClick: () => download(what) });
 
-    window.Covers = { pick, download, menuEntry, abstract };
+    window.Covers = { pick, download, menuEntry, background };
 })();
