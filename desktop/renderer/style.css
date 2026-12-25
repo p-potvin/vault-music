@@ -854,6 +854,6 @@ body.edges-glow .row-edges--plain .row-edge__arrow { display: inline-flex; }
 /* the sidebar never makes the window taller than it is: its entries scroll, the playlists keep some room */
 @media (min-width: 768px) {
   html, body { overflow: hidden; }
-  body:not(.nav-collapsed) #nav-items { flex: 0 1 auto; min-height: 90px; overflow-y: auto; scrollbar-width: thin; }
+  body:not(.nav-collapsed) #nav-items { flex: 0 1 auto; min-height: 90px; overflow-y: auto; }
   body:not(.nav-collapsed) #audio-sidebar { min-height: 150px; }
 }
