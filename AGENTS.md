@@ -561,6 +561,20 @@ escan() waits for it and runs one more.
   without its times.
 - **Word by word**: `words` beside `synced` drives the fill of the line (`wordFill`, by letters); without it, as before.
 
+## Damaged songs fetched again (1.51.0, Thu 24 Dec 2026)
+
+- **The cause**: `importPaths` encodes several files at once, and two of one name (a FLAC and its MP3, `Track01` of three
+  albums) went into one temporary file. Every encode has its own now (`tmpName`); the same song twice in a download is
+  written once, another song of that name becomes `Name (2)`. Songs damaged before 1.51.0 can still be in the library:
+  only a full decode finds them (`ffmpeg -v error -i <file> -f null -`).
+- **Replacing** (src/services/song-replace.js): `POST /api/v1/requests` with `replace: [{ id, title, artist, album, length,
+  mbid }]` on a track or album request. A copy is taken when title, version words and artist fit, it decodes without one
+  error and is within 3 s of `length`; the file made from it is checked again. Same path, sidecar, `vw.id` stream and
+  date; the damaged file goes to the recycle bin. Then match, lyrics and vector run again.
+- A release that does not do is rejected and the next searched, 4 in all; then the request fails and says why, the damaged
+  file untouched. Nothing asked for is imported as a new song; an album's other songs are extras.
+- **Vectors wait** while a batch job holds the GPU (`GPU_LOCK_DIR`, looked at every 30 min, a lock over 24 h old ignored).
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,

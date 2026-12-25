@@ -30,11 +30,12 @@ const AT_ONCE = { lyrics: 20, embed: 50, check: 200 };
 
 class ImportQueue {
     /** `worker`: a CatalogJobs of its own (its steps are used, never its jobs); `busy()`: a job of the tab runs. */
-    constructor({ worker, busy = () => false, libraryService = null, file = null, waits = WAITS, pipeline = record, now = Date.now } = {}) {
+    constructor({ worker, busy = () => false, libraryService = null, file = null, gpuBusy = () => false, waits = WAITS, pipeline = record, now = Date.now } = {}) {
         this.worker = worker;
         this.busy = busy;
         this.library = libraryService;
         this.file = file;
+        this.gpuBusy = gpuBusy;            // a batch job has the GPU: vectors wait, without counting as a try
         this.waits = waits;
         this.pipeline = pipeline;
         this.now = now;
@@ -63,10 +64,11 @@ class ImportQueue {
         } catch (err) { console.warn(`[import-queue] not saved: ${err.message}`); }
     }
 
-    /** The songs an import just brought in; returns how many. Never throws, never waits. */
-    add(files) {
+    /** The songs an import just brought in; returns how many. Never throws, never waits. `again`: a replaced file, whose
+     *  earlier match, lyrics and vector were the damaged one's. */
+    add(files, { again = false } = {}) {
         const list = [...new Set((files || []).filter(Boolean))];
-        for (const f of list) this.songs.set(f, { path: f, step: 'match', tries: 0, after: 0 });
+        for (const f of list) this.songs.set(f, { path: f, step: 'match', tries: 0, after: 0, ...(again ? { again: true } : {}) });
         if (list.length) { this._save(); this.kick(); }
         return list.length;
     }
@@ -97,8 +99,8 @@ class ImportQueue {
             if (!due.length) break;
             const step = STEPS.find(k => due.some(s => s.step === k));
             let part = due.filter(s => s.step === step);
-            if (step === 'match') part = part.filter(s => path.dirname(s.path) === path.dirname(part[0].path));
-            else part = part.slice(0, AT_ONCE[step]);
+            if (step === 'match') part = part.filter(s => path.dirname(s.path) === path.dirname(part[0].path) && !s.again === !part[0].again);
+            else part = part.filter(s => !s.again === !part[0].again).slice(0, AT_ONCE[step]);
             const here = part.filter(s => fs.existsSync(s.path));
             for (const s of part) if (!here.includes(s)) this.songs.delete(s.path);        // moved or deleted meanwhile
             if (here.length) {
@@ -135,11 +137,11 @@ class ImportQueue {
         for (const s of list) {
             const done = this.pipeline.get(s.path).matched;
             if (podcast(s.path)) this._to(s, 'embed');                   // never matched, no lyrics
-            else if (done && !done.error) this._to(s, 'lyrics');         // Tag New Songs was faster
+            else if (done && !done.error && !s.again) this._to(s, 'lyrics');         // Tag New Songs was faster
             else todo.push(s);
         }
         if (!todo.length) return;
-        const { entry, cover } = await this.worker.entries(path.dirname(todo[0].path), todo.map(s => s.path));
+        const { entry, cover } = await this.worker.entries(path.dirname(todo[0].path), todo.map(s => s.path), { force: Boolean(todo[0].again) });
         this.changed = true;
         for (const s of todo) {
             const e = entry.get(s.path);
@@ -151,7 +153,7 @@ class ImportQueue {
     }
 
     async _lyrics(list) {
-        const got = await this.worker._lyrics(list.map(s => s.path));
+        const got = await this.worker._lyrics(list.map(s => s.path), Boolean(list[0].again));
         for (const s of list) {
             const l = got.get(s.path) || { status: 'unknown' };
             if (l.status === 'unknown' || l.status === 'error') { this._later(s, 'embed'); continue; }
@@ -161,7 +163,11 @@ class ImportQueue {
     }
 
     async _embed(list) {
-        const missing = await this.worker.embedFiles(list.map(s => s.path));
+        if (this.gpuBusy()) { for (const s of list) s.after = this.now() + 30 * MIN; return; }
+        const paths = list.map(s => s.path);
+        // a replaced song has the damaged file's vector: made again whatever vault-raggae holds
+        const missing = list[0].again ? new Set(paths) : await this.worker.embedFiles(paths);
+        if (list[0].again) await this.worker._post('/v1/songs/ingest', { paths }, 30000);
         for (const s of list) {
             const wait = missing.has(s.path);
             this.pipeline.set(s.path, 'embedded', { model: 'clamp3', queued: wait, error: null });
