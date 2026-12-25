@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 23:21 (Claude Opus 5.6, laptop: damaged songs fetched again)
+Last updated: Thu, 24 Dec 2026 23:52 (Claude Opus 5.6, laptop: damaged songs, Tag Trial)
 
 ## Mandate
 
@@ -24,14 +24,30 @@ to the tailnet; port 8733).
   imports matched, given lyrics and embedded by themselves. AGENTS.md has both.
 - 1.47.0-1.50.0 (Thu 24 Dec 2026, live 22:39): any album opens, artist page; playlists, sidebar, queue, duplicates; Listen
   Now cards and song rows; credits, lyrics files, word-by-word lyrics. AGENTS.md has a section on each.
-- Desktop installer 0.37.0 built on the PC (`desktop\dist\Vault-Music-Setup-0.37.0.exe`), not installed by us; the web app at
+- Desktop installer 0.37.0 (steps 1 to 5) built on the PC (`desktop\dist\Vault-Music-Setup-0.37.0.exe`), not installed by us; the web app at
   `/app/` has it all.
 
 ## In flight
 
-- 13 damaged songs asked for again through `replace` requests (1.51.0): their state is in the Requests tab. The list is in
-  vault-raggae's docs/STATE.md.
-- Steps 1 to 5 of the plan from michael's notes are done; 6 to 8 are not vault-music's or wait for michael.
+- **13 damaged songs** (list in vault-raggae's docs/STATE.md; `replace` requests, 1.51.0). At 23:52 on Thu, 24 Dec 2026 nine
+  were replaced and checked (decode whole, same path, `vw.id`, sidecar and origin): American Woman, Thinking Out Loud,
+  Leaving Nara, and Track01, 07, 08, 09, 10, 12 (Throwing Copper). The other four files are as they were:
+  - Bombtrack (Demo), request 289079a9: downloading; the server finishes it, or tries other releases, by itself.
+  - Like Toy Soldiers, 2dd8c4ec: the only release found is the damaged file itself (`not-found`).
+  - Track03 and Track04 (The Beauty of Gray, Brothers Unaware, from Mental Jewelry), 8dd55e25: `failed`, qBittorrent answered
+    409 (it already has the only release found, whose files carry no titles). Next: a release of Mental Jewelry alone.
+  - Before restarting the server: no `*.vwtmp.m4a` / `.vwtmp.mp3` under `G:\Music` (a replacement in hand). A few old
+    `.vwtmp.m4a.json` sidecars there are leftovers of earlier encodes.
+- **Tag Trial** (1.52.0, #92): written, tested on a stub. Hidden until vault-raggae's trial routes are live: then try it once.
+  It needs the desktop installer 0.38.0.
+- **Step 8, import from Apple Music** (michael, 24 Dec 2026: no paid account, no web sign-in, no passwords, no Spotify): not
+  started. Known so far:
+  - vault-raggae's history (`app/history.py`) has no profile: every event is michael's, and `/v1/taste/{profile}` builds from
+    that one store. A person's import needs a `profile` on events and on what reads them; ask for that contract first.
+  - `apple-music-local` serves one snapshot (`APPLE_MUSIC_BACKUP_DIR`) to every caller: imports need an owner.
+  - iPhone: `NSAppleMusicUsageDescription` and `MPMediaLibrary.requestAuthorization` are needed. Whether any entitlement
+    is, and what `rating` gives for favourites, is still to be read in Apple's documentation.
+  - The iOS part goes into the same pending build as the http fix; michael starts it.
 - Lyrics whose times belong to another version (107 songs) keep their words only: finding the right times, or making them
   from the audio, is vault-raggae's part and not built.
 
