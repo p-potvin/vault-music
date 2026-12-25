@@ -441,6 +441,7 @@
         const rows = (data.results || data.items || []).map(r => ({
             title: r.title, artist: r.subtitle_or_artist || (r.cast_or_credits || [])[0] || '',
             type: (r.genres || [])[0] || '', date: r.release_date || r.year || '', year: r.year,
+            release_mbid: (r.external_ids && r.external_ids.mbid) || null,
             cover: r.poster_url, cover_file: r.poster_local_path, mbUrl: r.external_ids && r.external_ids.mbid ? `https://musicbrainz.org/release/${r.external_ids.mbid}` : null,
             genres: (r.genres || []).slice(1), allGenres: r.genres || [],
         })).filter(r => Q.matches(req.after, {

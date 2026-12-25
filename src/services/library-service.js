@@ -263,9 +263,11 @@ class LibraryService {
         let lyrics = null;
         let embedded = false;
         let storedKind = null;
+        let recordingMbid = null;
         try {
             const pl = pipelineRecord.get(fullPath);
             storedKind = (pl && pl.kind) || null;
+            recordingMbid = (pl && pl.matched && pl.matched.mbid) || null;
             origin = pipelineRecord.originOf(pl);
             instrumental = pipelineRecord.isInstrumental(pl);
             lyrics = (pl && pl.lyrics && pl.lyrics.status) || null;
@@ -282,6 +284,7 @@ class LibraryService {
             lyrics,
             embedded,
             // music or podcast (song-kind.js): a podcast is never matched, gets no lyrics and no archive cover
+            recordingMbid,              // the MusicBrainz recording it was matched to (album-tracks.js)
             kind: kindOf({ kind: storedKind, artist: artistName, albumArtist }),
             title: trackTitle,
             artist: artistName,

@@ -506,6 +506,18 @@ escan() waits for it and runs one more.
   MusicBrainz credit says whether "A & B" is one artist; not sure, it stays as written. Display only: use the raw
   `artist` for links, requests and matching, `artistText` for anything on screen. The iOS app does not do this yet.
 
+## Any album opens, and the artist page (1.47.0, desktop 0.34.0, Thu 24 Dec 2026)
+
+- **Albums** (js/albums.js): a release that is not in the library opens as `rel:<MusicBrainz id>` (`Albums.open`), one of
+  the library's as `album:<key>`. The page shows at once; its whole song list comes from `POST /api/v1/album-tracks`
+  (src/services/album-tracks.js: the MusicBrainz reference, then musicbrainz.org through the shared client, kept in
+  `data/album-tracks.json`) and is merged by `Albums.complete`. A song is owned by its recording (10 s of slack: some
+  files are linked to the wrong one), else by title, artist, version words and length (5 s). Another version of a song
+  stays under the greyed out one. "Request album" sends `whole: true`: asked for even when some songs are here.
+- **Artist page** (`artist:<name>`, `Albums.artist`): albums newest first, cover left, title folds; `artist-songs:<name>`
+  is the old song list. Songs count for their first credited artist. Off-screen albums are not laid out
+  (`content-visibility`), one listener serves the page.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,
