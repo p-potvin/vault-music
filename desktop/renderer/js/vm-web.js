@@ -153,6 +153,7 @@
 
     window.vm = {
         isWeb: true,
+        deviceId() { let id = localStorage.getItem('vault-music.device'); if (!id) { id = `web-${SESSION}`; localStorage.setItem('vault-music.device', id); } return id; },
         async getSettings() {
             const local = readJson(LOCAL_KEY, {});
             let shared = {};

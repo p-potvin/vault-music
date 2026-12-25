@@ -191,6 +191,14 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink { AppleImportView() } label: { Label("Import My Apple Music", systemImage: "square.and.arrow.down") }
+                } header: {
+                    Text("Apple Music")
+                } footer: {
+                    Text("Your playlists, favorites and play counts, from the library on this \(DeviceKind.name).")
+                }
+
+                Section {
                     LabeledContent("Waiting to be sent", value: "\(pending) event\(pending == 1 ? "" : "s")")
                     Button("Send Now") {
                         Task {

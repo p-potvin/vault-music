@@ -12,12 +12,15 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
  *   POST /api/v1/history   { events: [ { at, kind, vw_id, listened_s, length_s, context, shuffle, repeat, device,
  *                                       session, source }, ... ] }
  */
-function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, remote = config.LIBRARY_MODE === 'remote', localPath = config.LOCAL_HISTORY_PATH, marks = null } = {}) {
+function createHistoryRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, remote = config.LIBRARY_MODE === 'remote', localPath = config.LOCAL_HISTORY_PATH, marks = null, people = null } = {}) {
     const router = express.Router();
 
     router.post('/history', tailnetOnly, async (req, res) => {
         const events = req.body && req.body.events;
         if (!Array.isArray(events) || !events.length) return res.status(400).json({ error: 'events: a non-empty list' });
+        // someone else's device: theirs, never the owner's history or taste
+        const other = people && people.other(req);
+        if (other) return res.json({ recorded: people.record(other, events), person: true });
         if (remote) {
             // remote library: this device's own history, kept here; Clopeux-Desktop's history and taste never see it
             try {

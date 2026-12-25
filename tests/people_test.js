@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+/** People beside the owner (src/services/people.js): an Apple Music import in parts, matched, updated, kept apart; nothing of
+ *  theirs in the owner's history, settings or plays; sent to vault-raggae only under their own profile. */
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const express = require('express');
+const { People } = require('../src/services/people');
+const { createAppleImportRouter } = require('../src/routes/apple-import');
+const { createHistoryRouter } = require('../src/routes/history');
+const { createTasteRouter } = require('../src/routes/taste');
+const { createAppRouter } = require('../src/routes/app');
+
+(async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vm-people-'));
+    const T = (id, title, artist, album, duration) => ({ id, title, artist, album, duration, filePath: `G:\\Music\\${id}.m4a` });
+    const libraryService = { lastScanTime: 1, tracks: [T('a', 'One', 'Ann', 'Hits', 200), T('b', 'One', 'Ann', 'First', 201), T('c', 'Two (Live)', 'Bob', 'X', 100), T('d', 'Three', 'Cy', 'Y', 300)], onScanned() {}, listTracks() { return { tracks: this.tracks }; } };
+    const calls = [];
+    let live = false;
+    const fetchImpl = async (url, o = {}) => {
+        const body = o.body && JSON.parse(o.body);
+        calls.push([o.method || 'GET', url.replace('http://gw', ''), body]);
+        const ok = live || !url.includes('/taste/p-');
+        return { ok, status: ok ? 200 : 404, json: async () => (url.endsWith('/import') ? { profile: url.split('/')[5], complete: body && body.part === body.parts - 1 } : { stored: 1, sections: [{ title: 'Theirs' }] }) };
+    };
+    const people = new People({ dir, libraryService, raggaeUrl: 'http://gw', fetchImpl });
+    people.data.owner = ['100.64.0.1'];
+    const settingsPath = path.join(dir, 'shared.json');
+    fs.writeFileSync(settingsPath, JSON.stringify({ favorites: ['G:\\Music\\d.m4a'] }));
+    const bumped = [];
+    const app = express();
+    app.use(express.json({ limit: '5mb' }));
+    app.use('/api/v1', createAppleImportRouter({ people }), createHistoryRouter({ fetchImpl, raggaeUrl: 'http://gw', remote: false, people }), createTasteRouter({ fetchImpl, raggaeUrl: 'http://gw', remote: false, people }),
+        createAppRouter({ libraryService, people, settingsPath, store: { bump: (p) => { bumped.push(p); return {}; }, listeningMany: async () => ({}) } }));
+    const s = await new Promise(r => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+    const as = (ip, device) => async (method, route, body) => {
+        const r = await fetch(`http://127.0.0.1:${s.address().port}/api/v1${route}`, { method, headers: { 'Content-Type': 'application/json', ...(ip ? { 'x-forwarded-for': ip } : {}), ...(device ? { 'x-device-id': device } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+        return [r.status, await r.json()];
+    };
+    const phone = as('100.64.0.9', 'ios-1'), owner = as('100.64.0.1', 'ios-own'), pc = as(null);
+
+    const songs = [{ id: 1, title: 'One', artist: 'Ann', album: 'First', length: 200.5, plays: 9, favorite: null, rating: 5 }, { id: 2, title: 'Two', artist: 'Bob', length: 100, plays: 3 },
+        { id: 3, title: 'Three', artist: 'Cy', length: 340, plays: 1 }, { id: 4, title: 'Nowhere', artist: 'Di', plays: 0, skips: 2 }];
+    const send = async (who, list, playlists) => {
+        let [, go] = await who('POST', '/apple-import', { source: 'apple-ios', songs: list.length, playlists: playlists.length });
+        const id = go.id;
+        for (const [kind, all] of [['songs', list], ['playlists', playlists]]) while (go.next[kind] !== null) [, go] = await who('PUT', `/apple-import/${id}/${kind}/${go.next[kind]}`, { items: all.slice(go.next[kind], go.next[kind] + 3) });
+        return who('POST', `/apple-import/${id}/finish`, {});
+    };
+    // interrupted: the same library again goes on where it stopped; finishing early is refused and changes nothing
+    let [, go] = await phone('POST', '/apple-import', { source: 'apple-ios', songs: 4, playlists: 1 });
+    await phone('PUT', `/apple-import/${go.id}/songs/0`, { items: songs.slice(0, 3) });
+    assert.strictEqual((await phone('POST', `/apple-import/${go.id}/finish`, {}))[0], 409);
+    assert.strictEqual((await owner('PUT', `/apple-import/${go.id}/songs/3`, { items: songs.slice(3) }))[0], 404, "nobody writes into someone else's import");
+    const again = (await phone('POST', '/apple-import', { source: 'apple-ios', songs: 4, playlists: 1 }))[1];
+    assert.deepStrictEqual([again.id, again.next.songs], [go.id, 3]);
+    let [, sum] = await send(phone, songs, [{ id: 'P', name: 'Mix', songs: [0, 3, 2] }]);
+    assert.deepStrictEqual([sum.separate, sum.songs, sum.inLibrary, sum.playlists, sum.favorites, sum.plays, sum.taste], [true, 4, 1, 1, 1, 13, 'waiting']);
+    let [, mine] = await phone('GET', '/apple-import');
+    assert.deepStrictEqual(mine.playlists[0].tracks.map(t => t.id), ['b', null, null], 'album and length decide; a live take and another length are not the song');
+    assert.deepStrictEqual((await owner('GET', '/apple-import'))[1].playlists, [], 'nobody else sees it');
+    // again: updated, not added
+    [, sum] = await send(phone, songs, [{ id: 'P', name: 'Mix 2', songs: [0] }, { id: 'Q', name: 'New', songs: [1] }]);
+    assert.deepStrictEqual((await phone('GET', '/apple-import'))[1].playlists.map(p => p.name), ['Mix 2', 'New']);
+
+    // their favourites, plays, listening and pages are theirs
+    assert.deepStrictEqual((await phone('GET', '/app/settings'))[1].favorites, ['G:\\Music\\b.m4a']);
+    await phone('PUT', '/app/settings', { favorites: [] });
+    assert.deepStrictEqual((await pc('GET', '/app/settings'))[1].favorites, ['G:\\Music\\d.m4a']);
+    assert.strictEqual((await phone('POST', '/app/plays', { path: 'G:\\Music\\a.m4a', kind: 'play' }))[1].plays, 1);
+    assert.deepStrictEqual(bumped, []);
+    const ev = { at: '2026-12-25T01:00:00Z', kind: 'play', vw_id: 'V', source: 'vault-music-ios' };
+    calls.length = 0;
+    assert.deepStrictEqual((await phone('POST', '/history', { events: [ev] }))[1], { recorded: 1, person: true });
+    assert.deepStrictEqual((await phone('GET', '/taste/pages/for_you/view'))[1].sections, []);
+    assert.deepStrictEqual(calls, [], 'nothing of theirs is sent while vault-raggae has no people');
+    await as('100.64.0.77')('POST', '/history', { events: [ev] });
+    assert.deepStrictEqual(calls, [], 'a device that is not the owner\'s is someone else, import or not');
+    await pc('POST', '/history', { events: [ev] });
+    await owner('POST', '/history', { events: [ev] });
+    assert.deepStrictEqual(calls.map(c => c[1]), ['/v1/history/events', '/v1/history/events'], "the owner's go where they went");
+    assert.ok(calls.every(c => c[2].events.every(e => !('profile' in e))));
+
+    // vault-raggae takes people: the import, then their listening, under their own profile
+    live = true;
+    calls.length = 0;
+    await people.sync();
+    const pid = Object.values(people.data.people).find(p => p.importSent).id;
+    assert.deepStrictEqual(calls.filter(c => c[2]).map(c => [c[0], c[1]]), [['PUT', `/v1/taste/${pid}/import`], ['POST', '/v1/history/events']]);
+    assert.strictEqual(calls[0][2].songs.length, 4);
+    assert.deepStrictEqual(calls[1][2].events.map(e => e.profile), [pid]);
+    calls.length = 0;
+    await people.sync();
+    assert.deepStrictEqual(calls.filter(c => c[1].includes('events') || c[1].includes(pid)), [], 'once');
+    assert.deepStrictEqual((await phone('GET', '/taste/pages/for_you/view'))[1].sections, [{ title: 'Theirs' }]);
+    assert.strictEqual(calls[0][1], `/v1/taste/${pid}/pages/for_you/view`);
+
+    // the owner's own phone: playlists for it, no person of its own, no taste
+    [, sum] = await send(owner, songs, [{ id: 'P', name: 'Mine', songs: [0] }]);
+    assert.deepStrictEqual([sum.separate, sum.taste, people.other({ headers: { 'x-device-id': 'ios-own', 'x-forwarded-for': '100.64.0.1' }, socket: {} })], [false, 'none', null]);
+    assert.deepStrictEqual((await phone('DELETE', '/apple-import'))[1], { removed: true });
+    assert.strictEqual((await phone('GET', '/apple-import'))[1].import, null);
+    s.close();
+    await people.busy;
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log('✓ people: imports in parts, matched and updated; nothing of theirs in the owner\'s history, settings or plays');
+})().catch((err) => { console.error(err); process.exit(1); });

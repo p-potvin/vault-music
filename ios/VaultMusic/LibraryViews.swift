@@ -539,6 +539,19 @@ struct PlaylistsView: View {
                     AlbumMenuItems(songs: library.songs(of: pl), context: .playlist, name: pl.name)
                 }
             }
+            if !library.applePlaylists.isEmpty {
+                Section("Apple Music") {
+                    ForEach(library.applePlaylists) { pl in
+                        NavigationLink(value: Route.applePlaylist(pl.id)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pl.name).lineLimit(1)
+                                Text("\(pl.tracks.count) songs").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

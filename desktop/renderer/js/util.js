@@ -87,10 +87,10 @@
     };
 
     // ── The vault-music API ──
-    window.api = async (path, { method = 'GET', body = null, timeout = 30000, signal = null } = {}) => {
+    window.api = async (path, { method = 'GET', body = null, timeout = 30000, signal = null, headers = {} } = {}) => {
         const res = await fetch(window.SERVER + path, {
             method,
-            headers: body ? { 'content-type': 'application/json' } : {},
+            headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
             body: body ? JSON.stringify(body) : undefined,
             signal: signal ? either(signal, AbortSignal.timeout(timeout)) : AbortSignal.timeout(timeout),
         });

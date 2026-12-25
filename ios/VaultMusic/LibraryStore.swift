@@ -16,6 +16,8 @@ final class LibraryStore {
     private(set) var albums: [Album] = []
     private(set) var artists: [Artist] = []
     private(set) var playlists: [Playlist] = []
+    /// This device's Apple Music import (AppleImport.swift).
+    private(set) var applePlaylists: [ApplePlaylist] = []
     private(set) var favoritePaths: [String] = []
     private(set) var genres: [String] = []
     private(set) var lastScan: String?
@@ -41,6 +43,21 @@ final class LibraryStore {
     func playlist(id: String) -> Playlist? { playlists.first { $0.id == id } }
 
     func songs(of playlist: Playlist) -> [Song] { playlist.trackIds.compactMap { byId[$0] } }
+
+    /// An imported playlist's songs, once each: the library's, or a greyed out one to request.
+    func songs(of playlist: ApplePlaylist) -> [Song] {
+        var seen = Set<String>()
+        return playlist.tracks.compactMap { t in
+            var song: Song
+            if let id = t.id, let here = byId[id] {
+                song = here
+            } else {
+                song = Song(id: "missing:\(NameKey.of(t.artist))|\(NameKey.of(t.title))", title: t.title, artist: t.artist, album: t.album)
+                song.missing = true
+            }
+            return seen.insert(song.id).inserted ? song : nil
+        }
+    }
 
     var favorites: [Song] { favoritePaths.compactMap { byPath[$0.lowercased()] } }
     func isFavorite(_ song: Song) -> Bool { favoriteSet.contains(song.path.lowercased()) }
@@ -77,7 +94,7 @@ final class LibraryStore {
             return
         }
         self.server = server
-        songs = []; albums = []; artists = []; playlists = []; favoritePaths = []; favoriteSet = []
+        songs = []; albums = []; artists = []; playlists = []; applePlaylists = []; favoritePaths = []; favoriteSet = []
         index([])
         phase = .idle
         guard let server else { return }
@@ -88,6 +105,7 @@ final class LibraryStore {
            let pls = try? JSONDecoder().decode([Playlist].self, from: d) {
             playlists = pls
         }
+        if let d = try? Data(contentsOf: appleCacheURL(server)) { applePlaylists = Self.applePlaylists(d) }
         if let d = try? Data(contentsOf: settingsCacheURL(server)),
            let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
             applySettings(obj)
@@ -106,6 +124,7 @@ final class LibraryStore {
             apply(list)
             phase = .ready
             await reloadPlaylists()
+            await reloadApplePlaylists()
             await reloadSettings()
             if let h = try? await API.shared.health(of: server) { lastScan = h.lastScan }
         } catch {
@@ -134,6 +153,21 @@ final class LibraryStore {
         }
     }
 
+    /// Empty from a server without imports: the copy kept is then left as it is.
+    func reloadApplePlaylists() async {
+        guard let server else { return }
+        if let d = try? await API.shared.data("/api/v1/apple-import", timeout: 60, server: server), server.id == self.server?.id {
+            applePlaylists = Self.applePlaylists(d)
+            try? d.write(to: appleCacheURL(server), options: .atomic)
+        }
+    }
+
+    private static func applePlaylists(_ data: Data) -> [ApplePlaylist] {
+        struct Answer: Decodable { var playlists: [ApplePlaylist] }
+        let list = (try? JSONDecoder().decode(Answer.self, from: data))?.playlists ?? []
+        return list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     private func reloadSettings() async {
         guard let server else { return }
         if let d = try? await API.shared.data("/api/v1/app/settings", timeout: 15, server: server),
@@ -156,6 +190,7 @@ final class LibraryStore {
 
     private func cacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("library.json") }
     private func playlistsCacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("playlists.json") }
+    private func appleCacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("apple.json") }
     private func settingsCacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("settings.json") }
 
     private func apply(_ list: [Song]) {

@@ -85,6 +85,8 @@ module.exports = {
     CREDITS_CACHE_PATH: process.env.CREDITS_CACHE_PATH || path.join(__dirname, '..', 'data', 'credits-cache.json'),
     // held by a batch job that has the GPU to itself: songs wait with their CLaMP 3 vectors meanwhile
     GPU_LOCK_DIR: process.env.GPU_LOCK_DIR || 'F:\\VaultWares\\rush-locks\\gpu',
+    // people beside the owner: their imports, settings and listening (services/people.js)
+    PEOPLE_DIR: process.env.PEOPLE_DIR || path.join(__dirname, '..', 'data', 'people'),
     IMPORT_QUEUE_PATH: process.env.IMPORT_QUEUE_PATH || path.join(__dirname, '..', 'data', 'import-queue.json'),
     FINISH_OUTCOMES_PATH: process.env.FINISH_OUTCOMES_PATH || path.join(__dirname, '..', 'data', 'finish-outcomes.jsonl'),
     // the settings every device shares (favorites, playlist covers, search macros): src/routes/app.js

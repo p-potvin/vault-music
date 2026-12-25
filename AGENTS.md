@@ -582,6 +582,23 @@ escan() waits for it and runs one more.
   gate. Each mark goes at once, the last wish for a tag wins, one that failed stays on screen with Try again.
 - What is played there has the context `audition`: it starts in the middle and counts as no play, no skip, no history.
 
+## People beside the owner, and Import from Apple Music (1.53.0, desktop 0.39.0, iOS 1.1.0, Fri 25 Dec 2026)
+
+- **Who is calling** (`src/services/people.js`): `x-device-id`, else the tailnet address. `data/people/people.json` holds
+  `owner`: the addresses of the owner's devices (this PC always is one). With that list, any other device is a person of
+  its own; without it, everyone is the owner, as before.
+- **A person's things are theirs**: favourites, pins and macros (`/app/settings`), plays (`/app/plays`, `/app/listening`),
+  listening (`/history`) and taste pages. They live in `data/people/<id>/`, never in the owner's history, sidecars or
+  shared settings. Use `people.other(req)` in any new route that keeps or shows something personal.
+- **To vault-raggae** only under the person's profile (contract D: `PUT /v1/taste/<id>/import`, then events with
+  `profile`), and only once it has taken an import: an older gateway drops the field and files the events as the owner's.
+  Until then it all waits in the person's folder (`sync`, every 6 h).
+- **Import** (`/api/v1/apple-import`): a device sends its Apple Music library in parts; it takes the earlier import's place
+  whole. Songs are matched by title, artist and version, then album and length (10 s); the others stay in the playlists
+  to request, nothing is downloaded. Imported playlists are not the user's own and only that person sees them.
+- **Desktop**: Settings > Import from Apple Music reads the PC's `Library.musicdb` (desktop/src/apple-musicdb-parser.js, the
+  server's reader too). On the PC that holds the music it refreshes the owner's snapshot, as before.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,

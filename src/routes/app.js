@@ -40,7 +40,9 @@ function createAppRouter({
     raggaeUrl = config.RAGGAE_URL,
     fetchImpl = globalThis.fetch,
     artistNames = null,
+    people = null,
 } = {}) {
+    const otherOf = (req) => (people ? people.other(req) : null);        // someone else's device: their plays and settings are theirs
     const router = express.Router();
     // generous: one person's devices (a library load, then a listening batch per 400 songs); CodeQL wants a bound on
     // routes that read the disk
@@ -84,7 +86,8 @@ function createAppRouter({
         // answered under the paths as asked (the renderer's keys)
         const asked = new Map();
         for (const p of paths) { const real = songPath(p); if (real) asked.set(real, p); }
-        const found = await store.listeningMany([...asked.keys()]);
+        const other = otherOf(req);
+        const found = other ? people.listening(other, [...asked.keys()]) : await store.listeningMany([...asked.keys()]);
         const out = {};
         for (const [real, v] of Object.entries(found)) out[asked.get(real)] = v;
         res.json(out);
@@ -95,7 +98,8 @@ function createAppRouter({
         if (!['play', 'skip'].includes(kind)) return bad(res, "kind: 'play' or 'skip'");
         const real = songPath(p);
         if (!real) return res.status(404).json({ error: 'not a song of the library' });
-        res.json(store.bump(real, kind));
+        const other = otherOf(req);
+        res.json(other ? people.bump(other, real, kind) : store.bump(real, kind));
     });
 
     router.get('/app/info', tailnetOnly, (req, res) => {
@@ -109,6 +113,7 @@ function createAppRouter({
         if (!playback || typeof playback !== 'object') return bad(res, 'playback: the options');
         const real = songPath(p);
         if (!real) return res.status(404).json({ error: 'not a song of the library' });
+        if (otherOf(req)) return res.status(403).json({ error: 'song options are the owner\'s' });
         res.json(store.setPlayback(real, playback));
     });
 
@@ -179,19 +184,24 @@ function createAppRouter({
         res.json({ names: artistNames ? await artistNames.show(names) : {} });
     });
 
-    router.get('/app/settings', tailnetOnly, (req, res) => res.json(readShared()));
+    // someone else's: their own favourites, pins and macros; the playlists' covers are everyone's
+    const settingsOf = (other) => (other ? { playlistCovers: readShared().playlistCovers || {}, ...people.settings(other) } : readShared());
+    router.get('/app/settings', tailnetOnly, (req, res) => res.json(settingsOf(otherOf(req))));
 
     router.put('/app/settings', tailnetOnly, (req, res) => {
         const body = req.body;
         if (!body || typeof body !== 'object' || Array.isArray(body)) return bad(res, 'the settings to change, as an object');
-        const next = readShared();
+        const other = otherOf(req);
+        const next = settingsOf(other);
+        if (other) delete next.playlistCovers;
         for (const k of SHARED_KEYS) {
+            if (other && k === 'playlistCovers') continue;
             if (!(k in body)) continue;
             if (body[k] === null) delete next[k];
             else next[k] = body[k];
         }
-        writeShared(next);
-        res.json(next);
+        if (other) people.saveSettings(other, next); else writeShared(next);
+        res.json(other ? settingsOf(other) : next);
     });
 
     return router;

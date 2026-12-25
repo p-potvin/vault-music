@@ -24,6 +24,8 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Import your playlists, favorites and play counts into Vault Music. Nothing in Apple Music is changed.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Reach your vault-music server and AirPlay speakers on your network.</string>
 	<key>UIBackgroundModes</key>

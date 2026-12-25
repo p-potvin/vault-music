@@ -39,6 +39,7 @@ Library) and plays from one at a time; what it keeps on the phone is kept **per 
 | Playlists | `/api/v1/profiles/playlists…` |
 | Home (For You, Discover), New (New Releases) | `GET /api/v1/taste/pages/:page/view` (a draw is kept 10 min; pull down draws again) |
 | Not for me | a history event `not_for_me` with `target` song / album / artist |
+| Apple Music import | `GET / POST / PUT / DELETE /api/v1/apple-import…`: this device's own, in parts of 500 |
 | Request, Keep | `POST /api/v1/requests` (`source: vault-music-ios`); `GET /api/v1/requests` for the Requests list |
 | Search | the library on the phone; on Return `/api/v1/search/lyrics` and `/api/v1/search/songs` (sound); the Catalog scope `/api/v1/search/catalog` |
 | Lyrics, credits | `/api/v1/lyrics/<vw_id>`, else the file's (`/api/v1/tracks/:id/tags`); `/api/v1/tracks/:id/credits` |
@@ -54,6 +55,15 @@ Library) and plays from one at a time; what it keeps on the phone is kept **per 
   `API.swift` (and the LRC parser), `Models.swift` (lenient JSON), `Artwork.swift` (cache, collages, the palette).
 - Screens: `TasteViews.swift` (Home, New, taste playlists, release cards), `LibraryViews.swift`, `SearchView.swift`,
   `NowPlayingView.swift` (lyrics, queue), `SettingsViews.swift` (first run, servers, Song Info), `Components.swift`.
+
+## Import my Apple Music (`AppleImport.swift`, 1.1.0)
+
+Settings > Apple Music. iOS asks for access to the library on the phone (`NSAppleMusicUsageDescription`,
+`MPMediaLibrary.requestAuthorization`); the MediaPlayer framework gives title, artist, album, length, play count, skip
+count, last play and the 0 to 5 star rating. It has no "favorite": songs of the system's own Favorite Songs playlist
+(English names) and songs with 4 or 5 stars count as favorites. No Apple account, key or sign-in. The parts can be sent
+again after an interruption. The playlists show in Playlists > Apple Music, read only; a tap on a song that is not in the
+library requests it.
 
 ## Adding a source file
 
