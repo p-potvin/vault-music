@@ -14,6 +14,7 @@ enum Route: Hashable {
     case album(String)
     case artist(String)
     case playlist(String)
+    case applePlaylist(String)
     case songs, albums, artists, playlists, favorites, downloaded, requests, recentlyAdded
     case genre(String)
     case tastePlaylist(TastePage, TasteItem)
@@ -69,6 +70,7 @@ struct RouteView: View {
         case .album(let id): AlbumDetailView(albumID: id)
         case .artist(let id): ArtistDetailView(artistID: id)
         case .playlist(let id): PlaylistDetailView(playlistID: id)
+        case .applePlaylist(let id): ApplePlaylistView(playlistID: id)
         case .songs: SongsView()
         case .albums: AlbumsView()
         case .artists: ArtistsView()

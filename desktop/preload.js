@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+const deviceId = ipcRenderer.sendSync('device:id');          // names this install to the server (its Apple Music import)
+
 contextBridge.exposeInMainWorld('vm', {
+    deviceId: () => deviceId,
+    readAppleLibrary: () => ipcRenderer.invoke('apple:read'),
     getSettings: () => ipcRenderer.invoke('settings:get'),
     saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
     loadLibrary: () => ipcRenderer.invoke('library:load'),

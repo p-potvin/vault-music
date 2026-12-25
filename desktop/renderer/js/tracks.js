@@ -183,13 +183,13 @@
         const seen = new Set();
         for (const t of pl.tracks || []) {
             const k = `${normKey(t.artist)}|${normKey(t.title)}`;
-            let it = LIB.byArtistTitle.get(k);
+            let it = (t.id && LIB.byId.get(t.id)) || LIB.byArtistTitle.get(k);        // an import names the library's song
             if (!it) {
                 const same = LIB.byTitle.get(normKey(t.title)) || [];
                 if (same.length === 1 && normKey(same[0].artist).split(' ').some(w => w.length > 2 && normKey(t.artist).includes(w))) it = same[0];
             }
             if (it && !seen.has(it.id)) { seen.add(it.id); items.push(it); }
-            else if (!it) missing.push({ title: t.title, artist: t.artist, album: t.album, missing: true, path: `missing:${k}` });
+            else if (!it) missing.push({ title: t.title, artist: t.artist, album: t.album, duration: t.duration || null, missing: true, path: `missing:${k}` });
         }
         return { items, missing };
     }

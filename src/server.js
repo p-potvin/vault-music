@@ -38,6 +38,8 @@ const { FinishService } = require('./services/finish-service');
 const { TorrentCleanup } = require('./services/torrent-cleanup');
 const { RequestService } = require('./services/request-service');
 const { createRequestsRouter } = require('./routes/requests');
+const { People } = require('./services/people');
+const { createAppleImportRouter } = require('./routes/apple-import');
 const { createHistoryRouter } = require('./routes/history');
 const { createTasteRouter } = require('./routes/taste');
 const { createTagsRouter } = require('./routes/tags');
@@ -143,16 +145,20 @@ if (require.main === module && config.LIBRARY_MODE !== 'remote') {
 }
 apiRouter.use('/', createCatalogRouter(catalogJobs, { imports: importQueue }));
 // what was turned down (Not for me, skips in generated content), read from vault-raggae's history: radio leaves it out
+// people beside the owner: their import, favourites and listening never mix into the owner's
+const people = new People({ libraryService });
+if (require.main === module) { setTimeout(() => people.sync(), 2 * 60 * 1000).unref(); setInterval(() => people.sync(), 6 * 3600 * 1000).unref(); }
 const tasteMarks = new TasteMarks({ raggaeUrl: config.RAGGAE_URL, remote: config.LIBRARY_MODE === 'remote' });
 if (require.main === module) tasteMarks.get().catch(() => {});       // ready before the first page asks
-apiRouter.use('/', createHistoryRouter({ marks: tasteMarks }));
-apiRouter.use('/', createTasteRouter({ marks: tasteMarks, groupTaste: new GroupTaste({ raggaeUrl: config.RAGGAE_URL }) }));
+apiRouter.use('/', createHistoryRouter({ marks: tasteMarks, people }));
+apiRouter.use('/', createAppleImportRouter({ people }));
+apiRouter.use('/', createTasteRouter({ people, marks: tasteMarks, groupTaste: new GroupTaste({ raggaeUrl: config.RAGGAE_URL }) }));
 apiRouter.use('/', createReviewsRouter({ reviews: new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH }) }));
 apiRouter.use('/', createTagTrialRouter());
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)
-apiRouter.use('/', createAppRouter({ libraryService, artistNames: new ArtistNames({ read: metadataService.localDb.read.bind(metadataService.localDb), file: path.join(__dirname, '..', 'data', 'artist-names.json') }) }));
+apiRouter.use('/', createAppRouter({ libraryService, people, artistNames: new ArtistNames({ read: metadataService.localDb.read.bind(metadataService.localDb), file: path.join(__dirname, '..', 'data', 'artist-names.json') }) }));
 const tagEditor = new TagEditor();
 const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));

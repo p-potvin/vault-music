@@ -19,7 +19,7 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
 const PAGES = new Set(['for_you', 'discover', 'new_releases']);
 const PARTS = new Set(['view', 'sections']);
 
-function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote', marks = null, groupTaste = null } = {}) {
+function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RAGGAE_URL, profile = 'default', remote = config.LIBRARY_MODE === 'remote', marks = null, groupTaste = null, people = null } = {}) {
     const router = express.Router();
 
     if (remote) {
@@ -36,6 +36,22 @@ function createTasteRouter({ fetchImpl = globalThis.fetch, raggaeUrl = config.RA
         });
         return router;
     }
+
+    // someone else's device gets the pages of their own profile, and nothing of the owner's; none until vault-raggae
+    // has their import (an unknown profile would be built from the owner's history by a gateway before contract D)
+    if (people) router.use(['/taste'], tailnetOnly, async (req, res, next) => {
+        const p = people.other(req);
+        if (!p) return next();
+        const m = /^\/pages\/([a-z_]+)(?:\/(view|sections))?\/?$/.exec(req.path);
+        const empty = req.path.startsWith('/not-for-me') ? { marks: [], library_hidden: {} } : m ? { page: m[1], items: [], sections: [], person: true } : { profile: null, person: true };
+        if (p.taste !== 'live' || (m && !PAGES.has(m[1])) || (m && !m[2])) return res.json(empty);
+        const songs = req.query.songs === 'true' ? '?songs=true' : '';
+        const route = req.path.startsWith('/not-for-me') ? `/v1/history/not-for-me?profile=${p.id}` : m ? `/v1/taste/${p.id}/pages/${m[1]}${m[2] === 'view' ? '/view' : ''}${songs}` : `/v1/taste/${p.id}`;
+        try {
+            const r = await fetchImpl(`${raggaeUrl}${route}`, { headers: { 'X-Raggae-Project': 'vault-music' }, signal: AbortSignal.timeout(90000) });
+            return res.json(r.ok ? await r.json() : empty);
+        } catch (_) { return res.json(empty); }
+    });
 
     const relay = async (res, url, shape = null) => {
         try {

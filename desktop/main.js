@@ -186,7 +186,33 @@ function registerShortcuts() {
     }
 }
 
+/** This install's id, made once; only settings.json has it. */
+function deviceId() {
+    const s = readSettings();
+    if (!s.deviceId) { s.deviceId = `pc-${require('crypto').randomUUID()}`; writeSettings(s); }
+    return s.deviceId;
+}
+
+/** The Apple Music app's library on this PC, from a copy of its file (the app may be writing it). */
+function readAppleLibrary() {
+    const rel = path.join('Apple Music', 'Apple Music Library.musiclibrary', 'Library.musicdb');
+    const file = [app.getPath('music'), path.join(app.getPath('home'), 'Music')].map(d => path.join(d, rel)).find(f => fs.existsSync(f));
+    if (!file) return { error: 'No Apple Music library was found on this PC.' };
+    const copy = path.join(app.getPath('temp'), `vault-music-apple-${process.pid}.musicdb`);
+    try {
+        fs.copyFileSync(file, copy);
+        const lib = require('./src/apple-musicdb-parser').readLibrary(copy);
+        return lib.songs.length ? lib : { error: 'The Apple Music library on this PC is empty.' };
+    } catch (err) {
+        return { error: `The Apple Music library could not be read: ${err.message}` };
+    } finally {
+        try { fs.unlinkSync(copy); } catch (_) { /* never made */ }
+    }
+}
+
 function registerIpc() {
+    ipcMain.on('device:id', (e) => { e.returnValue = deviceId(); });
+    ipcMain.handle('apple:read', () => readAppleLibrary());
     ipcMain.handle('history:add', (_e, event) => addHistory(event));
     ipcMain.on('player:state', (_e, state) => {
         const s = state || {};
@@ -203,7 +229,7 @@ function registerIpc() {
     ipcMain.on('window:toggle-maximize', () => { if (mainWindow) mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize(); });
     ipcMain.on('window:close', () => mainWindow && mainWindow.close());
     ipcMain.handle('settings:save', (_e, settings) => {
-        writeSettings(settings);           // the shared ones too: the copy for when the server is out of reach
+        writeSettings({ ...settings, deviceId: deviceId() });           // the shared ones too: the copy for when the server is out of reach
         shared.save(settings);             // in the background; a failure is only logged
         return true;
     });

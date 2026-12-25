@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 23:52 (Claude Opus 5.6, laptop: damaged songs, Tag Trial)
+Last updated: Fri, 25 Dec 2026 03:22 (Claude Opus 5.6, laptop: import from Apple Music, people beside the owner)
 
 ## Mandate
 
@@ -38,16 +38,12 @@ to the tailnet; port 8733).
     409 (it already has the only release found, whose files carry no titles). Next: a release of Mental Jewelry alone.
   - Before restarting the server: no `*.vwtmp.m4a` / `.vwtmp.mp3` under `G:\Music` (a replacement in hand). A few old
     `.vwtmp.m4a.json` sidecars there are leftovers of earlier encodes.
-- **Tag Trial** (1.52.0, #92): written, tested on a stub. Hidden until vault-raggae's trial routes are live: then try it once.
-  It needs the desktop installer 0.38.0.
-- **Step 8, import from Apple Music** (michael, 24 Dec 2026: no paid account, no web sign-in, no passwords, no Spotify): not
-  started. Known so far:
-  - vault-raggae's history (`app/history.py`) has no profile: every event is michael's, and `/v1/taste/{profile}` builds from
-    that one store. A person's import needs a `profile` on events and on what reads them; ask for that contract first.
-  - `apple-music-local` serves one snapshot (`APPLE_MUSIC_BACKUP_DIR`) to every caller: imports need an owner.
-  - iPhone: `NSAppleMusicUsageDescription` and `MPMediaLibrary.requestAuthorization` are needed. Whether any entitlement
-    is, and what `rating` gives for favourites, is still to be read in Apple's documentation.
-  - The iOS part goes into the same pending build as the http fix; michael starts it.
+- **Tag Trial** (1.52.0): live since Fri, 25 Dec 2026 03:13, hidden until vault-raggae's trial routes are. Then try it once.
+- **Import from Apple Music, people beside the owner** (1.53.0): server, desktop and iOS written. The desktop part was tried
+  on a stub and its reader on the real library; **the iOS part has never run**. It is in the pending iOS build with the http
+  fix: michael starts "Build Unsigned iOS App" once this is on main. vault-raggae's side (contract D, profiles for people)
+  is not live: imports and listening wait in `data/people/`. `owner` in `data/people/people.json` on the PC decides whose
+  devices are michael's.
 - Lyrics whose times belong to another version (107 songs) keep their words only: finding the right times, or making them
   from the audio, is vault-raggae's part and not built.
 
@@ -59,8 +55,8 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 2. To-do 7: `live-own` in `data/triage/versions.json` lists the live takes of the operator's own songs. Requesting the
    studio versions (and removing the live ones) is not built.
 3. Files the operator said to rename and move (Disturbed, Young Thug, both in Unknown Artist): not built.
-4. iOS app: a new build is owed (michael starts it): it fixes "App Transport Security" refusing the server. Ask, radio
-   and artists shown one way are not in the app yet.
+4. iOS app: a new build is owed (michael starts it): the http fix and the Apple Music import. Ask, radio and artists shown
+   one way are not in the app yet.
 5. Songs from before 1.45.0 are not matched by themselves: Tag New Songs (Catalog Matching) takes them.
 
 ## Operator asks

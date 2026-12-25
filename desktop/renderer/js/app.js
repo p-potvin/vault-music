@@ -111,6 +111,14 @@
     }
 
     async function reloadApple() {
+        // this device's own import comes first; someone else's device never sees the owner's Apple Music
+        const own = window.AppleImport ? await AppleImport.mine() : null;
+        if (own && (own.import || own.role === 'person')) {
+            LIB.apple = own.playlists || [];
+            appleStats = own.stats || [];
+            if (LIB.items.length) applyAppleStats();
+            return;
+        }
         try {
             const d = await api('/api/v1/downloads/apple-music-local/playlists', { timeout: 90000 });
             LIB.apple = (d.playlists || []).filter(p => p.trackCount > 0);
@@ -413,6 +421,7 @@
         // settings: the server address, and whether a skip may offer "Not for me?" (operator, Tue 01 Dec 2026)
         el('btn-settings').addEventListener('click', (e) => showMenu(e, [
             ...(window.vm.isWeb ? [] : [{ label: 'Server address…', icon: 'settings', onClick: openSettings }]),
+            ...(window.vm.readAppleLibrary ? [{ label: 'Import from Apple Music…', icon: 'download', onClick: () => AppleImport.open() }] : []),
             ...(window.vm.isWeb ? [] : ['sep']),
             { label: 'Offer "Not for me?" after a skip', check: SETTINGS.notForMePrompt !== false, onClick: async () => {
                 SETTINGS.notForMePrompt = SETTINGS.notForMePrompt === false;
