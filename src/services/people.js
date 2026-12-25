@@ -292,9 +292,16 @@ class People {
             if (!last || last.profile !== p.id || last.complete !== true) throw new Error(`vault-raggae did not take the import of ${p.id}`);
             p.importSent = data.importId;
             p.taste = 'live';                  // the gateway keeps people apart: their listening can follow
+            p.pagesDue = true;
             this._save();
         }
         if (p.taste !== 'live') return;
+        if (p.pagesDue) {
+            // their pages from this import now, not at the next daily build
+            try { await this._raggae('POST', `/v1/taste/${p.id}/pages/rebuild`); } catch (err) { if (![404, 409].includes(err.status)) throw err; }
+            delete p.pagesDue;
+            this._save();
+        }
         const file = this._path(p, 'history.jsonl');
         const sent = p.eventsSent || 0;
         let lines = [];
