@@ -35,7 +35,9 @@ async function serve(router) {
     assert.strictEqual(asked[4], 'http://gw/v1/taste/default/pages/new_releases', 'the whole build');
     r = await fetch(`${base}/pages/discover/everything`);
     assert.strictEqual(r.status, 404, 'unknown part');
-    assert.strictEqual(asked.length, 5, 'an unknown part asks nothing');
+    await fetch(`${base}/pages/discover/view?songs=true`);
+    assert.strictEqual(asked[5], 'http://gw/v1/taste/default/pages/discover/view?songs=true', 'song rows for an app that asks');
+    assert.strictEqual(asked.length, 6, 'an unknown part asks nothing');
     s.close();
 
     s = await serve(createTasteRouter({ fetchImpl: okFetch, raggaeUrl: 'http://gw', remote: true }));

@@ -21,7 +21,7 @@
         catalog_requested: { icon: 'package', why: 'came with another download',
             row: 'Came with a download you asked for (not requested itself). Keep it to make it yours.' },
         tastes_build_requested: { icon: 'sparkle', why: 'fetched for your taste pages',
-            row: 'Fetched for For You, Discover or New Releases (not requested by you). Keep it to make it yours.' },
+            row: 'Fetched automatically based on your tastes, keep it or discard it.' },
     };
     const notMine = (item) => (item && !item.missing && NOT_MINE[item.origin]) || null;
 
@@ -81,11 +81,6 @@
     });
 
     // ── Covers ──
-    function hashOf(text) {
-        let h = 2166136261;
-        for (const ch of text || '') { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
-        return h >>> 0;
-    }
     function artOf(it) { return it.artFile ? fileUrl(it.artFile) : (it.coverUrl || null); }
     /** A chosen cover's picture: `cover:<id>` is in vault-raggae's covers store (every device); an older value is a
      *  file path on the PC that chose it (until migrateCovers copies it), so the web app cannot show it. */
@@ -115,17 +110,6 @@
         if (arts.length) return { kind: 'image', srcs: [arts[0]] };
         return { kind: 'abstract' };
     }
-    function abstractStyle(name) {
-        const h = hashOf(name);
-        const hue = h % 360;
-        const top = `hsl(${hue}, 45%, 22%)`, mid = `hsl(${(hue + 25) % 360}, 55%, 62%)`, low = `hsl(${(hue + 50) % 360}, 60%, 86%)`;
-        const bars = [];
-        for (let i = 0; i < 8; i++) {
-            const stop = 25 + (((h >>> (i * 3)) & 31) * 1.5);
-            bars.push(`linear-gradient(180deg, transparent ${stop}%, ${mid} ${Math.min(stop + 22, 96)}%, ${low} 100%) ${(i * 100 / 7).toFixed(1)}% 0 / 12.5% 100% no-repeat`);
-        }
-        return `background: ${bars.join(', ')}, linear-gradient(180deg, ${top} 0%, ${top} 35%, ${mid} 80%, ${low} 100%);`;
-    }
     // a picture that does not load steps aside; the page's CSP refuses inline handlers, which did nothing until 1.48.0
     document.addEventListener('error', (e) => {
         const how = e.target && e.target.dataset && e.target.dataset.fail;
@@ -138,7 +122,7 @@
         const own = c.own ? `<img class="mt-cover__own" src="${escapeHtml(c.own)}" alt="" draggable="false" loading="lazy" data-fail="remove">` : '';
         if (c.kind === 'collage') return `<div class="mt-cover mt-cover--collage">${c.srcs.map(img).join('')}${own}</div>`;
         if (c.kind === 'image') return `<div class="mt-cover">${img(c.srcs[0])}${own}</div>`;
-        return `<div class="mt-cover mt-cover--abstract" style="${abstractStyle(name)}">${withName ? `<span class="mt-cover__name">${escapeHtml(name)}</span>` : ''}${own}</div>`;
+        return `<div class="mt-cover mt-cover--abstract" style="${Covers.background(String(name || ''))}">${withName ? `<span class="mt-cover__name">${escapeHtml(name)}</span>` : ''}${own}</div>`;
     }
     /** The picture into vault-raggae's covers store (AVIF, no metadata, embedded): the setting is `cover:<id>`. */
     async function uploadCover(data) {
@@ -228,7 +212,7 @@
             const all = [];                  // the ranked order, songs not in the library in their place
             for (const r of d.raw || []) {
                 const it = (r.vw_id && LIB.byVw.get(r.vw_id)) || (r.path && LIB.byPath.get(norm(r.path)));   // the sidebar search: by path
-                const row = it || (r.title ? { title: r.title, artist: r.artist, album: r.album, missing: true, path: `missing:${r.key || r.vw_id || r.title}` } : null);
+                const row = it || (r.title ? { title: r.title, artist: r.artist, album: r.album, duration: r.duration || null, request_body: r.request_body || null, missing: true, path: `missing:${r.key || r.vw_id || r.title}` } : null);
                 if (!row) continue;
                 (it ? items : missing).push(row);
                 all.push(row);
@@ -599,7 +583,7 @@
 
     async function requestTrack(t, { quiet = false } = {}) {
         try {
-            const r = await api('/api/v1/requests', { method: 'POST', body: { kind: 'track', artist: t.artist, title: t.title, album: t.album || undefined, source: 'vault-music-desktop' } });
+            const r = await api('/api/v1/requests', { method: 'POST', body: { ...(t.request_body || { kind: 'track', artist: t.artist, title: t.title, album: t.album || undefined }), source: 'vault-music-desktop' } });
             if (r.inLibrary) {
                 // an extra already on disk: it is now the operator's, no download (phase 4)
                 for (const p of r.promoted || []) {
@@ -937,7 +921,7 @@
         // an extra (came with a download, not asked for): a mark where the playing song's wave goes, so it reads
         // apart from a song that is not here at all (operator, Wed 09 Dec 2026); the wave takes its place while it plays
         const other = notMine(item);
-        if (other) cell.insertAdjacentHTML('beforeend', `<span class="mt-extra" title="${other.why[0].toUpperCase() + other.why.slice(1)}: right-click, Keep this song">${icon(other.icon, 13)}</span>`);
+        if (other) cell.insertAdjacentHTML('beforeend', `<span class="mt-extra" title="${other.row}">${icon(other.icon, 13)}</span>`);
         const c = document.createElement('canvas');
         const dpr = window.devicePixelRatio || 1;
         c.width = Math.round(WAVE_W * dpr);
@@ -1347,7 +1331,7 @@
         }
     }
 
-    window.Tracks = { renderTrackList, refresh, useCover, removeCover, chosenCover, playShuffled, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
+    window.Tracks = { artOf, renderTrackList, refresh, useCover, removeCover, chosenCover, playShuffled, renderSidebar, renderUntil, coverHtml, createPlaylist, showPlaylistContextMenu, showSongMenu, reveal, playlistSubmenu,
         getPlaylists, reloadShared, requestTrack, deleteFromLibrary, showGroupMenu, pickAlbums, isFavorite, migrateCovers, listState, restoreList, current: () => current,
         clearCurrent: () => { current = null; trackFilterTerm = ''; selected = new Set(); anchor = -1; } };
 })();

@@ -794,9 +794,9 @@
     // list (songs not in the library greyed out, with Request), releases as a grid. Request lives in the right-click
     // menu and in those lists, not on the cards.
     const TASTE = {
-        for_you: { name: 'For You', blurb: 'near what you play, little of what you skip' },
-        discover: { name: 'Discover', blurb: 'songs you barely know, close to your taste' },
-        new_releases: { name: 'New Releases', blurb: 'the last 90 days, by your artists and genres' },
+        for_you: { name: 'For You' },
+        discover: { name: 'Discover' },
+        new_releases: { name: 'New Releases' },
     };
     const TASTE_KEEP_MS = 10 * 60 * 1000;        // one draw kept 10 min, so Back shows the same rows
     const tasteViews = new Map();
@@ -805,7 +805,7 @@
     async function tasteGet(cache, page, part, fresh) {
         const hit = cache.get(page);
         if (hit && !fresh && Date.now() - hit.at < TASTE_KEEP_MS) return hit.data;
-        const data = await api(`/api/v1/taste/pages/${page}/${part}`, { timeout: 60000 });
+        const data = await api(`/api/v1/taste/pages/${page}/${part}?songs=true`, { timeout: 60000 });
         cache.set(page, { at: Date.now(), data });
         return data;
     }
@@ -826,9 +826,8 @@
         try { data = await tasteGet(tasteViews, page, 'view', fresh); } catch (e) { error = e; }
         if (!view.querySelector(`[data-taste-page="${page}"]`)) return;          // navigated away meanwhile
         const secs = (data && data.sections) || [];
-        view.innerHTML = `<div class="row" data-taste-page="${page}"><h1 class="view-title grow">${escapeHtml(T.name)}</h1>
-            <span class="muted">${escapeHtml(T.blurb)}</span>
-            ${secs.length ? `<button class="btn btn-sm" id="taste-shuffle" title="Draw other sections and songs">${icon('shuffle', 12)} Shuffle</button>` : ''}</div>`;
+        view.innerHTML = `<div class="row taste-head" data-taste-page="${page}"><h1 class="view-title">${escapeHtml(T.name)}</h1>
+            ${secs.length ? `<button class="btn" id="taste-shuffle" title="Draw other rows and songs">${icon('shuffle', 15)} Shuffle</button>` : ''}</div>`;
         if (el('taste-shuffle')) el('taste-shuffle').onclick = () => tastePageView(page, true);
         if (!secs.length) {
             const why = error ? `The taste pages did not answer: ${escapeHtml(error.message)}`
@@ -841,17 +840,13 @@
         for (const s of secs) {
             const seen = new Set();
             const cards = [];
+            if (s.kind === 'songs') { songRow(view, page, s); continue; }
             for (const it of s.items) {
                 const c = tasteSquare(ownTitle(it, s.title), page, albums, seen);
                 if (c) cards.push(c);
             }
             if (!cards.length) continue;
-            const h = document.createElement('h2');
-            h.className = 'section-title section-title--link';
-            h.title = `Open "${s.title}" whole (${s.total || s.items.length})`;
-            h.innerHTML = `${escapeHtml(s.title)} <span class="section-title__more">${icon('chevron-right', 14)}</span>`;
-            h.addEventListener('click', () => openSection(page, s));
-            view.appendChild(h);
+            rowTitle(view, page, s);
             const g = document.createElement('div');
             g.className = 'grid grid--row';
             cards.forEach(c => g.appendChild(c));
@@ -859,6 +854,68 @@
             edgeRow(g);
         }
     }
+
+    function rowTitle(view, page, s) {
+        const h = document.createElement('h2');
+        h.className = 'section-title section-title--link';
+        h.title = `Open "${s.title}" whole (${s.total || s.items.length})`;
+        h.tabIndex = 0;
+        h.setAttribute('role', 'button');
+        h.innerHTML = `${escapeHtml(s.title)} <span class="section-title__more">${icon('chevron-right', 14)}</span>`;
+        h.addEventListener('click', () => openSection(page, s));
+        h.addEventListener('keydown', (e) => { if (e.key === 'Enter') openSection(page, s); });
+        view.appendChild(h);
+    }
+
+    // ── Rows of songs (michael, 24 Dec 2026: as Apple Music's, never one big square a song) ──
+    // Three columns of four, filled down each column; the arrows slide a whole page. A click plays the song and the rest
+    // of the row's songs here follow; one that is not here opens its menu (Request).
+    const sectionKey = (page, s) => `taste:${page}:${normKey(s.title)}`;
+    const listSection = (page, s) => {
+        const key = sectionKey(page, s);
+        LIB.dynamic.set(key, { name: s.title, kind: `${TASTE[page].name} · ${(s.items || []).length} songs`, nav: page,
+            raw: (s.items || []).map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
+        return key;
+    };
+    function songRow(view, page, s) {
+        const rows = (s.items || []).map(it => ({ it, song: libSong(it) })).filter(r => !turnedDown(r.song)).map(({ it, song }) => ({ it,
+            item: song || { title: it.title, artist: it.artist, album: it.album, duration: it.duration, request_body: it.request_body, missing: true, path: `missing:${it.recording_mbid || it.vw_id || it.title}` } }));
+        if (!rows.length) return;
+        const key = listSection(page, s);
+        const playable = rows.map(r => r.item).filter(i => !i.missing);
+        rowTitle(view, page, s);
+        const g = document.createElement('div');
+        g.className = 'song-row';
+        g.innerHTML = rows.map(({ it, item }, i) => {
+            const art = item.missing ? caa(it.release_mbid) : Tracks.artOf(item);
+            const title = item.missing ? it.title : musicTitleOf(item);
+            const artists = artistText(item.missing && Array.isArray(it.artists) && it.artists.length ? it.artists.join(', ') : item.artist);
+            return `<div class="sr${item.missing ? ' is-missing' : ''}" data-i="${i}" data-path="${escapeHtml(pathKey(item))}" tabindex="0" role="button" aria-label="${item.missing ? '' : 'Play '}${escapeHtml(`${title}, ${artists}`)}"
+                title="${item.missing ? 'Not in your library: click to request it' : escapeHtml(`${title} · ${artists}`)}">
+                <span class="sr__art">${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy" draggable="false" data-fail="remove">` : ''}<span class="sr__play">${icon(item.missing ? 'download' : 'play', 16)}</span></span>
+                <span class="sr__text"><span class="sr__title"><span>${escapeHtml(title)}</span>${it.explicit === true ? '<b class="sr__e" title="Explicit" aria-label="Explicit">E</b>' : ''}</span><span class="sr__artist">${escapeHtml(artists)}</span></span>
+                <button class="icon-btn sr__more" title="More" aria-label="More about ${escapeHtml(title)}">${icon('more-h', 16)}</button></div>`;
+        }).join('');
+        const menu = (r, e) => Tracks.showSongMenu(rows[+r.dataset.i].item, playable, e);
+        const act = (r, e) => { const { item } = rows[+r.dataset.i]; if (item.missing) menu(r, e); else window.playAudio(item, playable, playable.indexOf(item), key); };
+        g.addEventListener('click', (e) => { const r = e.target.closest('.sr'); if (r) (e.target.closest('.sr__more') ? menu : act)(r, e); });
+        g.addEventListener('contextmenu', (e) => { const r = e.target.closest('.sr'); if (r) menu(r, e); });
+        g.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' || !e.target.classList.contains('sr')) return;
+            const b = e.target.getBoundingClientRect();
+            act(e.target, { clientX: b.left + 60, clientY: b.bottom, preventDefault() { e.preventDefault(); }, stopPropagation() { e.stopPropagation(); } });
+        });
+        view.appendChild(g);
+        edgeRow(g, { plain: true });
+        markSongs();
+    }
+    const pathKey = (item) => String(item.path || '').replace(/\//g, '\\').toLowerCase();
+    function markSongs() {
+        const now = window.getCurrentAudioItem && getCurrentAudioItem();
+        const p = now ? pathKey(now) : null;
+        document.querySelectorAll('.sr').forEach(r => r.classList.toggle('is-current', r.dataset.path === p));
+    }
+    window.addEventListener('vault-music-track', markSongs);
 
     const caa = (mbid) => (mbid ? `https://coverartarchive.org/release/${mbid}/front-250` : null);
 
@@ -907,9 +964,7 @@
         const c = document.createElement('div');
         c.className = 'card card--playlist';
         const n = (pl.songs || []).length;
-        const missing = n - songs.length;
-        const meta = escapeHtml(`Playlist · ${n} songs`) + (missing ? ` · <span title="Being fetched for this playlist">${missing} coming</span>` : '');
-        c.innerHTML = `<div class="card__art">${Tracks.coverHtml(key, songs, pl.title, false)}${overlay(pl.title, pl.description || '', meta)}</div>`;
+        c.innerHTML = `<div class="card__art">${Tracks.coverHtml(key, songs, pl.title, false)}${overlay(pl.title, `Playlist · ${n} song${n === 1 ? '' : 's'}`)}</div>`;
         c.title = pl.description || pl.title;
         const open = () => App.open(openTastePlaylist(page, pl));
         const play = (shuffle = false) => {
@@ -986,12 +1041,31 @@
     }
     const setTint = (edge, rgb) => { if (rgb) edge.style.setProperty('--edge-rgb', rgb); else edge.style.removeProperty('--edge-rgb'); };
     /** Wraps a horizontal row (.grid--row) with its two ends. */
-    function edgeRow(g) {
+    function edgeRow(g, { plain = false } = {}) {
         const wrap = document.createElement('div');
-        wrap.className = 'row-edges';
+        wrap.className = `row-edges${plain ? ' row-edges--plain' : ''}`;        // plain: arrows beside the row, no fade
         g.parentNode.insertBefore(wrap, g);
         wrap.appendChild(g);
-        const step = (dir) => g.scrollBy({ left: dir * Math.max(200, g.clientWidth * 0.8), behavior: 'smooth' });
+        // slid here, not with `behavior: 'smooth'`: Windows' animation setting turns that one into a jump
+        let sliding = 0;
+        let goal = null;
+        const stop = () => { cancelAnimationFrame(sliding); goal = null; g.classList.remove('is-sliding'); };
+        for (const ev of ['wheel', 'touchstart']) g.addEventListener(ev, stop, { passive: true });
+        const step = (dir) => {
+            const width = plain ? g.clientWidth + (parseFloat(getComputedStyle(g).columnGap) || 0) : Math.max(200, g.clientWidth * 0.8);
+            const from = g.scrollLeft;
+            const to = Math.max(0, Math.min(g.scrollWidth - g.clientWidth, (goal === null ? from : goal) + dir * width));
+            cancelAnimationFrame(sliding);
+            goal = to;
+            g.classList.add('is-sliding');
+            const t0 = performance.now();
+            const frame = (t) => {
+                const k = Math.min(1, Math.max(0, t - t0) / 420);
+                g.scrollLeft = from + (to - from) * (1 - Math.pow(1 - k, 3));
+                if (k < 1) sliding = requestAnimationFrame(frame); else stop();
+            };
+            sliding = requestAnimationFrame(frame);
+        };
         const L = edgeEl('l', () => step(-1));
         const R = edgeEl('r', () => step(1));
         wrap.append(L, R);
@@ -1002,6 +1076,7 @@
             const max = g.scrollWidth - g.clientWidth;
             L.classList.toggle('is-on', g.scrollLeft > 2);
             R.classList.toggle('is-on', g.scrollLeft < max - 2);
+            if (plain) return;
             const box = g.getBoundingClientRect();
             const kids = [...g.children];
             setTint(L, tintAt(kids, box.left + 20));
@@ -1031,10 +1106,7 @@
         } catch (_) { /* the drawn 8 then */ }
         const items = full.items || [];
         if (items.length && items.every(it => it.kind === 'library' || it.kind === 'catalog' || it.kind === 'extra')) {
-            const key = `taste:${page}:${normKey(full.title)}`;
-            LIB.dynamic.set(key, { name: full.title, kind: `${TASTE[page].name} · ${items.length} songs`, nav: page,
-                raw: items.map(it => ({ ...it, key: it.recording_mbid || it.vw_id })) });
-            App.open(key);
+            App.open(listSection(page, full));
             return;
         }
         App.go('taste_section', { nav: page, type: s.type, title: s.title });
@@ -1085,8 +1157,8 @@
         art.prepend(img);
     }
 
-    const overlay = (title, sub, meta) => `<div class="card__overlay"><div class="card__title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
-        <div class="card__sub">${escapeHtml(sub || '')}</div>${meta ? `<div class="card__meta">${meta}</div>` : ''}</div>`;
+    /** A card's text over its picture, on two lines: the title, then what it is. */
+    const overlay = (title, sub) => `<div class="card__overlay"><div class="card__title">${escapeHtml(title)}</div><div class="card__sub">${escapeHtml(sub || '')}</div></div>`;
 
     /** A release as a card, its text over the art: opens the album when it is in the library; Request, Not for me
      *  in the right-click menu (a click opens a release that is not here too: js/albums.js). New Releases and
@@ -1097,9 +1169,8 @@
             && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
         const c = document.createElement('div');
         c.className = 'card card--release' + (inLib.length ? '' : ' is-missing');
-        const meta = escapeHtml([r.type, r.date].filter(Boolean).join(' · ')) + (r.known_artist ? ' · <span title="An artist you listen to">★</span>' : '');
-        c.innerHTML = `<div class="card__art">${inLib.length ? '<span class="card__badge card__badge--ok">In the library</span>' : ''}${overlay(r.title, artistText(r.artist), meta)}</div>`;
-        c.title = (r.genres || []).join(', ');
+        c.innerHTML = `<div class="card__art">${overlay(r.title, [artistText(r.artist), r.date].filter(Boolean).join(' · '))}</div>`;
+        c.title = [[artistText(r.artist), r.title].filter(Boolean).join(' · '), (r.genres || []).join(', ')].filter(Boolean).join('\n');
         // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
         cardArt(c, r.cover_file ? fileUrl(r.cover_file) : r.cover, r.cover, r.title);
         const request = async () => {

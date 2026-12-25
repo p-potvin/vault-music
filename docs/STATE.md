@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 18:22 (Claude Opus 5.6, laptop: steps 1 to 3 of PLAN-FROM-THOUGHTS, stopped for the usage limit)
+Last updated: Thu, 24 Dec 2026 22:18 (Claude Opus 5.6, laptop: step 4 of PLAN-FROM-THOUGHTS)
 
 ## Mandate
 
@@ -26,17 +26,10 @@ to the tailnet; port 8733).
 
 ## In flight
 
-Steps 1 to 3 of the plan from michael's notes are written; **nothing of 1.44.0-1.48.0 is deployed yet** (the PC still
-runs 1.43.1). The PRs are stacked: merge them in this order, each once CodeQL has finished (its Swift job takes ~17 min).
-
-- #83 (1.44.0, daily bugs): merged. #84 (1.45.0, imports matched by themselves, embed retries, iOS http), #85 (1.46.0,
-  artists shown one way): ready, step 1.
-- #86 (1.47.0, any album opens, artist page): draft, step 2. #87 (1.48.0, playlists, sidebar, queue, duplicates): draft,
-  step 3. Both had the light checks only (their tests, a hidden window on a stub server), never the real app.
-
-Next: merge #84 and #85, pull on the PC, `service\restart.ps1` when nothing plays or imports, build the installer
-(`npm run desktop:dist`, with the build lock), then #86, then #87 and a second installer. Then steps 4 (Listen Now cards
-and song rows, pause icon) and 5 (lyrics): not started; their vault-raggae routes are being built by another agent.
+- Steps 1 to 3 of the plan from michael's notes (1.44.0-1.48.0) are live on the PC since Thu, 24 Dec 2026 22:13; installer
+  0.35.0 built. Step 4 (1.49.0, Listen Now cards and song rows) is written. Step 5 (lyrics) follows; its imports need
+  vault-raggae's lyrics import routes, which another agent builds. The last installer comes after step 5.
+- Steps 6 to 8 are not vault-music's or wait for michael.
 
 ## Next actions
 

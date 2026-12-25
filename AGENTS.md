@@ -535,6 +535,20 @@ escan() waits for it and runs one more.
   `DELETE /api/v1/tracks` for that one song (recycle bin), after a confirmation.
 - **Grids** draw 300 cards at a time as the page scrolls; the A to Z strip draws up to the letter first.
 
+## Taste pages: cards and song rows (1.49.0, desktop 0.36.0, Thu 24 Dec 2026)
+
+- **Song rows** (views.js `songRow`): sections with `kind: "songs"`, three columns of four, filled down each column; never a
+  card a song. vault-raggae sends them only for `?songs=true`, which the renderer asks for and routes/taste.js passes on
+  (an older app must not get them). A song not here opens its menu; Request sends the section's own `request_body`.
+- **Cards**: two lines over the picture (`overlay(title, sub)`): a playlist "Playlist · N songs", a release its artist and
+  date. No Album / Single, "In the library" or "N coming" (michael, 18 Dec 2026).
+- **Arrows** show when the pointer is anywhere on the row and slide it with their own animation: `behavior: 'smooth'` jumps
+  when Windows' animations are off, as on this PC.
+- **Generated covers** (js/covers.js): ten motifs, one hue each, drawn on a canvas for the picker and as a small SVG
+  background everywhere else (`Covers.background`).
+- **Pause icon**: icons.js differs from the vaultsqware sprite on purpose (no gap in the left bar). Keep it when the file is
+  generated again.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,

@@ -113,7 +113,7 @@ setupSwagger(app);
 const apiRouter = express.Router();
 // Tue 08 Dec 2026: the first scan runs without holding the server (rescan), so until it ends the song lists wait for
 // it a minute at most, then answer 503: never an empty library a client would keep (the web app keeps its last one).
-apiRouter.use(['/tracks', '/app/library'], async (req, res, next) => {
+apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks'], async (req, res, next) => {
     if (libraryService.remote || libraryService.lastScanTime || !libraryService.scanPromise) return next();
     await Promise.race([libraryService.scanPromise.catch(() => {}), new Promise(r => setTimeout(r, 60000))]);
     if (libraryService.lastScanTime) return next();
