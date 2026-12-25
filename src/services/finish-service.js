@@ -81,7 +81,10 @@ function publishStaged(stage, libraryRoot, outputs = []) {
 }
 
 class FinishService {
-    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null, stagingRoot = null, removeAfterImport = false, onImported = null } = {}) {
+    constructor({ qbit, compression, postDownloadProcessor = null, libraryService = null, libraryRoot = config.MUSIC_DIR, autoCleanup = false, songVectors = null, claim = null, select = null, origin = null, importExtras = true, outcomesPath = null, stagingRoot = null, removeAfterImport = false, onImported = null, replacer = null, replaceFor = null, onReplace = null } = {}) {
+        this.replacer = replacer;                  // SongReplacer: a request's damaged songs (song-replace.js)
+        this.replaceFor = replaceFor;              // (torrent) => the damaged songs its request is for, or null
+        this.onReplace = onReplace;                // (torrent, result) => true when the request looks for another release
         this.onImported = onImported;              // (files) => count: matched, embedded in the background (import-queue.js)
         this.stagingRoot = stagingRoot;            // null: songs are written straight into the library
         this.removeAfterImport = removeAfterImport;
@@ -122,6 +125,8 @@ class FinishService {
             if (this.claim && !(await this.claim(torrent))) return { hash: key, skipped: 'another release of the same request finished first' };
 
             const outcome = { hash: key, name: torrent.name, contentPath: torrent.content_path, imported: null, tagged: 0 };
+            const damaged = this.replacer && this.replaceFor ? this.replaceFor(torrent) : null;
+            if (damaged) return this._done(await this._replace(torrent, damaged, outcome));
             let sources = [torrent.content_path];
             let extras = [];
             if (this.select) {
@@ -158,6 +163,31 @@ class FinishService {
         } finally {
             this.inFlight.delete(key);
         }
+    }
+
+    /**
+     * A request for damaged songs: their files are replaced and nothing asked for is imported beside them (a wrong
+     * version must not become a new song). An album's other songs are extras, once no other release is looked for.
+     */
+    async _replace(torrent, damaged, outcome) {
+        const files = await this.audioFiles(torrent);
+        const result = damaged.targets.length ? await this.replacer.replace(damaged.targets, files) : { done: [], left: [], used: [] };
+        outcome.replaced = result.done;
+        outcome.notReplaced = result.left;
+        if (result.done.length) {
+            await rescanOf(this.libraryService);
+            if (this.onImported) this.onImported(result.done.map(d => d.path), { again: true });
+        }
+        if (damaged.targets.length && this.onReplace && await this.onReplace(torrent, result)) { outcome.searchedAgain = true; return outcome; }
+        const tags = [IMPORTED_TAG, EXTRAS_TAG];
+        const extras = damaged.kind === 'album' && damaged.targets.length ? files.filter(f => !result.used.includes(f)) : [];
+        if (extras.length && this.importExtras) {
+            outcome.extras = extras.length;
+            outcome.extrasImported = await this._importExtras(extras, torrent.name, damaged.request);
+            if (outcome.extrasImported.errors) return outcome;
+        }
+        await this.qbit.addTags(torrent.hash, tags);
+        return outcome;
     }
 
     /**

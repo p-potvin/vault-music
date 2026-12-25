@@ -1,5 +1,6 @@
 const express = require('express');
 const config = require('../config');
+const { inLibrary } = require('./library');
 const { tailnetOnly } = require('../middleware/tailnet-only');
 const { RequestService } = require('../services/request-service');
 const { PARTS, adoptHandAdded } = require('../services/torrent-cleanup');
@@ -8,13 +9,24 @@ const { PARTS, adoptHandAdded } = require('../services/torrent-cleanup');
  * Download requests from other apps (see request-service.js), and the hooks that act on finished torrents and on
  * the library's files. All loopback / tailnet only: music.vaultwares.ca is public.
  */
-function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null, qbit = null, musicDir = config.MUSIC_DIR }) {
+function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null, qbit = null, musicDir = config.MUSIC_DIR, roots = config.MUSIC_DIRS }) {
     const router = express.Router();
 
     /** Queue a request: { kind: album|track|artist, artist, album?, title?, trackCount?, mbid?, source? }. */
     router.post('/requests', tailnetOnly, (req, res) => {
         const { error, value } = RequestService.validate(req.body);
         if (error) return res.status(400).json({ error });
+        // damaged songs asked for again: their files are replaced once a sound copy is here (song-replace.js)
+        if (req.body.replace !== undefined) {
+            if (value.kind === 'artist') return res.status(400).json({ error: 'replace: a track or album request' });
+            const songs = RequestService.validateReplace(req.body.replace, (id) => {
+                const t = libraryService && libraryService.getTrack(id);
+                return t && !t.remote && t.filePath && inLibrary(t.filePath, [].concat(roots)) ? t : null;
+            });
+            if (songs.error) return res.status(400).json({ error: songs.error });
+            const { request, duplicate } = requestService.add({ ...value, replace: songs.value });
+            return res.status(duplicate ? 409 : 202).json(duplicate ? { error: 'the same request is already active', request } : { duplicate, request });
+        }
         // already in the library as an extra (or a Taste Pages song): it becomes the asker's at once, no download
         const promoted = requestService.promoteInLibrary(value, libraryService);
         // `whole`: an album some of whose songs are here is asked for all the same (its missing songs)

@@ -39,6 +39,11 @@ function run(cmd, args, { timeout = 10 * 60 * 1000 } = {}) {
     });
 }
 
+let made = 0;
+/** A temporary file no other encode uses: two songs of one name (a FLAC and its MP3, `Track01` of three albums) used to
+ *  be written into the same one at once, which left 12 broken songs (found Thu 24 Dec 2026). */
+const tmpName = (stem) => `.${stem}.${process.pid}-${++made}.vwtmp.m4a`;
+
 class CompressionService {
     constructor({
         ffmpeg = config.FFMPEG_PATH,
@@ -53,6 +58,8 @@ class CompressionService {
         this.skipKbps = skipKbps;
         this.concurrency = concurrency;
     }
+
+    run(args) { return run(this.ffmpeg, args); }
 
     async probe(file, { timeout = 60000 } = {}) {
         const out = await run(this.ffprobe, [
@@ -94,7 +101,7 @@ class CompressionService {
      * (`fallbackAlbum`, the torrent's name, when it has none). Its full-name sidecar (`song.flac.json`) is copied
      * along. Returns { file, action: 'compressed'|'copied'|'skipped'|'error', reason, output, before, after }.
      */
-    async importFile(file, { libraryRoot, fallbackAlbum = 'Unknown Album', finalRoot = null }) {
+    async importFile(file, { libraryRoot, fallbackAlbum = 'Unknown Album', finalRoot = null, taken = new Map() }) {
         let info;
         try {
             info = await this.probe(file);
@@ -107,7 +114,18 @@ class CompressionService {
         const destDir = path.join(libraryRoot, artistDir, albumDir);
         const decision = this.decide(info);
         const stem = path.basename(file, path.extname(file));
-        const output = decision.compress ? path.join(destDir, `${stem}.m4a`) : path.join(destDir, path.basename(file));
+        let output = decision.compress ? path.join(destDir, `${stem}.m4a`) : path.join(destDir, path.basename(file));
+        // `taken`: what this download already writes. The same song twice (FLAC and MP3) is written once; another song of
+        // that name gets a name of its own
+        const outExt = path.extname(output);
+        for (let n = 2; taken.has(output.toLowerCase()); n++) {
+            const other = taken.get(output.toLowerCase());
+            if (Math.abs(other.duration - info.duration) <= 2 && (other.tags.title || '') === (info.tags.title || '')) {
+                return { file, action: 'skipped', reason: 'the same song twice in this download', before: info.size };
+            }
+            output = path.join(destDir, `${stem} (${n})${outExt}`);
+        }
+        taken.set(output.toLowerCase(), info);
         if (fs.existsSync(output)) return { file, action: 'skipped', reason: 'already in the library', output, before: info.size };
         // written to a staging folder (finish-service): the song may already be in the library it is headed for
         if (finalRoot && fs.existsSync(path.join(finalRoot, path.relative(libraryRoot, output)))) {
@@ -120,7 +138,7 @@ class CompressionService {
                 // the copy, not the seeding original, gets its tags put right
                 if (Object.keys(info.fixedTags || {}).length) await new TagEditor({ ffmpeg: this.ffmpeg, ffprobe: this.ffprobe }).write(output, { tags: info.fixedTags });
             } else {
-                const tmp = path.join(destDir, `.${stem}.vwtmp.m4a`);
+                const tmp = path.join(destDir, tmpName(stem));
                 try {
                     try {
                         await run(this.ffmpeg, this._encodeArgs(file, tmp, info.hasCover, info.fixedTags));
@@ -146,11 +164,12 @@ class CompressionService {
     async importPaths(paths, { libraryRoot, fallbackAlbum, finalRoot = null, onResult = null } = {}) {
         const files = this.collect(paths, { skipHidden: false });
         const results = [];
+        const taken = new Map();
         let cursor = 0;
         const worker = async () => {
             while (cursor < files.length) {
                 const file = files[cursor++];
-                const r = await this.importFile(file, { libraryRoot, fallbackAlbum, finalRoot });
+                const r = await this.importFile(file, { libraryRoot, fallbackAlbum, finalRoot, taken });
                 results.push(r);
                 if (onResult) onResult(r, results.length, files.length);
             }
@@ -262,7 +281,7 @@ class CompressionService {
             return { file, action: 'planned', reason: decision.reason, before: info.size, after: decision.estimatedBytes, output: target };
         }
 
-        const tmp = path.join(dir, `.${stem}.vwtmp.m4a`);
+        const tmp = path.join(dir, tmpName(stem));
         try {
             try {
                 await run(this.ffmpeg, this._encodeArgs(file, tmp, info.hasCover));
@@ -275,6 +294,10 @@ class CompressionService {
             if (out.size >= info.size * 0.95) {
                 fs.unlinkSync(tmp);
                 return { file, action: 'skipped', reason: 'result was not smaller', before: info.size };
+            }
+            if (target.toLowerCase() !== file.toLowerCase() && fs.existsSync(target)) {
+                fs.unlinkSync(tmp);              // another file of that name became it meanwhile
+                return { file, action: 'skipped', reason: `${stem}.m4a already exists`, before: info.size };
             }
             fs.renameSync(tmp, target); // replaces `file` itself when it was already .m4a (ALAC, high-bitrate AAC)
             if (target.toLowerCase() !== file.toLowerCase()) fs.unlinkSync(file);

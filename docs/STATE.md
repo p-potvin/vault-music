@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 22:41 (Claude Opus 5.6, laptop: steps 1 to 5 of PLAN-FROM-THOUGHTS are live)
+Last updated: Thu, 24 Dec 2026 23:21 (Claude Opus 5.6, laptop: damaged songs fetched again)
 
 ## Mandate
 
@@ -29,7 +29,9 @@ to the tailnet; port 8733).
 
 ## In flight
 
-- Nothing. Steps 1 to 5 of the plan from michael's notes are done; 6 to 8 are not vault-music's or wait for michael.
+- 13 damaged songs asked for again through `replace` requests (1.51.0): their state is in the Requests tab. The list is in
+  vault-raggae's docs/STATE.md.
+- Steps 1 to 5 of the plan from michael's notes are done; 6 to 8 are not vault-music's or wait for michael.
 - Lyrics whose times belong to another version (107 songs) keep their words only: finding the right times, or making them
   from the audio, is vault-raggae's part and not built.
 

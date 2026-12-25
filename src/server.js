@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 const config = require('./config');
 
 const { LibraryService } = require('./services/library-service');
@@ -31,6 +32,8 @@ const { LocalDownloadReconstructor } = require('./services/local-download-recons
 const { PostDownloadProcessor } = require('./services/post-download-processor');
 const { QbitClient } = require('./services/qbit-client');
 const { CompressionService } = require('./services/compression-service');
+const { SongReplacer } = require('./services/song-replace');
+const { recycle } = require('./services/triage-actions');
 const { FinishService } = require('./services/finish-service');
 const { TorrentCleanup } = require('./services/torrent-cleanup');
 const { RequestService } = require('./services/request-service');
@@ -105,6 +108,11 @@ const requestService = new RequestService({
 finishService.claim = (torrent) => requestService.claimFinished(torrent);
 finishService.select = (torrent, files) => requestService.splitFiles(torrent, files);
 finishService.origin = (torrent) => requestService.originFor(torrent);
+// damaged songs fetched again (song-replace.js); vault-raggae reads the new files' tags before their lyrics are looked up
+finishService.replacer = new SongReplacer({ compression, recycle, afterwards: (paths) => fetch(`${config.RAGGAE_URL}/v1/music/tracks/refresh`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Raggae-Project': 'vault-music' }, body: JSON.stringify({ paths }), signal: AbortSignal.timeout(60000) }) });
+finishService.replaceFor = (torrent) => requestService.replaceFor(torrent);
+finishService.onReplace = (torrent, result) => requestService.replaced(torrent, result);
 
 // Setup Swagger UI & OpenAPI Specification at /docs & /openapi.json
 setupSwagger(app);
@@ -127,8 +135,9 @@ const catalogJobs = new CatalogJobs({ libraryService, metadataService, compressi
 let importQueue = null;
 if (require.main === module && config.LIBRARY_MODE !== 'remote') {
     importQueue = new ImportQueue({ worker: new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() }),
-        busy: () => catalogJobs.running || !libraryService.lastScanTime, libraryService, file: config.IMPORT_QUEUE_PATH });
-    finishService.onImported = (files) => importQueue.add(files);
+        busy: () => catalogJobs.running || !libraryService.lastScanTime, libraryService, file: config.IMPORT_QUEUE_PATH,
+        gpuBusy: () => { try { return Date.now() - fs.statSync(config.GPU_LOCK_DIR).mtimeMs < 24 * 3600 * 1000; } catch (_) { return false; } } });
+    finishService.onImported = (files, how) => importQueue.add(files, how);
     setTimeout(() => importQueue.kick(), 60 * 1000).unref();          // what a restart left
 }
 apiRouter.use('/', createCatalogRouter(catalogJobs, { imports: importQueue }));

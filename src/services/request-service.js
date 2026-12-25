@@ -4,7 +4,8 @@
  *   { "kind": "album",  "artist": "NOFX", "album": "Punk in Drublic", "trackCount": 17 }
  *   { "kind": "track",  "artist": "Mac Miller", "title": "Dang!" }
  *   { "kind": "artist", "artist": "Bones" }
- *   optional: "mbid" (release group / recording / artist MBID, kept for the caller), "source" ("vault-raggae")
+ *   optional: "replace" (damaged library songs this download is for: song-replace.js; the route turns their ids into
+ *             paths), "mbid" (release group / recording / artist MBID, kept for the caller), "source" ("vault-raggae")
  *
  * Requests are grabbed without review, one at a time (each costs a few Jackett queries):
  *   - album:  findReleaseForAlbum (exact title + artist, seeders first when downloads are compressed);
@@ -40,6 +41,7 @@ const MAX_ADD_RETRIES = 3;
 const RETRYABLE = new Set(['not-found', 'failed', 'cancelled']);
 const POLL_MS = 30000;
 const METADATA_WAIT_MS = 20000;              // waited while adding; later, the poll trims the files when they come
+const REPLACE_TRIES = 4;                     // releases tried for damaged songs
 const RACE_SIZE = 2;
 const METADATA_STALL_MS = 15 * 60 * 1000;     // no metadata after this: replaced by a spare release
 const GIVE_UP_MS = 6 * 60 * 60 * 1000;        // no spare left and still no metadata after this: failed
@@ -99,6 +101,21 @@ class RequestService {
         fs.renameSync(tmp, this.storePath);
     }
 
+    /** `replace` of a body: library songs by id, with what the new copy must be. Returns { error } or { value }. */
+    static validateReplace(list, trackOf) {
+        if (!Array.isArray(list) || !list.length || list.length > 50) return { error: 'replace: 1 to 50 songs' };
+        const value = [];
+        for (const t of list) {
+            const track = t && trackOf(String(t.id || ''));
+            const title = String((t && t.title) || '').trim();
+            const length = Number(t && t.length);
+            if (!track) return { error: `replace: ${t && t.id} is not a song of this library` };
+            if (!title || !(length > 0)) return { error: 'replace: each song needs its title and length in seconds' };
+            value.push({ path: track.filePath, title, length, artist: t.artist ? String(t.artist) : null, album: t.album ? String(t.album) : null, mbid: t.mbid ? String(t.mbid) : null });
+        }
+        return { value };
+    }
+
     /** Checks a request body; returns { error } or { value } with the normalised request. */
     static validate(body) {
         const b = body || {};
@@ -128,6 +145,35 @@ class RequestService {
         const items = status ? this.requests.filter(r => r.status === status) : this.requests;
         const end = items.length - Math.max(0, offset);
         return end > 0 ? items.slice(Math.max(0, end - limit), end).reverse() : [];
+    }
+
+    /** The damaged songs a finished torrent's request is for ({ request, kind, targets: those not replaced yet }), or null. */
+    replaceFor(torrent) {
+        const r = torrent && this._requestOf(torrent);
+        return r && Array.isArray(r.replace) ? { request: r.id, kind: r.kind, targets: r.replace.filter(t => !t.done) } : null;
+    }
+
+    /**
+     * What became of them. Songs left: the release is deleted and kept out of the next search, REPLACE_TRIES times at
+     * most (true: searched again); after that the request fails and the damaged files stay as they are.
+     */
+    async replaced(torrent, { done, left }) {
+        const r = this._requestOf(torrent);
+        if (!r) return false;
+        for (const t of r.replace) {
+            if (done.some(d => d.path === t.path)) Object.assign(t, { done: true, reason: null });
+            else { const l = left.find(x => x.path === t.path); if (l) t.reason = l.reason; }
+        }
+        const rest = r.replace.filter(t => !t.done);
+        const said = `${r.replace.length - rest.length} of ${r.replace.length} damaged song(s) replaced`;
+        if (!rest.length) { this._set(r, { note: said }); return false; }
+        r.replaceTries = (r.replaceTries || 0) + 1;
+        if (r.replaceTries >= REPLACE_TRIES) {
+            this._set(r, { status: 'failed', note: `${said}; the others: ${[...new Set(rest.map(t => t.reason))].join('; ')}`.slice(0, 400) });
+            return false;
+        }
+        await this.triage(r.id, { action: 'reject', hash: torrent.hash, reason: `${said}; another release is looked for` });
+        return true;
     }
 
     count({ status = null } = {}) {
