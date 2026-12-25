@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Thu, 24 Dec 2026 22:21 (Claude Opus 5.6, laptop: step 5 of PLAN-FROM-THOUGHTS)
+Last updated: Thu, 24 Dec 2026 22:41 (Claude Opus 5.6, laptop: steps 1 to 5 of PLAN-FROM-THOUGHTS are live)
 
 ## Mandate
 
@@ -22,16 +22,16 @@ to the tailnet; port 8733).
   on each.
 - 1.44.0-1.46.0 (Thu 24 Dec 2026): the bugs of daily use (back, late search, sort, menus, artists shown one way), and
   imports matched, given lyrics and embedded by themselves. AGENTS.md has both.
-- The desktop app needs its installer (`npm run desktop:dist`, 0.33.0); the web app at `/app/` has them.
+- 1.47.0-1.50.0 (Thu 24 Dec 2026, live 22:39): any album opens, artist page; playlists, sidebar, queue, duplicates; Listen
+  Now cards and song rows; credits, lyrics files, word-by-word lyrics. AGENTS.md has a section on each.
+- Desktop installer 0.37.0 built on the PC (`desktop\dist\Vault-Music-Setup-0.37.0.exe`), not installed by us; the web app at
+  `/app/` has it all.
 
 ## In flight
 
-- The plan from michael's notes: steps 1 to 3 (1.44.0-1.48.0) live since Thu, 24 Dec 2026 22:13; step 4 (1.49.0, Listen Now
-  cards, song rows) and step 5 (1.50.0, credits, lyrics files, word by word) follow. Importing lyrics needs vault-raggae's
-  import routes; until they are live the button says so. The last installer comes after step 5.
+- Nothing. Steps 1 to 5 of the plan from michael's notes are done; 6 to 8 are not vault-music's or wait for michael.
 - Lyrics whose times belong to another version (107 songs) keep their words only: finding the right times, or making them
   from the audio, is vault-raggae's part and not built.
-- Steps 6 to 8 are not vault-music's or wait for michael.
 
 ## Next actions
 
