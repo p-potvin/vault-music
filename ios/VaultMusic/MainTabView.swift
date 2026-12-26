@@ -1,13 +1,18 @@
 import SwiftUI
 
 /// iOS 26: the Liquid Glass tab bar that shrinks as you scroll, the mini player riding above it as the tab bar's
-/// bottom accessory, Search as its own round button with the field at the bottom (Apple Music's layout). On iPad the
-/// tabs turn into a sidebar with the library's parts and the playlists.
+/// bottom accessory, Search as its own round button (Apple Music's layout). On iPad the tabs turn into a sidebar with the
+/// library's parts and the playlists. Those tabs exist on a wide iPad only: an iPhone's tab bar shows the first five tabs
+/// there are and puts the rest, Search among them, behind "More" (`defaultVisibility(.hidden, for: .tabBar)` does not
+/// keep them out of it).
 struct MainTabView: View {
     @Environment(Router.self) private var router
     @Environment(LibraryStore.self) private var library
     @Environment(Player.self) private var player
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Namespace private var playerNS
+
+    private var hasSidebar: Bool { DeviceKind.isPad && sizeClass == .regular }
 
     var body: some View {
         TabView(selection: tabSelection) {
@@ -22,43 +27,51 @@ struct MainTabView: View {
             }
             .defaultVisibility(.hidden, for: .sidebar)
 
-            TabSection("Library") {
-                Tab("Recently Added", systemImage: "clock", value: AppTab.recentlyAdded) {
+            if !hasSidebar {
+                Tab("Recents", systemImage: "clock.fill", value: AppTab.recentlyAdded) {
                     stack(.recentlyAdded) { RecentlyAddedView() }
                 }
-                .defaultVisibility(.hidden, for: .tabBar)
-                Tab("Artists", systemImage: "music.microphone", value: AppTab.artists) {
-                    stack(.artists) { ArtistsView() }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
-                Tab("Albums", systemImage: "square.stack", value: AppTab.albums) {
-                    stack(.albums) { AlbumsView() }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
-                Tab("Songs", systemImage: "music.note", value: AppTab.songs) {
-                    stack(.songs) { SongsView() }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
-                Tab("Favorite Songs", systemImage: "star", value: AppTab.favorites) {
-                    stack(.favorites) { FavoritesView() }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
-                Tab("Downloaded", systemImage: "arrow.down.circle", value: AppTab.downloaded) {
-                    stack(.downloaded) { DownloadedView() }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
             }
 
-            TabSection("Playlists") {
-                Tab("All Playlists", systemImage: "music.note.list", value: AppTab.playlists) {
-                    stack(.playlists) { PlaylistsView() }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
-                ForEach(library.playlists) { pl in
-                    Tab(pl.name, systemImage: "music.note.list", value: AppTab.playlist(pl.id)) {
-                        stack(.playlist(pl.id)) { PlaylistDetailView(playlistID: pl.id) }
+            if hasSidebar {
+                TabSection("Library") {
+                    Tab("Recents", systemImage: "clock", value: AppTab.recentlyAdded) {
+                        stack(.recentlyAdded) { RecentlyAddedView() }
                     }
                     .defaultVisibility(.hidden, for: .tabBar)
+                    Tab("Artists", systemImage: "music.microphone", value: AppTab.artists) {
+                        stack(.artists) { ArtistsView() }
+                    }
+                    .defaultVisibility(.hidden, for: .tabBar)
+                    Tab("Albums", systemImage: "square.stack", value: AppTab.albums) {
+                        stack(.albums) { AlbumsView() }
+                    }
+                    .defaultVisibility(.hidden, for: .tabBar)
+                    Tab("Songs", systemImage: "music.note", value: AppTab.songs) {
+                        stack(.songs) { SongsView() }
+                    }
+                    .defaultVisibility(.hidden, for: .tabBar)
+                    Tab("Favorite Songs", systemImage: "star", value: AppTab.favorites) {
+                        stack(.favorites) { FavoritesView() }
+                    }
+                    .defaultVisibility(.hidden, for: .tabBar)
+                    Tab("Downloaded", systemImage: "arrow.down.circle", value: AppTab.downloaded) {
+                        stack(.downloaded) { DownloadedView() }
+                    }
+                    .defaultVisibility(.hidden, for: .tabBar)
+                }
+
+                TabSection("Playlists") {
+                    Tab("All Playlists", systemImage: "music.note.list", value: AppTab.playlists) {
+                        stack(.playlists) { PlaylistsView() }
+                    }
+                    .defaultVisibility(.hidden, for: .tabBar)
+                    ForEach(library.playlists) { pl in
+                        Tab(pl.name, systemImage: "music.note.list", value: AppTab.playlist(pl.id)) {
+                            stack(.playlist(pl.id)) { PlaylistDetailView(playlistID: pl.id) }
+                        }
+                        .defaultVisibility(.hidden, for: .tabBar)
+                    }
                 }
             }
 
@@ -84,15 +97,21 @@ struct MainTabView: View {
         .sheet(item: releaseShown) { item in
             ReleaseSheet(item: item)
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: catalogReleaseShown) { r in
             CatalogReleaseSheet(release: r)
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: songInfoShown) { song in
             SongInfoSheet(song: song)
         }
         .overlay(alignment: .top) { ToastOverlay() }
+        .onChange(of: hasSidebar) { _, sidebar in
+            // a narrow iPad window has no Songs, Albums… tabs
+            if !sidebar, ![.home, .new, .library, .recentlyAdded, .search].contains(router.tab) { router.select(.library) }
+        }
     }
 
     private func stack<C: View>(_ tab: AppTab, @ViewBuilder _ content: () -> C) -> some View {
@@ -105,10 +124,7 @@ struct MainTabView: View {
     // MARK: - Bindings to the router
 
     private var tabSelection: Binding<AppTab> {
-        Binding(get: { router.tab }, set: { new in
-            if new == router.tab { router.popToRoot(new) }
-            router.tab = new
-        })
+        Binding(get: { router.tab }, set: { router.select($0) })
     }
     private var nowPlayingShown: Binding<Bool> { Binding(get: { router.nowPlaying }, set: { router.nowPlaying = $0 }) }
     private var settingsShown: Binding<Bool> { Binding(get: { router.showSettings }, set: { router.showSettings = $0 }) }

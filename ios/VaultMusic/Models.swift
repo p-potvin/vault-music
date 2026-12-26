@@ -43,6 +43,10 @@ extension KeyedDecodingContainer where K == AnyKey {
         return false
     }
 
+    func songs(_ key: String) -> [Song] {
+        (try? decodeIfPresent([Song].self, forKey: AnyKey(key))) ?? []
+    }
+
     func strings(_ key: String) -> [String] {
         (try? decodeIfPresent([String].self, forKey: AnyKey(key))) ?? []
     }
@@ -85,6 +89,8 @@ struct Song: Identifiable, Hashable, Codable {
     var artistMbid: String?
     /// A song of a taste page or a playlist that is not in the library (shown greyed out, with Request).
     var missing: Bool = false
+    /// In the user's own library (1.54.0's `?mine=1`); false: on the server only. nil: a server from before.
+    var mine: Bool?
 
     init(id: String, path: String = "", title: String, artist: String, album: String) {
         self.id = id
@@ -124,6 +130,7 @@ struct Song: Identifiable, Hashable, Codable {
         releaseMbid = c.str("release_mbid")
         artistMbid = c.str("artist_mbid")
         missing = c.bool("missing")
+        mine = try? c.decodeIfPresent(Bool.self, forKey: AnyKey("mine"))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -134,10 +141,10 @@ struct Song: Identifiable, Hashable, Codable {
         c.put(bitrate, "bitrate"); c.put(sampleRate, "sample_rate"); c.put(size, "size"); c.put(mtime, "mtime")
         c.put(vwId, "vw_id"); c.put(origin, "origin"); c.put(instrumental, "instrumental"); c.put(coverUrl, "coverUrl")
         c.put(src, "src"); c.put(recordingMbid, "recording_mbid"); c.put(releaseMbid, "release_mbid")
-        c.put(artistMbid, "artist_mbid"); c.put(missing, "missing")
+        c.put(artistMbid, "artist_mbid"); c.put(missing, "missing"); c.put(mine, "mine")
     }
 
-    static func == (a: Song, b: Song) -> Bool { a.id == b.id && a.missing == b.missing }
+    static func == (a: Song, b: Song) -> Bool { a.id == b.id && a.missing == b.missing && a.mine == b.mine }
     func hash(into h: inout Hasher) { h.combine(id) }
 
     var displayAlbumArtist: String { albumArtist ?? artist }
@@ -154,21 +161,27 @@ struct Song: Identifiable, Hashable, Codable {
 
     var albumKey: String { albumId ?? "\(NameKey.of(displayAlbumArtist))|\(NameKey.of(album))" }
 
-    /// Songs on disk that are not the operator's (pipeline-record origins): an extra, or a song fetched for the
-    /// taste pages. Greyed out, with Keep (desktop tracks.js NOT_MINE).
+    /// Songs on the server that are not in the user's library: they play, greyed out, with Add to Library (desktop
+    /// tracks.js NOT_MINE). The origin (pipeline-record) says why they are there.
     var notMine: NotMine? {
-        guard !missing else { return nil }
+        guard !missing, mine != true else { return nil }
         switch origin {
         case "catalog_requested": return .extra
         case "tastes_build_requested": return .tastePages
-        default: return nil
+        default: return mine == false ? .other : nil
         }
     }
 
     enum NotMine {
-        case extra, tastePages
-        var icon: String { self == .extra ? "shippingbox" : "sparkles" }
-        var why: String { self == .extra ? "Came with another download" : "Fetched for your taste pages" }
+        case extra, tastePages, other
+        var icon: String { self == .tastePages ? "sparkles" : "shippingbox" }
+        var why: String {
+            switch self {
+            case .extra: return "Came with another download"
+            case .tastePages: return "Fetched for your taste pages"
+            case .other: return "On the server, not in your library"
+            }
+        }
     }
 
     var fileExtension: String {
@@ -215,7 +228,7 @@ struct Album: Identifiable, Hashable {
     /// The songs' own pictures, for when the album folder has no cover.
     var fallbackArtworkPath: String? { songs.first(where: { $0.coverUrl != nil })?.coverUrl }
 
-    static func == (a: Album, b: Album) -> Bool { a.id == b.id && a.songs.count == b.songs.count }
+    static func == (a: Album, b: Album) -> Bool { a.id == b.id && a.songs == b.songs }
     func hash(into h: inout Hasher) { h.combine(id) }
 }
 
@@ -239,6 +252,7 @@ struct Playlist: Identifiable, Hashable, Decodable {
     var trackIds: [String]
     var ownerName: String?
     var ownerDeviceId: String?
+    var createdAt: Date?
     var updatedAt: Double?
 
     init(from decoder: Decoder) throws {
@@ -248,6 +262,7 @@ struct Playlist: Identifiable, Hashable, Decodable {
         trackIds = c.strings("trackIds")
         ownerName = c.str("ownerName")
         ownerDeviceId = c.str("ownerDeviceId")
+        createdAt = c.dbl("createdAt").map { Date(timeIntervalSince1970: $0 / 1000) }
         updatedAt = c.dbl("updatedAt")
     }
 }
@@ -276,11 +291,14 @@ enum TastePage: String, CaseIterable, Identifiable {
 struct TasteView: Decodable {
     var sections: [TasteSection]
     var remote: Bool
+    /// The songs it names that are on the server but not in the user's library.
+    var here: [Song]
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
         sections = (try? c.decodeIfPresent([TasteSection].self, forKey: AnyKey("sections"))) ?? []
         remote = c.bool("remote")
+        here = c.songs("here")
     }
 }
 
@@ -432,6 +450,15 @@ struct CatalogRelease: Decodable, Identifiable, Hashable {
     var mbid: String?
     var id: String { mbid ?? "\(artist)|\(title)" }
 
+    init(title: String, artist: String, year: Int? = nil, cover: String? = nil, mbid: String? = nil) {
+        self.title = title
+        self.artist = artist
+        self.year = year
+        self.genres = []
+        self.cover = cover
+        self.mbid = mbid
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
         title = c.str("title") ?? "?"
@@ -449,6 +476,74 @@ struct CatalogRelease: Decodable, Identifiable, Hashable {
         if let cover, !cover.isEmpty { return URL(string: cover) }
         if let mbid { return URL(string: "https://coverartarchive.org/release/\(mbid)/front-500") }
         return nil
+    }
+}
+
+/// What `/api/v1/search/catalog` answers; `here`: the songs of its releases that are on the server.
+struct CatalogAnswer: Decodable {
+    var results: [CatalogRelease]
+    var here: [Song]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        results = (try? c.decodeIfPresent([CatalogRelease].self, forKey: AnyKey("results"))) ?? []
+        here = c.songs("here")
+    }
+}
+
+/// What the lyrics and sound searches answer: songs of the server by vw_id.
+struct SongHits: Decodable {
+    struct Hit: Decodable {
+        var vwId: String?
+        init(from decoder: Decoder) throws { vwId = try decoder.container(keyedBy: AnyKey.self).str("vw_id") }
+    }
+    var hits: [Hit]
+    var here: [Song]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        hits = (try? c.decodeIfPresent([Hit].self, forKey: AnyKey("hits"))) ?? []
+        here = c.songs("here")
+    }
+}
+
+/// An album's whole song list (`POST /api/v1/album-tracks`): MusicBrainz's, each with the server's copy when there is one.
+struct AlbumTrackList: Decodable {
+    struct Track: Decodable {
+        var id: String?
+        var disc: Int?
+        var number: Int?
+        var title: String
+        var artist: String?
+        var length: Double?
+        var recordingMbid: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: AnyKey.self)
+            id = c.str("id")
+            disc = c.int("disc")
+            number = c.int("n")
+            title = c.str("title") ?? ""
+            artist = c.str("artist")
+            length = c.dbl("length")
+            recordingMbid = c.str("recording_mbid")
+        }
+    }
+    var title: String?
+    var artist: String?
+    var releaseGroup: String?
+    var tracks: [Track]
+    var here: [Song]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        tracks = (try? c.decodeIfPresent([Track].self, forKey: AnyKey("tracks"))) ?? []
+        here = c.songs("here")
+        if let a = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("album")) {
+            title = a.str("title")
+            artist = a.str("artist")
+            releaseGroup = a.str("rg_mbid")
+        }
     }
 }
 

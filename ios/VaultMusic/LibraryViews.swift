@@ -2,17 +2,21 @@ import SwiftUI
 
 // MARK: - Library (Apple Music's Library tab)
 
+/// Its parts, then the albums added last. A scroll view and not a list: every link inside one list row opens at once.
+/// The bar over it holds the account button only; the title scrolls away with the page.
 struct LibraryHomeView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(DownloadStore.self) private var downloads
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        List {
-            OfflineBanner()
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets())
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Library").font(.largeTitle.bold())
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
+                    .accessibilityAddTraits(.isHeader)
+                OfflineBanner()
                 row("Playlists", "music.note.list", .playlists, count: library.playlists.count)
                 row("Artists", "music.microphone", .artists, count: library.artists.count)
                 row("Albums", "square.stack", .albums, count: library.albums.count)
@@ -20,43 +24,30 @@ struct LibraryHomeView: View {
                 row("Favorite Songs", "star", .favorites, count: library.favoritePaths.count)
                 row("Downloaded", "arrow.down.circle", .downloaded, count: downloads.saved.count)
                 row("Requests", "icloud.and.arrow.down", .requests, count: nil)
-            }
-            .listRowBackground(Color.clear)
 
-            if !library.recentlyAdded.isEmpty {
-                Section {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: sizeClass == .regular ? 170 : 150), spacing: 16, alignment: .top)], spacing: 20) {
-                        ForEach(library.recentlyAdded.prefix(sizeClass == .regular ? 24 : 12)) { album in
-                            AlbumCard(album: album)
-                        }
+                if !library.recentlyAdded.isEmpty {
+                    ShelfHeader(title: "Recents", route: .recentlyAdded)
+                        .padding(.top, 26)
+                        .padding(.bottom, 12)
+                    LazyVGrid(columns: CardMetrics(sizeClass: sizeClass).columns, spacing: 22) {
+                        ForEach(library.recentlyAdded.prefix(sizeClass == .regular ? 24 : 12)) { AlbumCard(album: $0) }
                     }
-                    .padding(.vertical, 8)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                } header: {
-                    NavigationLink(value: Route.recentlyAdded) {
-                        HStack(spacing: 4) {
-                            Text("Recently Added").font(.title2.bold()).foregroundStyle(.primary)
-                            Image(systemName: "chevron.right").font(.headline.bold()).foregroundStyle(.secondary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .textCase(nil)
+                    .padding(.horizontal, 20)
+                }
+
+                if case .failed(let why) = library.phase {
+                    EmptyState(title: "Library unavailable", systemImage: "wifi.slash", message: why)
+                } else if library.phase == .loading && library.songs.isEmpty {
+                    ProgressView("Loading the library…").frame(maxWidth: .infinity).padding(40)
                 }
             }
-
-            if case .failed(let why) = library.phase {
-                EmptyState(title: "Library unavailable", systemImage: "wifi.slash", message: why)
-                    .listRowBackground(Color.clear)
-            } else if library.phase == .loading && library.songs.isEmpty {
-                HStack { Spacer(); ProgressView("Loading the library…"); Spacer() }
-                    .padding(40).listRowBackground(Color.clear)
-            }
+            .padding(.bottom, 24)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .scrollIndicators(.hidden)
+        .scrollEdgeEffectHidden(true, for: .top)
         .background(AppBackground())
-        .navigationTitle("Library")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { AccountButton() }
         }
@@ -65,19 +56,26 @@ struct LibraryHomeView: View {
 
     private func row(_ title: String, _ icon: String, _ route: Route, count: Int?) -> some View {
         NavigationLink(value: route) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 30)
-                Text(title).font(.title3)
-                Spacer()
-                if let count, count > 0 {
-                    Text("\(count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                HStack(spacing: 14) {
+                    Image(systemName: icon)
+                        .font(.title3)
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 30)
+                    Text(title).font(.title3)
+                    Spacer()
+                    if let count, count > 0 {
+                        Text("\(count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
+                .padding(.vertical, 13)
+                Divider().padding(.leading, 44)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 20)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -194,7 +192,7 @@ struct RecentlyAddedView: View {
             .padding(20)
         }
         .background(AppBackground())
-        .navigationTitle("Recently Added")
+        .navigationTitle("Recents")
     }
 }
 
@@ -256,10 +254,12 @@ struct FavoritesView: View {
 
 struct DownloadedView: View {
     @Environment(DownloadStore.self) private var downloads
+    @Environment(LibraryStore.self) private var library
     @State private var confirmRemove = false
 
     var body: some View {
-        let songs = downloads.songs
+        // as the library has them now (one kept since is the user's own)
+        let songs = downloads.songs.map { library.song(id: $0.id) ?? $0 }
         List {
             if !songs.isEmpty {
                 PlayShuffleButtons(songs: songs, context: .downloads, name: "Downloaded")
@@ -296,35 +296,11 @@ struct DownloadedView: View {
     }
 }
 
-struct GenreView: View {
-    let genre: String
-    @Environment(LibraryStore.self) private var library
-    @Environment(\.horizontalSizeClass) private var sizeClass
-
-    var body: some View {
-        let albums = library.albums.filter { ($0.genre ?? "").localizedCaseInsensitiveCompare(genre) == .orderedSame }
-        let songs = albums.flatMap(\.songs)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                PlayShuffleButtons(songs: songs, context: .library, name: genre).padding(.horizontal, 20)
-                LazyVGrid(columns: CardMetrics(sizeClass: sizeClass).columns, spacing: 22) {
-                    ForEach(albums) { AlbumCard(album: $0) }
-                }
-                .padding(.horizontal, 20)
-            }
-            .padding(.vertical, 12)
-        }
-        .background(AppBackground())
-        .navigationTitle(genre)
-    }
-}
-
 // MARK: - An album
 
 struct AlbumDetailView: View {
     let albumID: String
     @Environment(LibraryStore.self) private var library
-    @Environment(DownloadStore.self) private var downloads
     @Environment(Router.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -337,8 +313,8 @@ struct AlbumDetailView: View {
     }
 
     private func content(_ album: Album) -> some View {
-        let discs = Set(album.songs.compactMap(\.disc)).count > 1
-        let allSaved = album.songs.allSatisfy { downloads.isSaved($0) }
+        let rows = library.rows(of: album)
+        let discs = Set(rows.compactMap(\.disc)).count > 1
         return List {
             VStack(spacing: 16) {
                 ArtworkView(path: album.artworkPath, fallbackPath: album.fallbackArtworkPath, name: album.title, cornerRadius: 12, shadow: true)
@@ -347,7 +323,7 @@ struct AlbumDetailView: View {
                 VStack(spacing: 4) {
                     Text(album.title).font(.title2.bold()).multilineTextAlignment(.center)
                     Button {
-                        if let a = library.artist(named: album.artist) { router.go(.artist(a.id)) }
+                        router.go(library.artistRoute(album.artist))
                     } label: {
                         Text(album.artist).font(.title3).foregroundStyle(Theme.accent)
                     }
@@ -358,7 +334,7 @@ struct AlbumDetailView: View {
                         Text(q).font(.caption2.monospaced()).foregroundStyle(.secondary)
                     }
                 }
-                PlayShuffleButtons(songs: album.songs, context: .album, name: album.title)
+                ShuffleAddButtons(songs: rows, context: .album, name: album.title, album: album)
                     .frame(maxWidth: 420)
             }
             .frame(maxWidth: .infinity)
@@ -367,7 +343,7 @@ struct AlbumDetailView: View {
             .padding(.bottom, 6)
 
             if discs {
-                let byDisc = Dictionary(grouping: album.songs, by: { $0.disc ?? 1 })
+                let byDisc = Dictionary(grouping: rows, by: { $0.disc ?? 1 })
                 ForEach(byDisc.keys.sorted(), id: \.self) { d in
                     Section {
                         SongList(songs: byDisc[d] ?? [], context: .album, name: album.title, numbered: true)
@@ -376,7 +352,7 @@ struct AlbumDetailView: View {
                     }
                 }
             } else {
-                SongList(songs: album.songs, context: .album, name: album.title, numbered: true)
+                SongList(songs: rows, context: .album, name: album.title, numbered: true)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -404,14 +380,10 @@ struct AlbumDetailView: View {
         .scrollContentBackground(.hidden)
         .background(AppBackground())
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: library.hasTracks(of: album)) { await library.loadTracks(of: album) }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    if allSaved { downloads.remove(album.songs) } else { downloads.download(album.songs) }
-                } label: {
-                    Image(systemName: allSaved ? "arrow.down.circle.fill" : "arrow.down.circle")
-                }
-                .accessibilityLabel(allSaved ? "Remove Download" : "Download")
+                DownloadButton(songs: album.songs)
                 Menu { AlbumMenuItems(songs: album.songs, album: album, name: album.title) } label: { Image(systemName: "ellipsis") }
             }
         }
@@ -620,6 +592,7 @@ struct PlaylistDetailView: View {
 
     private func content(_ pl: Playlist) -> some View {
         let songs = library.songs(of: pl)
+        let saved = !songs.isEmpty && songs.allSatisfy { downloads.isSaved($0) }
         return List {
             VStack(spacing: 14) {
                 PlaylistCover(playlist: pl, cornerRadius: 12)
@@ -627,9 +600,11 @@ struct PlaylistDetailView: View {
                     .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
                 VStack(spacing: 4) {
                     Text(pl.name).font(.title2.bold()).multilineTextAlignment(.center)
-                    if let owner = pl.ownerName { Text(owner).font(.title3).foregroundStyle(Theme.accent) }
+                    if let made = pl.createdAt {
+                        Text("Created \(made.formatted(date: .long, time: .omitted))").font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
-                PlayShuffleButtons(songs: songs, context: .playlist, name: pl.name).frame(maxWidth: 420)
+                ShuffleAddButtons(songs: songs, context: .playlist, name: pl.name).frame(maxWidth: 420)
             }
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
@@ -663,12 +638,18 @@ struct PlaylistDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button(editMode.isEditing ? "Done" : "Edit") {
-                    withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                // Download until the songs are on the phone, then Edit (which is in the menu meanwhile)
+                if editMode.isEditing || saved || songs.isEmpty {
+                    Button(editMode.isEditing ? "Done" : "Edit", action: toggleEditing)
+                } else {
+                    DownloadButton(songs: songs)
                 }
                 Menu {
                     AlbumMenuItems(songs: songs, context: .playlist, name: pl.name)
                     Section {
+                        if !saved, !editMode.isEditing {
+                            Button(action: toggleEditing) { Label("Edit Playlist", systemImage: "slider.horizontal.3") }
+                        }
                         Button { newName = pl.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                         Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Playlist", systemImage: "trash") }
                     }
@@ -692,6 +673,10 @@ struct PlaylistDetailView: View {
                 }
             }
         }
+    }
+
+    private func toggleEditing() {
+        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
     }
 }
 

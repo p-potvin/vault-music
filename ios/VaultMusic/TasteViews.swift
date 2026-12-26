@@ -26,6 +26,7 @@ final class TasteStore {
         defer { loading.remove(page) }
         do {
             let v = try await API.shared.get(TasteView.self, "/api/v1/taste/pages/\(page.rawValue)/view", timeout: 60)
+            LibraryStore.current?.adopt(v.here)
             views[page] = v
             errors[page] = nil
             loadedAt[page] = Date()
@@ -77,7 +78,7 @@ struct HomeView: View {
 
                 if !library.recentlyAdded.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        ShelfHeader(title: "Recently Added", route: .recentlyAdded)
+                        ShelfHeader(title: "Recents", route: .recentlyAdded)
                         Shelf(items: Array(library.recentlyAdded.prefix(20))) { album in
                             AlbumCard(album: album, width: m.shelf)
                         }
@@ -266,11 +267,13 @@ struct TasteCard: View {
         } else if let album = library.libraryAlbum(for: item) {
             ArtworkView(path: album.artworkPath, fallbackPath: album.fallbackArtworkPath, name: album.title, cornerRadius: 12)
                 .overlay(alignment: .topTrailing) {
-                    Image(systemName: "checkmark.circle.fill")
+                    // a check: in the library; a play sign: on the server only
+                    let mine = library.isMine(album)
+                    Image(systemName: mine ? "checkmark.circle.fill" : "play.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(.white, Theme.accent)
+                        .foregroundStyle(.white, mine ? Theme.accent : Theme.raised)
                         .padding(6)
-                        .accessibilityLabel("In the library")
+                        .accessibilityLabel(mine ? "In the library" : "On the server")
                 }
         } else {
             ArtworkView(path: item.coverPath, name: title, cornerRadius: 12)
@@ -381,7 +384,7 @@ struct TastePlaylistView: View {
                         Text("\(list.count - here.count) of \(list.count) songs are being fetched").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                PlayShuffleButtons(songs: here, context: .taste(page), name: item.title ?? page.title)
+                ShuffleAddButtons(songs: list, context: .taste(page), name: item.title ?? page.title).frame(maxWidth: 420)
             }
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
@@ -399,7 +402,8 @@ struct TastePlaylistView: View {
         .background(AppBackground())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                DownloadButton(songs: here)
                 Menu { TastePlaylistMenu(item: item, page: page) } label: { Image(systemName: "ellipsis") }
             }
         }
@@ -411,116 +415,118 @@ struct TastePlaylistView: View {
 struct ReleaseSheet: View {
     let item: TasteItem
     @Environment(LibraryStore.self) private var library
-    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    ArtworkView(path: item.coverPath, name: item.squareTitle ?? "", cornerRadius: 14, shadow: true)
-                        .frame(width: 240)
-                        .padding(.top, 8)
-                    VStack(spacing: 4) {
-                        Text(item.squareTitle ?? "Untitled").font(.title2.bold()).multilineTextAlignment(.center)
-                        Text(item.artist ?? "").font(.title3).foregroundStyle(Theme.accent)
-                        Text([item.type?.capitalized, item.date.map { String($0.prefix(4)) }].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal)
-
-                    if let album = library.libraryAlbum(for: item) {
-                        Button {
-                            dismiss()
-                            router.go(.album(album.id))
-                        } label: {
-                            Label("Open in Your Library", systemImage: "square.stack").frame(maxWidth: .infinity).padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.large)
-                        .padding(.horizontal, 24)
-                    } else {
-                        Button {
-                            Task {
-                                await library.request(kind: "album", artist: item.artist ?? "", album: item.squareTitle)
-                                dismiss()
-                            }
-                        } label: {
-                            Label("Request Album", systemImage: "icloud.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.large)
-                        .padding(.horizontal, 24)
-                    }
-
-                    GlassEffectContainer {
-                        HStack(spacing: 10) {
-                            Button { library.notForMe(item.asMissingSong, target: "album"); dismiss() } label: {
-                                Label("Not for Me", systemImage: "hand.thumbsdown").frame(maxWidth: .infinity)
-                            }
-                            if let mbid = item.releaseMbid, let url = URL(string: "https://musicbrainz.org/release/\(mbid)") {
-                                Link(destination: url) { Label("MusicBrainz", systemImage: "safari").frame(maxWidth: .infinity) }
-                            }
-                        }
-                        .buttonStyle(.glass)
-                    }
-                    .padding(.horizontal, 24)
-                }
-                .padding(.bottom, 24)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
-                }
-            }
-        }
+        ReleaseCard(title: item.squareTitle ?? "Untitled", artist: item.artist ?? "",
+                    detail: [item.type?.capitalized, item.date.map { String($0.prefix(4)) }].compactMap { $0 }.joined(separator: " · "),
+                    cover: item.coverPath, mbid: item.releaseMbid, album: library.libraryAlbum(for: item),
+                    notForMe: { library.notForMe(item.asMissingSong, target: "album"); dismiss() })
     }
 }
 
 struct CatalogReleaseSheet: View {
     let release: CatalogRelease
     @Environment(LibraryStore.self) private var library
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        ReleaseCard(title: release.title, artist: release.artist,
+                    detail: ([release.year.map(String.init)] + release.genres.prefix(3).map { Optional($0) }).compactMap { $0 }.joined(separator: " · "),
+                    cover: release.coverURL?.absoluteString, mbid: release.mbid, album: library.album(titled: release.title, by: release.artist))
+    }
+}
+
+/// The card that comes up from the bottom for a release. Everything fits in its half height: the cover takes the room the
+/// words and the buttons leave, and grows when the card is pulled up. Request (or Open) takes the row, Not for Me its end.
+struct ReleaseCard: View {
+    let title: String
+    let artist: String
+    let detail: String
+    let cover: String?
+    var mbid: String? = nil
+    var album: Album? = nil
+    var notForMe: (() -> Void)? = nil
+    @Environment(LibraryStore.self) private var library
+    @Environment(Router.self) private var router
+    @Environment(\.dismiss) private var dismiss
+
+    /// The height of everything but the cover: the room above it, two lines of title, artist, detail, the buttons.
+    private let rest: CGFloat = 244
+
+    var body: some View {
+        GeometryReader { g in
+            let side = min(240, max(96, g.size.height - rest))
             ScrollView {
-                VStack(spacing: 18) {
-                    ArtworkView(path: release.coverURL?.absoluteString, name: release.title, cornerRadius: 14, shadow: true)
-                        .frame(width: 240)
-                        .padding(.top, 8)
-                    VStack(spacing: 4) {
-                        Text(release.title).font(.title2.bold()).multilineTextAlignment(.center)
-                        Text(release.artist).font(.title3).foregroundStyle(Theme.accent)
-                        Text(([release.year.map(String.init)] + release.genres.prefix(3).map { Optional($0) }).compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(.secondary)
+                VStack(spacing: 14) {
+                    ArtworkView(path: cover, name: title, cornerRadius: 12, shadow: true)
+                        .frame(width: side, height: side)
+                    VStack(spacing: 2) {
+                        Text(title).font(.title3.bold()).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                        Text(artist).font(.body).foregroundStyle(Theme.accent).lineLimit(1)
+                        Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .padding(.horizontal)
-                    Button {
-                        Task {
-                            await library.request(kind: "album", artist: release.artist, album: release.title)
-                            dismiss()
-                        }
-                    } label: {
-                        Label("Request Album", systemImage: "icloud.and.arrow.down").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.large)
-                    .padding(.horizontal, 24)
-                    if let mbid = release.mbid, let url = URL(string: "https://musicbrainz.org/release/\(mbid)") {
-                        Link(destination: url) { Label("Open in MusicBrainz", systemImage: "safari") }
-                            .buttonStyle(.glass)
-                    }
+                    buttons.frame(maxWidth: 420)
                 }
-                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .padding(.top, 30)
+                .padding(.bottom, 14)
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
-                }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button { dismiss() } label: { corner("xmark") }
+                .accessibilityLabel("Close")
+                .modifier(CornerButton())
+        }
+        .overlay(alignment: .topLeading) {
+            if let mbid, let url = URL(string: "https://musicbrainz.org/release/\(mbid)") {
+                Link(destination: url) { corner("safari") }
+                    .accessibilityLabel("Open in MusicBrainz")
+                    .modifier(CornerButton())
             }
         }
+    }
+
+    private func corner(_ icon: String) -> some View {
+        Image(systemName: icon).font(.body.weight(.semibold)).frame(width: 24, height: 24)
+    }
+
+    private struct CornerButton: ViewModifier {
+        func body(content: Content) -> some View {
+            content.buttonStyle(.glass).buttonBorderShape(.circle).padding(16)
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 10) {
+            if let album {
+                Button {
+                    dismiss()
+                    router.go(.album(album.id))
+                } label: { face(library.isMine(album) ? "Open in Your Library" : "Open Album", "square.stack") }
+                .buttonStyle(.glassProminent)
+            } else {
+                Button {
+                    Task {
+                        await library.request(kind: "album", artist: artist, album: title)
+                        dismiss()
+                    }
+                } label: { face("Request Album", "icloud.and.arrow.down") }
+                .buttonStyle(.glassProminent)
+            }
+            if let notForMe {
+                Button(action: notForMe) {
+                    Image(systemName: "hand.thumbsdown").frame(width: 26, height: 30)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Not for Me")
+            }
+        }
+        .controlSize(.large)
+    }
+
+    private func face(_ text: String, _ icon: String) -> some View {
+        Label(text, systemImage: icon).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity).frame(height: 30)
     }
 }

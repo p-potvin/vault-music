@@ -566,9 +566,12 @@ class RequestService {
      * request goes on as usual). Track: same artist and title; album: same artist and album. Artist requests are not
      * matched (a whole discography is never "already here").
      */
-    promoteInLibrary(value, libraryService, { setOrigin = require('./pipeline-record').setOrigin, ORIGINS = require('./pipeline-record').ORIGINS } = {}) {
-        const origin = RequestService.originOf(value.source);
-        const matches = this.inLibrary(value, libraryService);
+    promoteInLibrary(value, libraryService, deps) {
+        return this.promote(this.inLibrary(value, libraryService), RequestService.originOf(value.source), deps);
+    }
+
+    /** Gives `matches` the origin where theirs is weaker; the ones changed. */
+    promote(matches, origin, { setOrigin = require('./pipeline-record').setOrigin, ORIGINS = require('./pipeline-record').ORIGINS } = {}) {
         const weaker = matches.filter(t => ORIGINS.indexOf(t.origin || 'user_requested') > ORIGINS.indexOf(origin));
         const promoted = [];
         for (const t of weaker) {

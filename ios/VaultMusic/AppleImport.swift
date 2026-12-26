@@ -294,7 +294,7 @@ struct ApplePlaylistView: View {
                 VStack(spacing: 14) {
                     Text(pl.name).font(.title2.bold()).multilineTextAlignment(.center)
                     Text("Apple Music · \(here.count) of \(songs.count) songs in the library").font(.subheadline).foregroundStyle(.secondary)
-                    PlayShuffleButtons(songs: here, context: .playlist, name: pl.name).frame(maxWidth: 420)
+                    ShuffleAddButtons(songs: songs, context: .playlist, name: pl.name).frame(maxWidth: 420)
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
@@ -305,6 +305,9 @@ struct ApplePlaylistView: View {
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { DownloadButton(songs: here) }
+            }
         } else {
             EmptyState(title: "Playlist not found", systemImage: "music.note.list")
         }

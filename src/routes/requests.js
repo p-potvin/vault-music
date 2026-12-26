@@ -47,6 +47,20 @@ function createRequestsRouter({ requestService, finishService, compression, clea
     });
 
     /**
+     * Songs that are here become the caller's (Keep, Add to Library): { ids: [track ids] } -> { kept: [ids] }. By id, so
+     * nothing is ever downloaded, and an album or a playlist is one request. Someone else's: the owner's marks stay.
+     */
+    router.post('/requests/keep', tailnetOnly, (req, res) => {
+        const ids = Array.isArray(req.body && req.body.ids) ? [...new Set(req.body.ids.filter(i => typeof i === 'string'))].slice(0, 5000) : [];
+        if (!ids.length) return res.status(400).json({ error: 'ids: the songs to keep' });
+        const tracks = ids.map(id => libraryService && libraryService.getTrack(id)).filter(t => t && !t.remote && t.filePath);
+        const other = people && people.other(req);
+        if (other) for (const t of tracks) people.ask(other, { kind: 'track', artist: t.artist, title: t.title });
+        else requestService.promote(tracks, 'user_requested');
+        return res.json({ kept: tracks.map(t => t.id) });
+    });
+
+    /**
      * An artist's studio albums in the MusicBrainz reference (what a "whole artist" request would queue), so the app
      * can let the operator pick which (Tue 01 Dec 2026): ?artist=NOFX -> { albums: [{ gid, name, year }] }.
      */

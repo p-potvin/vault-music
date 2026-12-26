@@ -228,9 +228,7 @@ struct NowPlayingView: View {
     }
 
     private func goToArtist(_ song: Song) {
-        if let a = library.artist(named: song.displayAlbumArtist) ?? library.artist(named: song.artist) {
-            router.go(.artist(a.id))
-        }
+        router.go(library.artistRoute(library.artist(named: song.displayAlbumArtist)?.name ?? song.artist))
     }
 
     private func loadLyrics() async {

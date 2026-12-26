@@ -118,6 +118,17 @@ const { localize } = require('../desktop/src/library');
     assert.strictEqual(JSON.stringify(tracks.map(t => t.origin)), origins, 'no origin mark was changed');
     assert.ok(tracks.every(t => fs.existsSync(t.filePath)), 'no file was touched');
 
+    // Keep: by id, nothing downloaded; a person's own list, or the owner's mark
+    const queued = added.length;
+    assert.deepStrictEqual(await guest('/requests/keep', { ids: ['mate', 'nowhere'] }), { kept: ['mate'] });
+    assert.deepStrictEqual(ids((await guest('/app/library?mine=1')).items), ['mate', 'taste']);
+    assert.strictEqual(by.mate.origin, 'tastes_build_requested');
+    assert.deepStrictEqual(await owner('/requests/keep', { ids: ['mate', 'taste', 'asked'] }), { kept: ['mate', 'taste', 'asked'] });
+    assert.ok(['mate', 'taste'].every(id => by[id].origin === 'user_requested'));
+    assert.ok(ids((await owner('/app/library?mine=1')).items).includes('mate'));
+    assert.ok((await owner('/requests/keep', { ids: [] })).error);
+    assert.strictEqual(added.length, queued, 'nothing is queued');
+
     // compressed when large and the caller takes it, the same JSON either way
     const raw = (accept) => new Promise((resolve, reject) => http.get(`${base}/big`, { headers: accept ? { 'accept-encoding': accept } : {} }, (res) => {
         let n = 0; res.on('data', d => { n += d.length; }); res.on('end', () => resolve([res.headers['content-encoding'], n]));
