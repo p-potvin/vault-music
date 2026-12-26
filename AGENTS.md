@@ -174,7 +174,9 @@ greencloud nginx at `https://music.vaultwares.ca` and the tailnet at
   `noLyrics`); "problems only" shows failures and issues. API calls are split: `musicbrainz` (musicbrainz.org
   requests), `lrclib` (lookups LRCLIB answered), `covers` (cover downloads, through vault-raggae's kept covers).
 - The installer: `npm run desktop:dist` (root) or `npm run dist` in `desktop/`; it is written to
-  `desktop/dist/Vault-Music-Setup-<version>.exe`.
+  `desktop/dist/Vault-Music-Setup-<version>.exe`, signed as "VaultWares". Each build takes the next third number
+  (`desktop/package.json` is not rewritten) and removes the installers before it: `desktop/scripts/build-installer.cjs`,
+  the same file in every VaultWares Electron app.
 - The album folder writing (cover, album.nfo / artist.nfo, album.json) is `MetadataService.writeAlbum`, shared with
   `populateLibrary` (`POST /api/v1/metadata/populate`, kept for the web UI and the post-download tagging).
 

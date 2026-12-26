@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 26 Dec 2026 03:37 (Claude Opus 5.6: iOS 1.2.0, 1.55.0)
+Last updated: Sat, 26 Dec 2026 04:18 (Claude Opus 5.6: signed installer, 1.55.1)
 
 ## Mandate
 
@@ -31,7 +31,7 @@ to the tailnet; port 8733).
   `POST /api/v1/requests/keep`.
 - 1.54.0 (Sat 26 Dec 2026): apps load the user's own songs (7,534 of 14,814) with their plays in one 745 KB answer; it was
   11 MB, then 38 requests for the plays. AGENTS.md has a section on it.
-- Desktop installer 0.39.0 built on the PC (`desktop\dist\Vault-Music-Setup-0.39.0.exe`), not installed by us; the web app at
+- Desktop installer 0.40.1 built on the PC, signed (`desktop\dist\Vault-Music-Setup-0.40.1.exe`), not installed by us; the web app at
   `/app/` has it all.
 
 ## In flight

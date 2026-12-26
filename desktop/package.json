@@ -6,8 +6,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis",
-    "dist:dir": "electron-builder --win dir"
+    "dist": "node scripts/build-installer.cjs",
+    "dist:dir": "node scripts/build-installer.cjs --dir"
   },
   "author": "VaultWares",
   "license": "ISC",
