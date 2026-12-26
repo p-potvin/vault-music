@@ -51,6 +51,35 @@ async function listeningMany(paths) {
 }
 
 /**
+ * listeningMany for whoever asks often (the server's song list): what each sidecar said is kept, and read again only
+ * once its file has changed. Looking 14,800 files over takes ~80 ms; reading them took over 4 s.
+ */
+function createListening() {
+    const kept = new Map();          // path -> { file, mtime, value }
+    const mtimeOf = async (file) => { try { return (await fs.promises.stat(file)).mtimeMs; } catch (_) { return 0; } };
+    return async (paths) => {
+        const out = {};
+        let next = 0, reads = 0;
+        await Promise.all(Array.from({ length: Math.min(64, paths.length) }, async () => {
+            while (next < paths.length) {
+                const p = paths[next++];
+                let k = kept.get(p);
+                const mtime = k ? await mtimeOf(k.file) : null;
+                if (!k || k.mtime !== mtime) {
+                    const file = sidecarRecord.read(p).file;
+                    const at = await mtimeOf(file);          // before the content: a write in between is read next time
+                    k = { file, mtime: at, value: (await listeningMany([p]))[p] || null };
+                    kept.set(p, k);
+                    if (++reads % 20 === 0) await new Promise(resolve => setImmediate(resolve));
+                }
+                if (k.value) out[p] = k.value;
+            }
+        }));
+        return out;
+    };
+}
+
+/**
  * Song Info > Options (operator, Tue 01 Dec 2026): start / stop at, skip when shuffling, volume adjust. Only those
  * keys, cleaned; nothing set removes the key. Returns what was kept, or null.
  */
@@ -98,4 +127,4 @@ function songInfo(mediaPath) {
     };
 }
 
-module.exports = { listeningOf, bump, listeningMany, setPlayback, songInfo, nfoFields };
+module.exports = { listeningOf, bump, listeningMany, createListening, setPlayback, songInfo, nfoFields };

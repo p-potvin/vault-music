@@ -113,7 +113,9 @@
             }
             return seen.get(credit);
         };
-        return LIB.items.filter(i => is(i.album_artist) || is(i.artist));
+        const of = (list) => list.filter(i => is(i.album_artist) || is(i.artist));
+        const own = of(LIB.items);
+        return own.length ? own : of([...LIB.here.values()]);       // none of theirs: what is here, marked as such
     }
 
     function albumsOf(items) {
@@ -142,7 +144,7 @@
 
     function rowHtml(it, i, name) {
         const other = artistText(it.artist);
-        return `<div class="aa-row${it.origin && it.origin !== 'user_requested' ? ' is-catalog' : ''}" data-i="${i}" data-path="${escapeHtml(String(it.path).replace(/\//g, '\\').toLowerCase())}">
+        return `<div class="aa-row${notMine(it) ? ' is-catalog' : ''}" data-i="${i}" data-path="${escapeHtml(String(it.path).replace(/\//g, '\\').toLowerCase())}">
             <span class="aa-row__n">${it.track || ''}</span><span class="aa-row__title">${escapeHtml(musicTitleOf(it))}${other && normKey(other) !== normKey(name) ? ` <span class="muted">${escapeHtml(other)}</span>` : ''}</span>
             <span class="aa-row__time">${it.duration ? formatDuration(it.duration) : ''}</span><button class="icon-btn aa-row__more" title="More" aria-label="More about ${escapeHtml(musicTitleOf(it))}">${icon('more-h', 15)}</button></div>`;
     }

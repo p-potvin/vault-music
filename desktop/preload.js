@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('vm', {
     getSettings: () => ipcRenderer.invoke('settings:get'),
     saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
     loadLibrary: () => ipcRenderer.invoke('library:load'),
-    listening: (paths) => ipcRenderer.invoke('music:listening', paths),
+    localize: (items) => ipcRenderer.invoke('library:localize', items),
     recordPlay: (p) => ipcRenderer.invoke('music:record-play', p),
     recordSkip: (p) => ipcRenderer.invoke('music:record-skip', p),
     songInfo: (p) => ipcRenderer.invoke('music:info', p),

@@ -53,6 +53,8 @@ const { createReviewsRouter } = require('./routes/reviews');
 const { GroupTaste } = require('./services/group-taste');
 const { Radio } = require('./services/radio');
 const { createAppRouter } = require('./routes/app');
+const { AppLibrary } = require('./services/app-library');
+const { compactJson } = require('./middleware/compact-json');
 const { createWebAppRouter } = require('./routes/web-app');
 const { createCatalogRouter } = require('./routes/catalog');
 const { CatalogJobs } = require('./services/catalog-jobs');
@@ -122,6 +124,13 @@ setupSwagger(app);
 
 // Mount API Routes
 const apiRouter = express.Router();
+apiRouter.use(compactJson);
+// people beside the owner: their import, favourites and listening never mix into the owner's
+const people = new People({ libraryService });
+const artistNames = new ArtistNames({ read: metadataService.localDb.read.bind(metadataService.localDb), file: path.join(__dirname, '..', 'data', 'artist-names.json') });
+// which songs are the asker's own; the others an answer names come with it, marked as here (app-library.js)
+const appLibrary = new AppLibrary({ libraryService, people, profileService, appleMusic: appleMusicLocalService, artistNames, settingsPath: config.SHARED_SETTINGS_PATH });
+if (require.main === module) libraryService.onScanned(() => { appLibrary.warm(); });
 // Tue 08 Dec 2026: the first scan runs without holding the server (rescan), so until it ends the song lists wait for
 // it a minute at most, then answer 503: never an empty library a client would keep (the web app keeps its last one).
 apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks'], async (req, res, next) => {
@@ -129,9 +138,12 @@ apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks'
     await Promise.race([libraryService.scanPromise.catch(() => {}), new Promise(r => setTimeout(r, 60000))]);
     if (libraryService.lastScanTime) return next();
     res.set('Retry-After', '30').status(503).json({ error: 'indexing the music library, try again shortly', indexing: true });
-});// Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
+});
+apiRouter.use(['/taste/pages', '/search/songs', '/search/similar', '/search/goes', '/radio', '/album-tracks', '/library/duplicates', '/reviews', '/tag-trial'], appLibrary.middleware());
+apiRouter.use('/search/catalog', appLibrary.middleware({ releases: true }));
+// Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
 const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression, downloadsDir: config.DOWNLOADS_DIR, stagingDir: config.MUSIC_STAGING_DIR });
-apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup, libraryService, qbit }));
+apiRouter.use('/', createRequestsRouter({ requestService, finishService, compression, cleanup: torrentCleanup, libraryService, qbit, people }));
 // Catalog Matching (docs/PLAN-20261205-CATALOG-MATCHING.md): the desktop app's matching and file-processing buttons
 const catalogJobs = new CatalogJobs({ libraryService, metadataService, compression, covers: new CoverService() });
 // songs of finished imports, matched and embedded by themselves (the live server only)
@@ -145,8 +157,6 @@ if (require.main === module && config.LIBRARY_MODE !== 'remote') {
 }
 apiRouter.use('/', createCatalogRouter(catalogJobs, { imports: importQueue }));
 // what was turned down (Not for me, skips in generated content), read from vault-raggae's history: radio leaves it out
-// people beside the owner: their import, favourites and listening never mix into the owner's
-const people = new People({ libraryService });
 if (require.main === module) { setTimeout(() => people.sync(), 2 * 60 * 1000).unref(); setInterval(() => people.sync(), 6 * 3600 * 1000).unref(); }
 const tasteMarks = new TasteMarks({ raggaeUrl: config.RAGGAE_URL, remote: config.LIBRARY_MODE === 'remote' });
 if (require.main === module) tasteMarks.get().catch(() => {});       // ready before the first page asks
@@ -158,7 +168,7 @@ apiRouter.use('/', createTagTrialRouter());
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));
 // the web app's stand-in for the desktop's main process (docs/PLAN-20261206-WEB-REDESIGN.md)
-apiRouter.use('/', createAppRouter({ libraryService, people, artistNames: new ArtistNames({ read: metadataService.localDb.read.bind(metadataService.localDb), file: path.join(__dirname, '..', 'data', 'artist-names.json') }) }));
+apiRouter.use('/', createAppRouter({ libraryService, people, artistNames, appLibrary }));
 const tagEditor = new TagEditor();
 const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));

@@ -76,7 +76,8 @@
         const g1 = section('Recently added');
         recentAlbums.forEach(a => g1.appendChild(card({ key: a.key, name: a.name, sub: a.artist, items: a.items })));
 
-        const played = items.filter(i => i.last_played).sort((a, b) => String(b.last_played).localeCompare(String(a.last_played)));
+        const known = LIB.known();            // what was played, theirs or not
+        const played = known.filter(i => i.last_played).sort((a, b) => String(b.last_played).localeCompare(String(a.last_played)));
         if (played.length) {
             const seen = new Set();
             const g2 = section('Recently played');
@@ -84,13 +85,13 @@
                 const k = albumKeyOf(it);
                 if (seen.has(k)) continue;
                 seen.add(k);
-                const grp = items.filter(x => albumKeyOf(x) === k);
+                const grp = known.filter(x => albumKeyOf(x) === k);
                 g2.appendChild(card({ key: `album:${k}`, name: it.album || 'Unknown Album', sub: artistText(it.artist), items: grp }));
                 if (seen.size >= 14) break;
             }
         }
 
-        const top = items.filter(i => i.plays > 0).sort((a, b) => b.plays - a.plays).slice(0, 50);
+        const top = known.filter(i => i.plays > 0).sort((a, b) => b.plays - a.plays).slice(0, 50);
         if (top.length) {
             const h = document.createElement('h2');
             h.className = 'section-title';
@@ -850,7 +851,7 @@
             return;
         }
         // rows of squares: albums (singles and EPs are albums) and made-up playlists, mixed (operator, Tue 15 Dec 2026)
-        const albums = new Map(albumGroups(LIB.items).map(a => [a.key, a]));
+        const albums = new Map(albumGroups(LIB.known()).map(a => [a.key, a]));
         for (const s of secs) {
             const seen = new Set();
             const cards = [];
@@ -1147,7 +1148,7 @@
             <div class="grid" id="taste-grid"></div>`;
         el('taste-back').onclick = () => App.go(page);
         const grid = el('taste-grid');
-        const albums = new Map(albumGroups(LIB.items).map(a => [a.key, a]));
+        const albums = new Map(albumGroups(LIB.known()).map(a => [a.key, a]));
         const seen = new Set();
         for (const it of s.items || []) { const c = tasteSquare(ownTitle(it, s.title), page, albums, seen); if (c) grid.appendChild(c); }
     }
@@ -1179,7 +1180,7 @@
      *  the catalog search; `r`: { title, artist, type, date, cover, cover_file, rg_mbid?, mbUrl?, genres, known_artist? }. */
     V.releaseCard = function (r, { context = 'new_releases' } = {}) {
         // the same album by the same (album) artist, compared whole: "The Beatles" must not match "The Who"
-        const inLib = LIB.items.filter(i => normKey(i.album) === normKey(r.title)
+        const inLib = LIB.known().filter(i => normKey(i.album) === normKey(r.title)
             && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
         const c = document.createElement('div');
         c.className = 'card card--release' + (inLib.length ? '' : ' is-missing');

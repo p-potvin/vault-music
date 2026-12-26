@@ -7,12 +7,14 @@ const { tailnetOnly } = require('../middleware/tailnet-only');
 const songStore = require('../../desktop/src/song-store');
 const desktopLibrary = require('../../desktop/src/library');
 const { followPaths } = require('../services/follow-renames');
+const { AppLibrary } = require('../services/app-library');
 
 /**
  * What the desktop app's main process does on the PC, for the web app (docs/PLAN-20261206-WEB-REDESIGN.md, step 1):
  * the browser's stand-in for `window.vm` calls these. Loopback / tailnet only.
  *
- *   GET  /api/v1/app/library               the renderer's items (vault-music's tracks + vault-raggae's tags), streamed
+ *   GET  /api/v1/app/library?mine=1        the user's own songs with their plays (src/services/app-library.js); without
+ *                                          `mine`, every song on the disk, for apps from before 1.54.0
  *   GET  /api/v1/app/art/:vwId             a song's picture (vault-raggae's music-art folder)
  *   POST /api/v1/app/listening {paths}     { path: { plays, skips, last_played, …, playback? } }
  *   POST /api/v1/app/plays {path, kind}    one more play (kind 'play') or skip ('skip'): the new counts
@@ -41,7 +43,10 @@ function createAppRouter({
     fetchImpl = globalThis.fetch,
     artistNames = null,
     people = null,
+    appLibrary = null,
 } = {}) {
+    // (tests give their own store: its plays are read as they are)
+    const own = appLibrary || new AppLibrary({ libraryService, people, artistNames, settingsPath, raggaeTracks, artDir, ...(store === songStore ? {} : { listening: (paths) => store.listeningMany(paths) }) });
     const otherOf = (req) => (people ? people.other(req) : null);        // someone else's device: their plays and settings are theirs
     const router = express.Router();
     // generous: one person's devices (a library load, then a listening batch per 400 songs); CodeQL wants a bound on
@@ -62,6 +67,7 @@ function createAppRouter({
 
     router.get('/app/library', tailnetOnly, async (req, res) => {
         try {
+            if (req.query.mine === '1') return res.json(await own.list(req));
             const tracks = libraryService.listTracks({ limit: 1000000, sort: 'title' }).tracks || [];
             const meta = await raggaeTracks(desktopLibrary.rootsOf(tracks));
             res.json({ success: true, items: desktopLibrary.mergeLibrary(tracks, meta, { browser: true, artDir }), raggae: meta.size > 0, server: '' });

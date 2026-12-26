@@ -75,6 +75,8 @@
         if (!name) return name || '';
         return artistNames.get(name) || (name.includes(';') ? name.split(';').map(s => s.trim()).filter(Boolean).join(', ') || name : name);
     };
+    /** The names that came with the library ({ name: shown }). */
+    window.knowArtists = (names) => { for (const [name, shown] of Object.entries(names || {})) artistNames.set(name, shown); };
     /** Asks for the names not known yet; true when some are shown differently now. */
     window.learnArtists = async (names) => {
         const ask = [...new Set(names)].filter(n => n && /[;&/]/.test(n) && !artistNames.has(n));
@@ -98,6 +100,10 @@
         let data;
         try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { raw: text }; }
         if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, data });
+        // songs the answer names that are on the server but not in the user's library: they play, marked as such
+        if (data && Array.isArray(data.here) && window.LIB && LIB.adopt) LIB.adopt(data.here);
+        // a request for a song that was there already: it is the user's now
+        if (data && data.inLibrary && Array.isArray(data.promoted) && window.LIB && LIB.keep) LIB.keep(data.promoted.map(p => p.id), { asked: true });
         return data;
     };
 

@@ -9,7 +9,7 @@ const { PARTS, adoptHandAdded } = require('../services/torrent-cleanup');
  * Download requests from other apps (see request-service.js), and the hooks that act on finished torrents and on
  * the library's files. All loopback / tailnet only: music.vaultwares.ca is public.
  */
-function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null, qbit = null, musicDir = config.MUSIC_DIR, roots = config.MUSIC_DIRS }) {
+function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null, qbit = null, people = null, musicDir = config.MUSIC_DIR, roots = config.MUSIC_DIRS }) {
     const router = express.Router();
 
     /** Queue a request: { kind: album|track|artist, artist, album?, title?, trackCount?, mbid?, source? }. */
@@ -26,6 +26,17 @@ function createRequestsRouter({ requestService, finishService, compression, clea
             if (songs.error) return res.status(400).json({ error: songs.error });
             const { request, duplicate } = requestService.add({ ...value, replace: songs.value });
             return res.status(duplicate ? 409 : 202).json(duplicate ? { error: 'the same request is already active', request } : { duplicate, request });
+        }
+        // someone else's request: what is here already becomes theirs, and the owner's marks stay as they are
+        const other = people && people.other(req);
+        if (other) {
+            people.ask(other, value);
+            const here = requestService.inLibrary(value, libraryService);
+            if (here.length && !(req.body && req.body.whole === true)) {
+                return res.status(200).json({ inLibrary: true, promoted: here.map(t => ({ id: t.id, title: t.title, album: t.album, artist: t.artist })), request: null });
+            }
+            const { request, duplicate } = requestService.add(value);
+            return res.status(duplicate ? 200 : 202).json({ duplicate, request });
         }
         // already in the library as an extra (or a Taste Pages song): it becomes the asker's at once, no download
         const promoted = requestService.promoteInLibrary(value, libraryService);

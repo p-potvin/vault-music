@@ -2,7 +2,9 @@
    the shared and Apple Music playlists; App.go(view) and App.open(key) switch what #view shows. */
 (function () {
     window.SETTINGS = {};
-    window.LIB = { items: [], byId: new Map(), byPath: new Map(), byVw: new Map(), byArtistTitle: new Map(), byTitle: new Map(), shared: [], apple: [], dynamic: new Map() };
+    // `items`: the user's own songs. `here`: the others on the server that an answer named (a taste page, a search, an
+    // album) or that they played: like any song of the catalog, except that these play (michael, Sat 26 Dec 2026).
+    window.LIB = { items: [], here: new Map(), byId: new Map(), byPath: new Map(), byVw: new Map(), byArtistTitle: new Map(), byTitle: new Map(), shared: [], apple: [], dynamic: new Map() };
     window.saveSettings = () => window.vm.saveSettings(window.SETTINGS);
 
     const norm = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
@@ -37,9 +39,9 @@
         return it || null;
     }
     function applyAppleStats() {
-        for (const it of LIB.items) { it.plays_apple = 0; it.skips_apple = 0; it.last_played_apple = null; }
+        for (const it of LIB.known()) { it.plays_apple = 0; it.skips_apple = 0; it.last_played_apple = null; }
         if (!appleStats.length) {     // no stats (none yet, or the server did not answer): the app's own plays only
-            for (const it of LIB.items) {
+            for (const it of LIB.known()) {
                 if (it.plays_local !== undefined) applyListening(it, { plays: it.plays_local, skips: it.skips_local, last_played: it.last_played_local });
             }
             return { matched: 0, added: 0 };
@@ -59,7 +61,7 @@
                 if (!favs.has(it.path)) { favs.add(it.path); added++; }
             }
         }
-        for (const it of LIB.items) {
+        for (const it of LIB.known()) {
             if (it.plays_local !== undefined || it.plays_apple) applyListening(it, { plays: it.plays_local, skips: it.skips_local, last_played: it.last_played_local });
         }
         if (seen.size !== (SETTINGS.appleFavoritesImported || []).length) {
@@ -74,6 +76,51 @@
         return { matched, added };
     }
 
+    /** Every song known to be on the server: the user's own, then the others named so far. */
+    LIB.known = () => [...LIB.items, ...LIB.here.values()];
+    /** A song that is not the user's own can be found by id, path and vw_id, and by name when none of theirs has it. */
+    function indexHere(it) {
+        LIB.byId.set(it.id, it);
+        LIB.byPath.set(norm(it.path), it);
+        if (it.vw_id) LIB.byVw.set(it.vw_id, it);
+        const t = normKey(musicTitleOf(it));
+        for (const a of new Set([it.artist, it.album_artist].filter(Boolean))) {
+            const k = `${normKey(a)}|${t}`;
+            if (!LIB.byArtistTitle.has(k)) LIB.byArtistTitle.set(k, it);
+        }
+    }
+    /** Songs on the server that an answer named; those known already stay the objects the lists and the queue hold. */
+    LIB.adopt = (items) => {
+        const added = [];
+        for (const it of items || []) {
+            if (!it || !it.id || LIB.byId.has(it.id)) continue;
+            if (window.SERVER) for (const k of ['src', 'coverUrl']) if (String(it[k] || '').startsWith('/')) it[k] = window.SERVER + it[k];
+            withPlays(it);
+            LIB.here.set(it.id, it);
+            indexHere(it);
+            added.push(it);
+        }
+        // the desktop app plays the files of this PC from its disk
+        if (added.length && window.vm.localize) {
+            window.vm.localize(added.map(i => ({ ...i }))).then(list => list.forEach((l, k) => {
+                if (l.local) Object.assign(added[k], { local: true, sidecar: true, src: l.src, artFile: l.artFile });
+            })).catch(err => console.warn('[library]', err.message));
+        }
+        return added;
+    };
+    /** Songs that became the user's own: asked for (`asked`), made a favourite, or put in a playlist. */
+    LIB.keep = (ids, { asked = false } = {}) => {
+        const kept = [].concat(ids).map(id => LIB.here.get(id)).filter(Boolean);
+        for (const it of kept) { it.mine = true; if (asked) it.origin = 'user_requested'; LIB.here.delete(it.id); }
+        if (kept.length) { indexLibrary([...LIB.items, ...kept]); applyAppleStats(); }
+        return kept.length;
+    };
+    /** The plays and options that came with the song. */
+    function withPlays(it) {
+        applyListening(it, { ...(it.listening || {}), playback: it.playback || null });
+        delete it.listening;
+    }
+
     function indexLibrary(items) {
         LIB.items = items;
         LIB.byId = new Map(items.map(i => [i.id, i]));
@@ -81,27 +128,16 @@
         LIB.byVw = new Map(items.filter(i => i.vw_id).map(i => [i.vw_id, i]));
         LIB.byArtistTitle = new Map();
         LIB.byTitle = new Map();
+        for (const it of items) LIB.here.delete(it.id);
         for (const it of items) {
             const t = normKey(musicTitleOf(it));
             for (const a of new Set([it.artist, it.album_artist].filter(Boolean))) LIB.byArtistTitle.set(`${normKey(a)}|${t}`, it);
             if (!LIB.byTitle.has(t)) LIB.byTitle.set(t, []);
             LIB.byTitle.get(t).push(it);
         }
+        for (const it of LIB.here.values()) indexHere(it);
         for (const p of LIB.apple) delete p._match;
         if (window.Albums) Albums.forget();
-    }
-
-    async function loadListening(items = LIB.items) {
-        const local = items.filter(i => i.sidecar);
-        for (const it of local) if (it.plays_local === undefined) applyListening(it, null);
-        const paths = local.map(i => i.path);
-        for (let i = 0; i < paths.length; i += 400) {
-            const got = await window.vm.listening(paths.slice(i, i + 400));
-            for (const [p, l] of Object.entries(got || {})) {
-                const it = LIB.byPath.get(norm(p));
-                if (it) applyListening(it, { ...l, playback: l.playback || null });
-            }
-        }
     }
 
     function setStatus(text, ok) {
@@ -148,21 +184,18 @@
             indexLibrary([]);
             return false;
         }
-        // plays already read are carried over: only new songs' sidecars are read again
-        const before = LIB.byPath;
-        const fresh = [];
+        // each song comes with its plays; Apple Music's are carried over
         for (const it of res.items) {
-            const old = before.get(norm(it.path));
-            if (old && old.plays_local !== undefined) {
-                Object.assign(it, { plays_apple: old.plays_apple || 0, skips_apple: old.skips_apple || 0, last_played_apple: old.last_played_apple || null });
-                applyListening(it, { plays: old.plays_local, skips: old.skips_local, last_played: old.last_played_local, playback: old.playback || null });
-            }
-            else fresh.push(it);
+            const old = LIB.byPath.get(norm(it.path));
+            if (old) Object.assign(it, { plays_apple: old.plays_apple || 0, skips_apple: old.skips_apple || 0, last_played_apple: old.last_played_apple || null });
+            withPlays(it);
         }
+        // a song of the user's that is no longer in their list is not known to be here any more
         indexLibrary(res.items);
+        LIB.adopt(res.here);
         setStatus(`${res.items.length} songs · ${res.server.replace(/^https?:\/\//, '')}${res.raggae ? '' : ' · no vault-raggae tags'}`, true);
-        await loadListening(fresh);
-        learnArtists(res.items.flatMap(i => [i.artist, i.album_artist])).then(changed => { if (changed && (openKey || currentView)) rerender(); })
+        knowArtists(res.artists);
+        if (!res.artists) learnArtists(res.items.flatMap(i => [i.artist, i.album_artist])).then(changed => { if (changed && (openKey || currentView)) rerender(); })
             .catch(err => console.warn('[artists]', err.message));
         if (window.Tracks && Tracks.migrateCovers) Tracks.migrateCovers().catch(err => console.warn('[covers]', err.message));
         return true;
@@ -283,6 +316,7 @@
          *  reload; `scan` is the server's lastScan after the delete, so the next live refresh does not reload either. */
         dropSongs(ids, scan) {
             const gone = new Set([].concat(ids));
+            for (const id of gone) LIB.here.delete(id);
             indexLibrary(LIB.items.filter(i => !gone.has(i.id)));
             if (window.Player && Player.forget) Player.forget([...gone]);
             if (scan) lastScan = scan;
@@ -334,7 +368,7 @@
             let spec = lists.get(key);
             if (!spec && key.startsWith('album:')) {
                 const k = key.slice(6);
-                const items = LIB.items.filter(i => albumKeyOf(i) === k)
+                const items = LIB.known().filter(i => albumKeyOf(i) === k)
                     .sort((a, b) => (a.disc || 0) - (b.disc || 0) || (a.track || 0) - (b.track || 0) || musicTitleOf(a).localeCompare(musicTitleOf(b)));
                 const first = items[0] || {};
                 spec = { key, name: first.album || 'Unknown Album', kind: `Album · ${artistText(first.album_artist || first.artist)}${first.year ? ` · ${first.year}` : ''}`, items, sortTrack: true };
