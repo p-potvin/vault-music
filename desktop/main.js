@@ -11,8 +11,8 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, globalShortcut, nativeImage, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { loadLibrary } = require('./src/library');
-const { bump, listeningMany, setPlayback, songInfo } = require('./src/song-store');
+const { loadLibrary, localize } = require('./src/library');
+const { bump, setPlayback, songInfo } = require('./src/song-store');
 const { createSharedSettings } = require('./src/shared-settings');
 
 // settings stay where the unpackaged app kept them: productName "Vault Music" (the installer's) would otherwise move
@@ -240,7 +240,8 @@ function registerIpc() {
             return { success: false, error: err.message, items: [], server: serverUrl() };
         }
     });
-    ipcMain.handle('music:listening', (_e, paths) => listeningMany(paths));
+    // songs an answer named that are not the user's own: played from this PC's disk when their files are here
+    ipcMain.handle('library:localize', (_e, items) => (Array.isArray(items) ? localize(items, serverUrl()) : []));
     ipcMain.handle('music:record-play', (_e, p) => bump(p, 'play'));
     ipcMain.handle('music:record-skip', (_e, p) => bump(p, 'skip'));
     ipcMain.handle('music:info', (_e, p) => songInfo(p));

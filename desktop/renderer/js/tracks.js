@@ -14,16 +14,22 @@
     const CHUNK_SIZE = 100;
     const TRACK_PREFIX = /^(\d{1,2})\.? (.*)$/;
     const norm = (p) => String(p || '').replace(/\//g, '\\').toLowerCase();
-    // Songs on disk that are not the operator's own (pipeline-record origins): an extra that came with a download,
-    // or a song the Taste Pages build fetched for For You / Discover / New Releases (operator, Tue 15 Dec 2026).
-    // Both are greyed out with a mark, and "Keep" asks for them, which makes them the operator's with no download.
+    // Songs on the server that are not the user's own (`mine` false, src/services/app-library.js): an extra that came with
+    // a download, or a song the Taste Pages build fetched for For You / Discover / New Releases (operator, Tue 15 Dec 2026).
+    // They are not in the lists of the library (michael, Sat 26 Dec 2026); where a page or an album names one it plays, greyed
+    // out with a mark, and "Keep" asks for it, which makes it the user's with no download.
     const NOT_MINE = {
         catalog_requested: { icon: 'package', why: 'came with another download',
             row: 'Came with a download you asked for (not requested itself). Keep it to make it yours.' },
         tastes_build_requested: { icon: 'sparkle', why: 'fetched for your taste pages',
             row: 'Fetched automatically based on your tastes, keep it or discard it.' },
     };
-    const notMine = (item) => (item && !item.missing && NOT_MINE[item.origin]) || null;
+    const OTHERS = { icon: 'package', why: 'on the server, not in your library', row: 'On the server, not in your library. Keep it to make it yours.' };
+    const notMine = (item) => {
+        if (!item || item.missing || item.mine === true) return null;
+        return NOT_MINE[item.origin] || (item.mine === false ? OTHERS : null);
+    };
+    window.notMine = notMine;
 
     let sortBy = 'title';
     let sortDir = 1;
@@ -237,6 +243,7 @@
         if (!name || !name.trim()) return null;
         try {
             const pl = await api('/api/v1/profiles/playlists', { method: 'POST', body: { name: name.trim(), trackIds: initialItems.map(i => i.id) } });
+            LIB.keep(initialItems.map(i => i.id));
             await reloadShared();
             showToast(`Playlist "${name.trim()}" created`, 'success');
             App.open(`pl:${pl.id}`);
@@ -267,6 +274,7 @@
             await api(`/api/v1/profiles/playlists/${plId}/tracks`, { method: 'POST', body: { trackId: it.id } });
             if (window.logListeningEvent) window.logListeningEvent('playlist_add', it);
         }
+        LIB.keep(items.map(i => i.id));
         await reloadShared();
     }
     async function removeFromPlaylist(plId, songs) {
@@ -453,9 +461,9 @@
             if (nfm) items.push(onNotForMe ? { ...nfm, onClick: () => { nfm.onClick(); onNotForMe(!nfm.check); } } : nfm);
             const extras = have.filter(notMine);
             if (extras.length) {
-                const kinds = [...new Set(extras.map(t => t.origin))];
-                const why = kinds.length === 1 ? NOT_MINE[kinds[0]].why : 'not in your library yet';
-                items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (${why})`, icon: kinds.length === 1 ? NOT_MINE[kinds[0]].icon : 'package', onClick: () => keepExtras(extras) });
+                const kinds = [...new Set(extras.map(notMine))];
+                const why = kinds.length === 1 ? kinds[0].why : 'not in your library yet';
+                items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (${why})`, icon: kinds.length === 1 ? kinds[0].icon : 'package', onClick: () => keepExtras(extras) });
             }
             if (!window.vm.offline && have.some(t => t.id)) items.push({ label: `Delete ${kind === 'album' ? 'Album' : 'Artist'} from Library… (${n})`, icon: 'trash', danger: true, onClick: () => deleteFromLibrary(have) });
         }
@@ -505,9 +513,9 @@
             if (current && current.user) items.push({ label: 'Remove from this Playlist', icon: 'minus', onClick: () => removeFromPlaylist(current.plId, have) });
             const extras = have.filter(notMine);
             if (extras.length) {
-                const kinds = [...new Set(extras.map(t => t.origin))];
-                const why = kinds.length === 1 ? NOT_MINE[kinds[0]].why : 'not in your library yet';
-                items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (${why})`, icon: kinds.length === 1 ? NOT_MINE[kinds[0]].icon : 'package', onClick: () => keepExtras(extras) });
+                const kinds = [...new Set(extras.map(notMine))];
+                const why = kinds.length === 1 ? kinds[0].why : 'not in your library yet';
+                items.push({ label: `Keep ${extras.length === 1 ? 'this song' : `these ${extras.length} songs`} (${why})`, icon: kinds.length === 1 ? kinds[0].icon : 'package', onClick: () => keepExtras(extras) });
             }
             if (!window.vm.offline) items.push({ label: `Delete ${have.length} songs from Library…`, icon: 'trash', danger: true, onClick: () => deleteFromLibrary(have) });
             items.push('sep', { label: `Song Info (${have.length} songs)`, icon: 'info', onClick: () => SongInfo.openBatch(have) });
@@ -575,6 +583,7 @@
         if (favs.has(item.path)) favs.delete(item.path); else favs.add(item.path);
         SETTINGS.favorites = [...favs];
         saveSettings();
+        if (favs.has(item.path)) LIB.keep(item.id);          // a favourite is the user's own
         if (window.logListeningEvent) window.logListeningEvent(favs.has(item.path) ? 'favorite' : 'unfavorite', item);
         return favs.has(item.path);
     }
@@ -585,12 +594,8 @@
         try {
             const r = await api('/api/v1/requests', { method: 'POST', body: { ...(t.request_body || { kind: 'track', artist: t.artist, title: t.title, album: t.album || undefined }), source: 'vault-music-desktop' } });
             if (r.inLibrary) {
-                // an extra already on disk: it is now the operator's, no download (phase 4)
-                for (const p of r.promoted || []) {
-                    const it = window.LIB && LIB.byId.get(p.id);
-                    if (it) it.origin = 'user_requested';
-                }
-                if (t.origin) t.origin = 'user_requested';
+                // an extra already on disk: it is now the user's, no download (phase 4; api() moved it into the library)
+                if (t.origin) { t.origin = 'user_requested'; t.mine = true; }
                 if (!quiet) { showToast(`"${t.title}" was already here: it is yours now`, 'success'); renderRows(); }
                 return true;
             }

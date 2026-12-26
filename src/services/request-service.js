@@ -567,17 +567,8 @@ class RequestService {
      * matched (a whole discography is never "already here").
      */
     promoteInLibrary(value, libraryService, { setOrigin = require('./pipeline-record').setOrigin, ORIGINS = require('./pipeline-record').ORIGINS } = {}) {
-        if (!libraryService || !Array.isArray(libraryService.tracks) || !['track', 'album'].includes(value.kind)) return [];
         const origin = RequestService.originOf(value.source);
-        const artist = this._key(value.artist);
-        const want = value.kind === 'track' ? this._key(value.title) : this._key(value.album);
-        const albumArtist = (t) => {
-            const a = libraryService.albums && libraryService.albums.get ? libraryService.albums.get(t.albumId) : null;
-            return a ? a.artist : null;
-        };
-        const matches = libraryService.tracks.filter(t => !t.remote
-            && (this._key(t.artist) === artist || this._key(albumArtist(t)) === artist)
-            && (value.kind === 'track' ? this._key(t.title) === want : this._key(t.album) === want));
+        const matches = this.inLibrary(value, libraryService);
         const weaker = matches.filter(t => ORIGINS.indexOf(t.origin || 'user_requested') > ORIGINS.indexOf(origin));
         const promoted = [];
         for (const t of weaker) {
@@ -588,6 +579,20 @@ class RequestService {
             }
         }
         return promoted;
+    }
+
+    /** The library's songs a track or album request names. */
+    inLibrary(value, libraryService) {
+        if (!libraryService || !Array.isArray(libraryService.tracks) || !['track', 'album'].includes(value.kind)) return [];
+        const artist = this._key(value.artist);
+        const want = value.kind === 'track' ? this._key(value.title) : this._key(value.album);
+        const albumArtist = (t) => {
+            const a = libraryService.albums && libraryService.albums.get ? libraryService.albums.get(t.albumId) : null;
+            return a ? a.artist : null;
+        };
+        return libraryService.tracks.filter(t => !t.remote
+            && (this._key(t.artist) === artist || this._key(albumArtist(t)) === artist)
+            && (value.kind === 'track' ? this._key(t.title) === want : this._key(t.album) === want));
     }
 
     /** The finish hook's question: { origin, request } for a torrent's asked-for songs (the operator's when no request). */

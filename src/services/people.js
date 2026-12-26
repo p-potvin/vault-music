@@ -115,6 +115,14 @@ class People {
     // ── A person's own settings, plays and listening ──
     settings(p) { return read(this._path(p, 'settings.json'), {}); }
     saveSettings(p, next) { write(this._path(p, 'settings.json'), next); }
+    /** What they asked for or kept (their own songs, app-library.js): { artist, title } or { artist, album }. */
+    asked(p) { return read(this._path(p, 'asked.json'), []); }
+    ask(p, { kind, artist, title, album }) {
+        if (!['track', 'album'].includes(kind)) return;
+        const one = kind === 'track' ? { artist, title } : { artist, album };
+        const all = this.asked(p);
+        if (!all.some(a => a.artist === one.artist && a.title === one.title && a.album === one.album)) write(this._path(p, 'asked.json'), [...all, one]);
+    }
     listening(p, paths) {
         const all = read(this._path(p, 'plays.json'), {});
         return Object.fromEntries(paths.filter(f => all[f]).map(f => [f, all[f]]));

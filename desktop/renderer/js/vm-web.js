@@ -79,6 +79,16 @@
             try { (await tx('readonly', s => s.getAllKeys())).forEach(id => savedIds.add(id)); } catch (_) { /* no IndexedDB (private mode) */ }
             return savedIds;
         },
+        /** The saved songs that are not in the library's answer (not the user's own) are added to it, from the saved copy. */
+        async adopt(data) {
+            const listed = new Set([...(data.items || []), ...(data.here || [])].map(i => i.id));
+            for (const id of savedIds) {
+                if (listed.has(id)) continue;
+                const t = await tx('readonly', s => s.get(id)).catch(() => null);
+                if (t) (data.here = data.here || []).push({ id, path: t.path, vw_id: t.vw_id, title: t.title, artist: t.artist, album: t.album, year: t.year, duration: t.duration,
+                    coverUrl: t.coverUrl, src: `/api/v1/stream/${id}`, mine: false, origin: 'catalog_requested', local: false, sidecar: true });
+            }
+        },
         /** Saves the songs (one at a time, from the PC); a toast says how far it got. */
         async save(items) {
             const todo = (items || []).filter(it => it && it.id && it.src && !savedIds.has(it.id));
@@ -122,7 +132,7 @@
         /** "On this device": the saved songs as a list (the views' dynamic lists, like the sidebar search's). */
         async open() {
             await offline.refresh();
-            const items = LIB.items.filter(it => savedIds.has(it.id));
+            const items = LIB.known().filter(it => savedIds.has(it.id));
             const { bytes } = await offline.usage();
             LIB.dynamic.set('offline', {
                 name: 'On this device',
@@ -180,13 +190,16 @@
         async loadLibrary() {
             await offline.refresh();
             try {
-                const res = await fetch('/api/v1/app/library', { signal: AbortSignal.timeout(120000) });
-                const data = await res.json();
+                // a download that breaks off is asked for once more
+                const get = async () => { const r = await fetch('/api/v1/app/library?mine=1', { signal: AbortSignal.timeout(90000) }); return [r, await r.json()]; };
+                const [res, data] = await get().catch(() => get());
                 if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
                 offlineNow = res.headers.get('x-vm-offline') === '1';
+                if (res.headers.get('x-vm-kept') === '1') setTimeout(() => showToast('The song list could not be read again: showing the last one', 'info'), 500);
+                await offline.adopt(data);
                 if (offlineNow) {
                     // the PC is out of reach (the service worker's copy of the list): only the saved songs play
-                    for (const it of data.items || []) if (!savedIds.has(it.id)) it.missing = true;
+                    for (const it of [...(data.items || []), ...(data.here || [])]) if (!savedIds.has(it.id)) it.missing = true;
                     setTimeout(() => showToast(`The PC is out of reach: the ${savedIds.size} song${savedIds.size === 1 ? '' : 's'} saved on this device play`, 'info'), 500);
                 }
                 return data;
@@ -195,7 +208,6 @@
             }
         },
         offline,
-        listening: (paths) => call('/api/v1/app/listening', { method: 'POST', body: { paths }, timeout: 60000 }),
         recordPlay: (p) => call('/api/v1/app/plays', { method: 'POST', body: { path: p, kind: 'play' } }).catch(() => null),
         recordSkip: (p) => call('/api/v1/app/plays', { method: 'POST', body: { path: p, kind: 'skip' } }).catch(() => null),
         songInfo: (p) => call(`/api/v1/app/info?${new URLSearchParams({ path: p })}`),

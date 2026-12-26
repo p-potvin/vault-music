@@ -180,6 +180,7 @@
         const item = currentPlaylist[currentIndex];
         const state = {
             trackPath: item ? item.path : null,
+            track: item && item.mine === false ? { ...item } : undefined,       // not in the library list a restart loads
             currentTime: a ? a.currentTime : 0,
             volume: a ? (isMuted ? prevVolume : a.volume) : 0.8,
             isShuffle,
@@ -971,8 +972,14 @@
     window.restoreAudio = function (items) {
         const saved = savedState();
         if (!saved || !saved.trackPath) return;
-        const idx = items.findIndex(t => t.path === saved.trackPath);
-        if (idx < 0) return;
+        let idx = items.findIndex(t => t.path === saved.trackPath);
+        if (idx < 0) {
+            if (saved.track) LIB.adopt([{ ...saved.track }]);
+            const other = LIB.here.get((saved.track || {}).id) || [...LIB.here.values()].find(t => t.path === saved.trackPath);
+            if (!other) return;
+            items = [other];
+            idx = 0;
+        }
         currentPlaylist = items;
         currentIndex = idx;
         currentContext = 'all';

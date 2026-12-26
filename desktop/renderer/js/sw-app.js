@@ -6,7 +6,8 @@
  *                              app's saves) is answered from there, byte ranges included (Safari asks for ranges);
  *                              anything else goes to the PC
  *   /api/v1/app/library, /api/v1/app/settings (GET)
- *                              the PC first; its last answer when it is out of reach, marked `x-vm-offline: 1`
+ *                              the PC first, twice; then its last answer, marked `x-vm-offline: 1` when the PC does not
+ *                              answer /health either, else `x-vm-kept: 1` (it is there: a download broke off)
  *   covers (/api/v1/art/…, /api/v1/app/art/…)   kept once seen
  *   /app/… (the app's files)   the PC first, the copy kept at install when it is out of reach
  */
@@ -25,6 +26,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
     event.waitUntil(caches.keys()
         .then(keys => Promise.all(keys.filter(k => k.startsWith('vm-app-shell-') && k !== SHELL_CACHE).map(k => caches.delete(k))))
+        // the list of every song on the PC, kept until 1.54.0 (11 MB)
+        .then(() => caches.open(DATA_CACHE)).then(c => c.delete('/api/v1/app/library'))
         .then(() => self.clients.claim()));
 });
 
@@ -75,23 +78,35 @@ async function stream(request, id) {
     return fetch(request);
 }
 
-async function networkFirst(request, cacheName, mark) {
-    const cache = await caches.open(cacheName);
-    try {
-        const res = await fetch(request);
-        if (res.ok) cache.put(request, res.clone());
-        // the PC is still indexing its library (503): the last answer, as when it is out of reach
-        if (res.status === 503 && mark) throw new Error('the PC is indexing');
-        return res;
-    } catch (err) {
-        const kept = await cache.match(request, { ignoreSearch: false });
-        if (!kept) throw err;
-        if (!mark) return kept;
-        // the PC is out of reach: the last answer, marked so the app can say so
-        const headers = new Headers(kept.headers);
-        headers.set('x-vm-offline', '1');
-        return new Response(await kept.blob(), { status: 200, headers });
+/** An answer read to its end: one that breaks off fails here, not in the page. Its body is no longer compressed. */
+async function whole(res, mark) {
+    const headers = new Headers(res.headers);
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+    if (mark) headers.set(mark, '1');
+    return new Response(await res.arrayBuffer(), { status: res.status, headers });
+}
+
+/** Whether the PC answers at all. */
+const reachable = () => fetch('/health', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(r => r.ok, () => false);
+
+async function dataFirst(request) {
+    const cache = await caches.open(DATA_CACHE);
+    let error = null, indexing = false;
+    for (let tries = 0; tries < 2 && !indexing; tries++) {
+        try {
+            const res = await fetch(request);
+            // the PC is still indexing its library: the last answer meanwhile
+            if (res.status === 503) { indexing = true; error = res; break; }
+            const all = await whole(res);
+            if (all.ok) cache.put(request, all.clone()).catch(() => {});
+            return all;
+        } catch (err) { error = err; }
     }
+    const kept = await cache.match(request);
+    if (!kept) { if (indexing) return error; throw error; }
+    // a download that broke off is not a PC out of reach (Sat 26 Dec 2026: the app said so while the PC answered)
+    return whole(kept, (indexing || await reachable()) ? 'x-vm-kept' : 'x-vm-offline');
 }
 
 async function cacheFirst(request, cacheName) {
@@ -111,7 +126,7 @@ self.addEventListener('fetch', (event) => {
     const p = url.pathname;
     const song = /^\/api\/v1\/stream\/([^/]+)$/.exec(p);
     if (song) return event.respondWith(stream(req, decodeURIComponent(song[1])));
-    if (p === '/api/v1/app/library' || p === '/api/v1/app/settings') return event.respondWith(networkFirst(req, DATA_CACHE, true));
+    if (p === '/api/v1/app/library' || p === '/api/v1/app/settings') return event.respondWith(dataFirst(req));
     if (p.startsWith('/api/v1/art/') || p.startsWith('/api/v1/app/art/')) return event.respondWith(cacheFirst(req, ART_CACHE));
     if (p.startsWith('/app/') || p.startsWith('/assets/')) {
         // the page itself: whichever URL it was opened at, the kept '/app/' when the PC is away

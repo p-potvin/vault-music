@@ -1,9 +1,10 @@
 /**
- * The desktop app's library: vault-music's tracks (ids, stream URLs, albums), with what vault-raggae knows about each
- * file laid over them, as vault-explorer's Music tab does (src/ipc/music.ipc.js there):
+ * The desktop app's library: the user's own songs, as the server lists them for every app (GET /api/v1/app/library?mine=1,
+ * src/services/app-library.js), with the files that are on this PC played from disk (`localize`).
  *
- *   vault-music   GET  /api/v1/tracks?limit=…           id, streamUrl, albumId, filePath, fileSize, lastModified,
- *                                                       duration (the file's, by ffprobe)
+ * The server makes that list here too (`mergeLibrary`): vault-music's tracks (ids, stream URLs, albums), with what
+ * vault-raggae knows about each file laid over them, as vault-explorer's Music tab does (src/ipc/music.ipc.js there):
+ *
  *   vault-raggae  GET  /v1/music/tracks?under=<root>    title without its track number, artist, album, album
  *                                                       artist, track, disc, year, genre, duration, bitrate,
  *                                                       codec, sample rate, picture (music-art\<vw_id>.jpg)
@@ -52,13 +53,22 @@ async function raggaeTracks(roots) {
     return byPath;
 }
 
-/** All tracks, merged; `serverUrl` is vault-music's base URL. */
+/** The user's own songs; `serverUrl` is vault-music's base URL. */
 async function loadLibrary(serverUrl) {
     const base = serverUrl.replace(/\/$/, '');
-    const data = await getJson(`${base}/api/v1/tracks?limit=100000&sort=title`);
-    const tracks = data.tracks || [];
-    const meta = await raggaeTracks(rootsOf(tracks));
-    return { items: mergeLibrary(tracks, meta, { base }), raggae: meta.size > 0, server: base };
+    const data = await getJson(`${base}/api/v1/app/library?mine=1`, { timeout: 90000 });
+    return { ...data, items: localize(data.items || [], base), here: localize(data.here || [], base), server: base };
+}
+
+/** The server's items for this PC: a file that is here is played from disk (which the spectrum needs), as is its picture. */
+function localize(items, serverUrl, { artDir = ART_DIR } = {}) {
+    const base = serverUrl.replace(/\/$/, '');
+    const url = (u) => (u && u.startsWith('/') ? base + u : u);
+    return items.map((it) => {
+        const local = !/^remote:/.test(it.path) && fs.existsSync(it.path);
+        const art = it.vw_id && /^\/api\/v1\/app\/art\//.test(it.coverUrl || '') ? path.join(artDir, `${it.vw_id}.jpg`) : null;
+        return { ...it, local, sidecar: local, src: local ? null : url(it.src), artFile: art && fs.existsSync(art) ? art : null, coverUrl: url(it.coverUrl) };
+    });
 }
 
 /**
@@ -66,16 +76,17 @@ async function loadLibrary(serverUrl) {
  *   base      prefixed to the stream and cover URLs ('' in the browser: the page's own server)
  *   browser   the web app (/api/v1/app/library): never `local`, and the song's picture as a URL, not a file
  *   artDir    vault-raggae's music-art folder (the songs' pictures, <vw_id>.jpg)
+ *   pictures  the names in that folder, lower case (a Set), instead of a look for each song's file
  * A remote library's tracks (LIBRARY_MODE remote) have no file path here: `remote:<vw_id>` stands for it (the renderer
  * tells songs apart by path), with the server's own tags and no sidecar.
  */
-function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_DIR } = {}) {
+function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_DIR, pictures = null } = {}) {
     return tracks.map((t) => {
         const m = meta.get(norm(t.filePath)) || {};
         const file = t.filePath || `remote:${t.vw_id || t.id}`;
         const local = !browser && Boolean(t.filePath) && fs.existsSync(t.filePath);
         const art = m.vw_id && m.art ? path.join(artDir, `${m.vw_id}.jpg`) : null;
-        const artFile = art && fs.existsSync(art) ? art : null;
+        const artFile = art && (pictures ? pictures.has(`${m.vw_id}.jpg`.toLowerCase()) : fs.existsSync(art)) ? art : null;
         return {
             id: t.id,
             path: file,
@@ -111,4 +122,4 @@ function mergeLibrary(tracks, meta, { base = '', browser = false, artDir = ART_D
     });
 }
 
-module.exports = { loadLibrary, mergeLibrary, raggaeTracks, rootsOf, norm, ART_DIR };
+module.exports = { loadLibrary, localize, mergeLibrary, raggaeTracks, rootsOf, norm, ART_DIR };

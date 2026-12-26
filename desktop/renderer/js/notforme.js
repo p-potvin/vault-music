@@ -51,7 +51,7 @@
         if (!item.vw_id && target === 'song') { if (on) songKeys.add(titleKey(item)); else songKeys.delete(titleKey(item)); }
         // shown at once; the server's answer replaces this guess a few seconds later
         match = match || (target === 'song' ? (i) => i === item : target === 'album' ? (i) => sameAlbum(i, item) : (i) => sameArtist(i, item));
-        for (const i of (LIB.items || []).filter(i => i.vw_id && match(i))) {
+        for (const i of LIB.known().filter(i => i.vw_id && match(i))) {
             const s = hidden.get(i.vw_id) || new Set();
             if (on) s.add(target); else s.delete(target);
             if (s.size) hidden.set(i.vw_id, s); else hidden.delete(i.vw_id);
