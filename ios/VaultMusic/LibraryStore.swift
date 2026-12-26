@@ -3,7 +3,8 @@ import Observation
 
 /// The user's library on the phone: their own songs (`GET /api/v1/app/library?mine=1`), grouped into albums and
 /// artists. The other songs of the server are like the catalog's, except that they play: `here` holds the ones an
-/// answer named (a taste page, a search, an album), found by id, vw_id, path and album, and in no list. Also its playlists (`/api/v1/profiles/playlists`) and favorites (the shared settings' `favorites`, by path).
+/// answer named (a taste page, a search, an album), found by id, vw_id, path and album, and in no list. Also the
+/// playlists (`/api/v1/profiles/playlists`) and favorites (the shared settings' `favorites`, by path).
 /// A copy of the last answer is kept per server, so the app opens at once and plays downloads when the server is
 /// out of reach.
 @MainActor
@@ -548,7 +549,12 @@ final class LibraryStore {
         var rows: [Song] = []
         var have = Set<String>()
         for t in list.tracks {
-            if let id = t.id, let s = byId[id], have.insert(id).inserted { rows.append(s); continue }
+            if let id = t.id, var s = byId[id], have.insert(id).inserted {
+                s.disc = s.disc ?? t.disc           // a file without these goes under its own disc all the same
+                s.track = s.track ?? t.number
+                rows.append(s)
+                continue
+            }
             var s = Song(id: "missing:\(t.recordingMbid ?? NameKey.of(t.title)):\(t.disc ?? 1).\(t.number ?? 0)", title: t.title,
                          artist: t.artist ?? list.artist ?? album.artist, album: album.title)
             s.albumArtist = album.artist
