@@ -98,6 +98,7 @@ struct SongList: View {
     var name: String = ""
     var numbered = false
     var playlist: Playlist? = nil
+    var tapped: ((Song) -> Void)? = nil
     @Environment(Player.self) private var player
     @Environment(DownloadStore.self) private var downloads
     @Environment(LibraryStore.self) private var library
@@ -106,6 +107,7 @@ struct SongList: View {
         ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
             Button {
                 Haptics.tap()
+                tapped?(song)
                 if song.missing {
                     Task { await library.request(kind: "track", artist: song.artist, title: song.title, album: song.album) }
                 } else {
@@ -213,15 +215,15 @@ struct SongMenuItems: View {
                     Button { downloads.download([song]) } label: { Label("Download", systemImage: "arrow.down.circle") }
                 }
                 if song.notMine != nil {
-                    Button { Task { await library.keep([song]) } } label: { Label("Keep This Song", systemImage: "checkmark.seal") }
+                    Button { Task { await library.keep([song]) } } label: { Label("Add to Library", systemImage: "plus") }
                 }
             }
             Section {
                 if library.album(of: song) != nil {
                     Button { router.go(.album(song.albumKey)) } label: { Label("Go to Album", systemImage: "square.stack") }
                 }
-                if let a = library.artist(named: song.displayAlbumArtist) ?? library.artist(named: song.artist) {
-                    Button { router.go(.artist(a.id)) } label: { Label("Go to Artist", systemImage: "music.microphone") }
+                Button { router.go(library.artistRoute(library.artist(named: song.displayAlbumArtist)?.name ?? song.artist)) } label: {
+                    Label("Go to Artist", systemImage: "music.microphone")
                 }
                 Button { router.songInfo = song } label: { Label("Song Info", systemImage: "info.circle") }
             }
@@ -244,9 +246,11 @@ struct AlbumCard: View {
     let album: Album
     var width: CGFloat? = nil
     var subtitle: String? = nil
+    @Environment(Router.self) private var router
 
     var body: some View {
-        NavigationLink(value: Route.album(album.id)) {
+        // a button and not a link: links that share a list row (a shelf in a list) all open at once
+        Button { router.go(.album(album.id)) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ArtworkView(path: album.artworkPath, fallbackPath: album.fallbackArtworkPath, name: album.title, cornerRadius: 10)
                 VStack(alignment: .leading, spacing: 1) {
@@ -255,6 +259,7 @@ struct AlbumCard: View {
                 }
             }
             .frame(width: width)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu { AlbumMenuItems(songs: album.songs, album: album) } preview: { AlbumPreview(album: album) }
@@ -304,14 +309,12 @@ struct AlbumMenuItems: View {
             }
             let notMine = songs.filter { $0.notMine != nil }
             if !notMine.isEmpty {
-                Button { Task { await library.keep(notMine) } } label: { Label("Keep These \(notMine.count) Songs", systemImage: "checkmark.seal") }
+                Button { Task { await library.keep(notMine) } } label: { Label(notMine.count == songs.count ? "Add to Library" : "Add \(notMine.count) Songs to Library", systemImage: "plus") }
             }
         }
         if let album, let first = album.songs.first {
             Section {
-                if let a = library.artist(named: album.artist) {
-                    Button { router.go(.artist(a.id)) } label: { Label("Go to Artist", systemImage: "music.microphone") }
-                }
+                Button { router.go(library.artistRoute(album.artist)) } label: { Label("Go to Artist", systemImage: "music.microphone") }
                 Button { library.notForMe(first, target: "album") } label: { Label("Not for Me", systemImage: "hand.thumbsdown") }
             }
         }
@@ -320,7 +323,104 @@ struct AlbumMenuItems: View {
 
 // MARK: - Headers and shelves
 
-/// Play and Shuffle side by side, in glass (Apple Music's album header buttons).
+/// An album's or a playlist's two buttons: Shuffle, and what its songs need. Add to Library when some are on the server
+/// and not the user's; then Request when some are not there at all (an album in one request, a playlist's songs one by
+/// one, asked first); In Library when all are theirs.
+struct ShuffleAddButtons: View {
+    let songs: [Song]
+    let context: PlayContext
+    var name: String = ""
+    var album: Album? = nil
+    @Environment(Player.self) private var player
+    @Environment(LibraryStore.self) private var library
+    @State private var working = false
+    @State private var confirming = false
+
+    private enum Need { case add, request, requested, none }
+
+    var body: some View {
+        let others = songs.filter { $0.notMine != nil }
+        let missing = songs.filter { $0.missing }
+        let wanted = missing.filter { !library.isRequested($0) }
+        let need: Need = !others.isEmpty ? .add : !wanted.isEmpty ? .request : !missing.isEmpty ? .requested : .none
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                Button {
+                    Haptics.tap()
+                    player.play(songs, from: nil, context: context, name: name, shuffle: true)
+                } label: {
+                    face("Shuffle", "shuffle")
+                }
+                .disabled(songs.allSatisfy(\.missing))
+
+                Button {
+                    Haptics.tap()
+                    switch need {
+                    case .add: run { await library.keep(others) }
+                    case .request:
+                        if let album { run { await library.requestRest(of: album, missing: wanted) } }
+                        else if wanted.count == 1 { run { await library.request(wanted) } }
+                        else { confirming = true }
+                    case .requested, .none: break
+                    }
+                } label: {
+                    switch need {
+                    case .add: face("Add to Library", "plus")
+                    case .request: face("Request", "icloud.and.arrow.down")
+                    case .requested: face("Requested", "clock")
+                    case .none: face("In Library", "checkmark")
+                    }
+                }
+                .disabled(songs.isEmpty || working || need == .none || need == .requested)
+            }
+            .font(.headline)
+            .foregroundStyle(Theme.accent)
+            .buttonStyle(.glass)
+            .controlSize(.large)
+        }
+        .confirmationDialog("Request the \(wanted.count) songs that are not on the server?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Request \(wanted.count) Songs") { run { await library.request(wanted) } }
+        }
+    }
+
+    private func face(_ title: String, _ icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+    }
+
+    private func run(_ work: @escaping () async -> Void) {
+        working = true
+        Task {
+            await work()
+            working = false
+        }
+    }
+}
+
+/// Download in the bar over an album or a playlist; filled once every song is on the phone, when it removes them.
+struct DownloadButton: View {
+    let songs: [Song]
+    @Environment(DownloadStore.self) private var downloads
+
+    var body: some View {
+        let playable = songs.filter { !$0.missing }
+        let saved = !playable.isEmpty && playable.allSatisfy { downloads.isSaved($0) }
+        let busy = playable.contains { downloads.progress($0) != nil }
+        Button {
+            if saved { downloads.remove(playable) } else { downloads.download(playable) }
+        } label: {
+            Image(systemName: saved ? "arrow.down.circle.fill" : "arrow.down.circle")
+                .symbolEffect(.pulse, isActive: busy)
+        }
+        .disabled(playable.isEmpty)
+        .accessibilityLabel(saved ? "Remove Download" : busy ? "Downloading" : "Download")
+    }
+}
+
+/// Play and Shuffle side by side, in glass (Songs, Favorite Songs, Downloaded).
 struct PlayShuffleButtons: View {
     let songs: [Song]
     let context: PlayContext

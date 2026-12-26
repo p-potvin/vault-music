@@ -767,21 +767,25 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
 
 - **An app loads the user's own songs, not the disk.** `GET /api/v1/app/library?mine=1` (`src/services/app-library.js`):
   `items` (theirs), `here` (the others they played, or that a shared playlist holds), `artists` (names shown differently).
-  Plays (`listening`) and song options (`playback`) are on each song: never ask for them per song again.
+  Plays (`listening`) and song options (`playback`) are on each song that has some, absent on the others: never ask
+  for a list of songs' plays again.
 - **The owner's own**: `origin` user_requested, favourites, songs in a playlist, and songs of their Apple Music library
   (snapshot playlists, plays and favourites, by artist and title). Worked out at each request: origins are read, never
   written, and nothing is deleted. A person's own: their import, favourites and `asked.json` (what they asked for or kept;
   the owner's origins are not touched by it).
 - **Everything else is like a song of the catalog, except that it plays.** `appLibrary.middleware()` (server.js) adds
   `here` to the answers that name songs (taste pages, search, radio, album-tracks, duplicates, reviews, tag trial). A new
-  route whose answer names songs by id, vw_id, path, or artist and title belongs on that list, or its songs show as missing.
+  route whose answer names songs belongs on that list, or its songs show as missing. It reads objects: `id` / `trackId`,
+  `vw_id`, `vw_ids`, `path`, or `artist` and `title`; a bare list of ids is not seen.
 - **In the renderer**: `LIB.items` theirs, `LIB.here` the others, `LIB.known()` both; `byId` / `byVw` / `byPath` find both.
   `api()` hands `here` to `LIB.adopt`. `LIB.keep(ids)` when a song becomes theirs (Keep, favourite, playlist). `notMine(item)`
   is the mark. Song words in the search box look through the user's own songs.
-- Without `mine`, the route still answers with every song: iOS 1.1.0 needs that until its next build.
+- **Keep is one request**: `POST /api/v1/requests/keep { ids }` (1.55.0). By id, so nothing is downloaded by mistake.
+- Without `mine`, the route still answers with every song: iOS 1.1.0 needs that until 1.2.0 is installed.
 - `src/middleware/compact-json.js` compresses JSON answers over 16 KB (brotli, else gzip); nothing did before.
 - The service worker reads the list to its end, tries twice, and says the PC is out of reach only when `/health` does not
-  answer either; a download that broke off gives the last list (`x-vm-kept`).
+  answer either (`x-vm-offline`). A download that broke off, or a PC still indexing, gives the last list (`x-vm-kept`);
+  with no list kept yet, the error itself.
 
 ## iOS app (ios/, Sun 20 Dec 2026)
 

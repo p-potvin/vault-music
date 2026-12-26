@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 26 Dec 2026 02:15 (Claude Opus 5.6: the user's own songs, 1.54.0)
+Last updated: Sat, 26 Dec 2026 03:37 (Claude Opus 5.6: iOS 1.2.0, 1.55.0)
 
 ## Mandate
 
@@ -26,6 +26,9 @@ to the tailnet; port 8733).
   Now cards and song rows; credits, lyrics files, word-by-word lyrics. AGENTS.md has a section on each.
 - 1.51.0-1.53.0 (Fri 25 Dec 2026, live 03:49): damaged songs fetched again, Tag Trial, people beside the owner, Import from
   Apple Music.
+- 1.55.0 (Sat 26 Dec 2026): iOS 1.2.0 written, **not built or run on a device**: own songs only, Search instead of "More",
+  Library navigation fixed, new album / playlist / release buttons (ios/README.md). michael starts the build when they want.
+  `POST /api/v1/requests/keep`.
 - 1.54.0 (Sat 26 Dec 2026): apps load the user's own songs (7,534 of 14,814) with their plays in one 745 KB answer; it was
   11 MB, then 38 requests for the plays. AGENTS.md has a section on it.
 - Desktop installer 0.39.0 built on the PC (`desktop\dist\Vault-Music-Setup-0.39.0.exe`), not installed by us; the web app at
@@ -35,8 +38,8 @@ to the tailnet; port 8733).
 
 - **iOS build owed, ready on main** (1.1.0: the http fix and Import my Apple Music): michael starts "Build Unsigned iOS App".
   CodeQL's Swift job compiled it on Fri, 25 Dec 2026 (BUILD SUCCEEDED); it has never run on a device.
-- **Own songs in the other apps** (1.54.0): the installed desktop app needs the 0.40.0 installer, and the iOS app a change
-  (`?mine=1`, `here`) and a build. Until then both load every song, as before.
+- **Own songs in the other apps** (1.54.0): the installed desktop app needs the 0.40.0 installer, and the iOS app its
+  1.2.0 build. Until then both load every song, as before.
 - **People beside the owner**: tried live against vault-raggae 0.83.0 with a made-up person (121 songs, their own For You and
   history, then removed); the owner's profile, pages, history, marks and settings were unchanged. Owner's devices:
   `data/people/people.json` on the PC. Listening from before 1.53.0 was all filed as the owner's and is left as it is.

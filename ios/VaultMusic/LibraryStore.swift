@@ -1,31 +1,41 @@
 import Foundation
 import Observation
 
-/// The active server's library on the phone: its songs (`GET /api/v1/app/library`), grouped into albums and
-/// artists, its playlists (`/api/v1/profiles/playlists`) and favorites (the shared settings' `favorites`, by path).
+/// The user's library on the phone: their own songs (`GET /api/v1/app/library?mine=1`), grouped into albums and
+/// artists. The other songs of the server are like the catalog's, except that they play: `here` holds the ones an
+/// answer named (a taste page, a search, an album), found by id, vw_id, path and album, and in no list. Also its playlists (`/api/v1/profiles/playlists`) and favorites (the shared settings' `favorites`, by path).
 /// A copy of the last answer is kept per server, so the app opens at once and plays downloads when the server is
 /// out of reach.
 @MainActor
 @Observable
 final class LibraryStore {
+    /// The app's one store, for what is not a view (TasteStore hands it the songs its answers name).
+    static weak var current: LibraryStore?
+
     enum Phase: Equatable { case idle, loading, ready, offline(String), failed(String) }
 
     private(set) var server: Server?
     private(set) var phase: Phase = .idle
     private(set) var songs: [Song] = []
+    /// On the server, not in the user's library, by id.
+    private(set) var here: [String: Song] = [:]
     private(set) var albums: [Album] = []
     private(set) var artists: [Artist] = []
     private(set) var playlists: [Playlist] = []
     /// This device's Apple Music import (AppleImport.swift).
     private(set) var applePlaylists: [ApplePlaylist] = []
     private(set) var favoritePaths: [String] = []
-    private(set) var genres: [String] = []
     private(set) var lastScan: String?
 
     private var byId: [String: Song] = [:]
     private var byVw: [String: Song] = [:]
     private var byPath: [String: Song] = [:]
-    private var albumById: [String: Album] = [:]
+    private var albumById: [String: Album] = [:]          // with the album's songs that are only on the server
+    private var albumByName: [String: String] = [:]       // "artist|title" -> id
+    /// Songs and albums asked for since the app opened (their button says Requested).
+    private var requested: Set<String> = []
+    private var trackLists: [String: AlbumTrackList] = [:]
+    @ObservationIgnored private var searchKeys: SearchKeys?
     private var artistById: [String: Artist] = [:]
     private var favoriteSet: Set<String> = []
     @ObservationIgnored private var sharedSettings: [String: Any] = [:]
@@ -39,6 +49,8 @@ final class LibraryStore {
     func album(id: String) -> Album? { albumById[id] }
     func artist(id: String) -> Artist? { artistById[id] }
     func artist(named name: String) -> Artist? { artistById[NameKey.of(name)] }
+    /// The artist's page: the user's own albums by them, else the catalog's.
+    func artistRoute(_ name: String) -> Route { artist(named: name).map { Route.artist($0.id) } ?? Route.catalogArtist(name) }
     func album(of song: Song) -> Album? { albumById[song.albumKey] }
     func playlist(id: String) -> Playlist? { playlists.first { $0.id == id } }
 
@@ -77,9 +89,34 @@ final class LibraryStore {
     /// The library album a taste square is, matched by its songs, else by artist and title.
     func libraryAlbum(for item: TasteItem) -> Album? {
         if let s = librarySongs(for: item).first, let a = album(of: s) { return a }
-        guard let title = item.squareTitle else { return nil }
-        let t = NameKey.of(title), ar = NameKey.of(item.artist ?? "")
-        return albums.first { NameKey.of($0.title) == t && (ar.isEmpty || NameKey.of($0.artist) == ar) }
+        guard let title = item.squareTitle, let artist = item.artist, !artist.isEmpty else { return nil }
+        return album(titled: title, by: artist)
+    }
+
+    /// An album of the server by its names: the user's, or one that is only there.
+    func album(titled title: String, by artist: String) -> Album? {
+        albumByName[Self.albumName(artist, title)].flatMap { albumById[$0] }
+    }
+
+    /// Some of its songs are the user's own.
+    func isMine(_ album: Album) -> Bool { album.songs.contains { $0.notMine == nil } }
+
+    private static func albumName(_ artist: String, _ title: String) -> String { "\(NameKey.of(artist))|\(NameKey.of(title))" }
+
+    /// The library's words, folded once and kept until the library changes: a search reads them at every letter.
+    struct SearchKeys {
+        var artists: [(key: String, value: Artist)]
+        var albums: [(key: String, value: Album)]
+        var songs: [(key: String, title: String, value: Song)]
+    }
+
+    func searchable() -> SearchKeys {
+        if let searchKeys { return searchKeys }
+        let k = SearchKeys(artists: artists.map { (NameKey.of($0.name), $0) },
+                           albums: albums.map { (NameKey.of("\($0.title) \($0.artist)"), $0) },
+                           songs: songs.map { (NameKey.of("\($0.title) \($0.artist) \($0.album)"), NameKey.of($0.title), $0) })
+        searchKeys = k
+        return k
     }
 
     // MARK: - Loading
@@ -94,8 +131,9 @@ final class LibraryStore {
             return
         }
         self.server = server
-        songs = []; albums = []; artists = []; playlists = []; applePlaylists = []; favoritePaths = []; favoriteSet = []
-        index([])
+        songs = []; here = [:]; playlists = []; applePlaylists = []; favoritePaths = []; favoriteSet = []
+        requested = []; trackLists = [:]
+        index()
         phase = .idle
         guard let server else { return }
         if let cached = try? Data(contentsOf: cacheURL(server)), let list = Self.decode(cached) {
@@ -117,7 +155,7 @@ final class LibraryStore {
         guard let server else { return }
         if songs.isEmpty { phase = .loading }
         do {
-            let data = try await API.shared.data("/api/v1/app/library", timeout: 120, server: server)
+            let data = try await API.shared.data("/api/v1/app/library?mine=1", timeout: 120, server: server)
             guard server.id == self.server?.id else { return }
             guard let list = Self.decode(data) else { throw APIError(message: "The library could not be read", status: nil) }
             try? data.write(to: cacheURL(server), options: .atomic)
@@ -183,42 +221,96 @@ final class LibraryStore {
         favoriteSet = Set(favoritePaths.map { $0.lowercased() })
     }
 
-    private static func decode(_ data: Data) -> [Song]? {
-        struct Wrapper: Decodable { var items: [Song] }
-        return (try? JSONDecoder().decode(Wrapper.self, from: data))?.items
+    /// `items`: the user's songs. `here`: others they played or that a shared playlist holds. A server from before
+    /// 1.54.0 answers with every song in `items`, and no `here`.
+    private struct Answer: Decodable {
+        var items: [Song]
+        var here: [Song]?
     }
+
+    private static func decode(_ data: Data) -> Answer? { try? JSONDecoder().decode(Answer.self, from: data) }
 
     private func cacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("library.json") }
     private func playlistsCacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("playlists.json") }
     private func appleCacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("apple.json") }
     private func settingsCacheURL(_ s: Server) -> URL { Storage.serverFolder(s).appendingPathComponent("settings.json") }
 
-    private func apply(_ list: [Song]) {
-        songs = list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        index(songs)
+    private func apply(_ answer: Answer) {
+        songs = Self.byTitle(answer.items)
+        let own = Set(songs.map(\.id))
+        // what the screens in view were given stays known
+        here = here.filter { !own.contains($0.key) }
+        for s in answer.here ?? [] where !own.contains(s.id) { here[s.id] = s }
+        trackLists = [:]
+        index()
     }
 
-    private func index(_ list: [Song]) {
-        byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        byVw = Dictionary(list.compactMap { s in s.vwId.map { ($0, s) } }, uniquingKeysWith: { a, _ in a })
-        byPath = Dictionary(list.map { ($0.path.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+    private static func byTitle(_ list: [Song]) -> [Song] {
+        list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
 
-        var groups: [String: [Song]] = [:]
-        for s in list { groups[s.albumKey, default: []].append(s) }
-        var albumList: [Album] = []
-        for (key, items) in groups {
-            let sorted = items.sorted {
-                ($0.disc ?? 1, $0.track ?? 999, $0.title) < ($1.disc ?? 1, $1.track ?? 999, $1.title)
-            }
-            let first = sorted[0]
-            // the most common album artist (a compilation's songs each name their own artist)
-            let artist = Self.mostCommon(sorted.map(\.displayAlbumArtist)) ?? first.displayAlbumArtist
-            albumList.append(Album(id: key, title: first.album, artist: artist,
-                                   year: sorted.compactMap(\.year).max(), genre: Self.mostCommon(sorted.compactMap(\.genre)),
-                                   songs: sorted, addedAt: sorted.compactMap(\.mtime).max() ?? 0))
+    /// Songs an answer named that are on the server and not the user's: known from now on, in no list.
+    func adopt(_ list: [Song]) {
+        let new = list.filter { $0.mine == false && (byId[$0.id] == nil || here[$0.id] != nil) && here[$0.id] != $0 }
+        guard !new.isEmpty else { return }
+        for s in new {
+            here[s.id] = s
+            byId[s.id] = s
+            byPath[s.path.lowercased()] = s
+            if let vw = s.vwId, byVw[vw]?.mine != true { byVw[vw] = s }
         }
-        albums = albumList.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        indexAlbums(Set(new.map(\.albumKey)))
+    }
+
+    /// Kept, favourited or put in a playlist: the user's own from now on.
+    private func becomeMine(_ ids: [String]) {
+        let moved = ids.compactMap { here[$0] }
+        guard !moved.isEmpty else { return }
+        for var s in moved {
+            here[s.id] = nil
+            s.mine = true
+            songs.append(s)
+        }
+        songs = Self.byTitle(songs)
+        index()
+    }
+
+    /// The albums that hold songs which are only on the server, whole (`keys` nil: all of them).
+    private func indexAlbums(_ keys: Set<String>? = nil) {
+        let others = Dictionary(grouping: here.values, by: \.albumKey)
+        let own = Dictionary(albums.map { ($0.id, $0.songs) }, uniquingKeysWith: { a, _ in a })
+        for (key, list) in others where keys?.contains(key) ?? true {
+            let album = Self.album(key, (own[key] ?? []) + list)
+            albumById[key] = album
+            let name = Self.albumName(album.artist, album.title)
+            if albumByName[name] == nil { albumByName[name] = key }
+        }
+    }
+
+    private static func album(_ key: String, _ items: [Song]) -> Album {
+        let sorted = items.sorted {
+            ($0.disc ?? 1, $0.track ?? 999, $0.title) < ($1.disc ?? 1, $1.track ?? 999, $1.title)
+        }
+        let first = sorted[0]
+        // the most common album artist (a compilation's songs each name their own artist)
+        let artist = mostCommon(sorted.map(\.displayAlbumArtist)) ?? first.displayAlbumArtist
+        return Album(id: key, title: first.album, artist: artist,
+                     year: sorted.compactMap(\.year).max(), genre: mostCommon(sorted.compactMap(\.genre)),
+                     songs: sorted, addedAt: sorted.compactMap(\.mtime).max() ?? 0)
+    }
+
+    private func index() {
+        searchKeys = nil
+        let known = songs + Array(here.values)              // the user's first: they win a shared key
+        byId = Dictionary(known.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        byVw = Dictionary(known.compactMap { s in s.vwId.map { ($0, s) } }, uniquingKeysWith: { a, _ in a })
+        byPath = Dictionary(known.map { ($0.path.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+
+        albums = Dictionary(grouping: songs, by: \.albumKey).map { Self.album($0.key, $0.value) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         albumById = Dictionary(albums.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        albumByName = Dictionary(albums.map { (Self.albumName($0.artist, $0.title), $0.id) }, uniquingKeysWith: { a, _ in a })
+        indexAlbums()
 
         var byArtist: [String: (names: [String], albums: [Album], count: Int)] = [:]
         for a in albums {
@@ -232,9 +324,6 @@ final class LibraryStore {
                    albums: e.albums.sorted { ($0.year ?? 0) > ($1.year ?? 0) }, songCount: e.count)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         artistById = Dictionary(artists.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-
-        let genreCounts = Dictionary(grouping: list.compactMap { $0.genre?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }, by: { $0 })
-        genres = genreCounts.sorted { $0.value.count > $1.value.count }.prefix(24).map(\.key)
     }
 
     private static func mostCommon(_ list: [String]) -> String? {
@@ -254,6 +343,7 @@ final class LibraryStore {
         favoritePaths = list
         favoriteSet = Set(list.map { $0.lowercased() })
         HistoryQueue.shared.log(was ? "unfavorite" : "favorite", song: song)
+        if !was { becomeMine([song.id]) }
         do {
             _ = try await API.shared.data("/api/v1/app/settings", method: "PUT", body: ["favorites": list], timeout: 15)
         } catch {
@@ -270,6 +360,7 @@ final class LibraryStore {
                                               body: ["name": name, "trackIds": songs.filter { !$0.missing }.map(\.id)])
             let pl = try JSONDecoder().decode(Playlist.self, from: d)
             await reloadPlaylists()
+            becomeMine(songs.map(\.id))
             Toasts.shared.show("Playlist “\(name)” created", style: .success)
             return pl
         } catch {
@@ -283,17 +374,20 @@ final class LibraryStore {
         let have = Set(playlist.trackIds)
         let todo = songs.filter { !$0.missing && !have.contains($0.id) }
         var added = 0
+        var held: [String] = []
         var failure: Error?
         for s in todo {
             do {
                 _ = try await API.shared.data("/api/v1/profiles/playlists/\(playlist.id)/tracks", method: "POST", body: ["trackId": s.id])
                 HistoryQueue.shared.log("playlist_add", song: s, context: .playlist)
                 added += 1
+                held.append(s.id)
             } catch {
                 failure = error
                 break
             }
         }
+        becomeMine(held)
         await reloadPlaylists()
         if let failure {
             let done = added == 0 ? "" : added == 1 ? " (1 song was added first)" : " (\(added) songs were added first)"
@@ -360,30 +454,116 @@ final class LibraryStore {
     // MARK: - Requests and Keep
 
     /// Asks for a song (kind track) or an album. A song already here as an extra or a taste-pages song becomes
-    /// yours at once, with no download (`inLibrary`, request-service `promoteInLibrary`).
-    func request(kind: String, artist: String, title: String? = nil, album: String? = nil) async {
+    /// yours at once, with no download (`inLibrary`, request-service `promoteInLibrary`). `whole`: an album some of
+    /// whose songs are here, for the missing ones.
+    @discardableResult
+    func request(kind: String, artist: String, title: String? = nil, album: String? = nil, mbid: String? = nil,
+                 whole: Bool = false, quiet: Bool = false) async -> Bool {
         var body: [String: Any] = ["kind": kind, "artist": artist, "source": "vault-music-ios"]
         if let title, !title.isEmpty { body["title"] = title }
         if let album, !album.isEmpty { body["album"] = album }
+        if let mbid, !mbid.isEmpty { body["mbid"] = mbid }
+        if whole { body["whole"] = true }
         let name = title ?? album ?? artist
         do {
             let r = try await API.shared.json("/api/v1/requests", method: "POST", body: body)
+            requested.insert(Self.requestKey(artist, title ?? album ?? ""))
+            if r["inLibrary"] as? Bool == true {
+                let ids = (r["promoted"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+                if ids.allSatisfy({ here[$0] != nil }) { becomeMine(ids) } else { await reload() }
+            }
+            if quiet { return true }
             Haptics.success()
             if r["inLibrary"] as? Bool == true {
                 Toasts.shared.show("“\(name)” was already here: it is yours now", style: .success)
-                await reload()
             } else if r["duplicate"] as? Bool == true {
                 Toasts.shared.show("“\(name)” is already requested")
             } else {
                 Toasts.shared.show("Requested “\(name)”", style: .success)
             }
+            return true
         } catch {
             Toasts.shared.show("Not requested: \(error.localizedDescription)", style: .error)
+            return false
         }
     }
 
-    func keep(_ songs: [Song]) async {
-        for s in songs { await request(kind: "track", artist: s.artist, title: s.title, album: s.album) }
+    private static func requestKey(_ artist: String, _ name: String) -> String { "\(NameKey.of(artist))|\(NameKey.of(name))" }
+
+    func isRequested(_ song: Song) -> Bool { requested.contains(Self.requestKey(song.artist, song.title)) }
+
+    /// Songs that are not on the server, one request each (a playlist's). It stops at the first that fails.
+    func request(_ songs: [Song]) async {
+        var n = 0
+        for s in songs where s.missing && !isRequested(s) {
+            guard await request(kind: "track", artist: s.artist, title: s.title, album: s.album, quiet: true) else { return }
+            n += 1
+        }
+        guard n > 0 else { return }
+        Haptics.success()
+        Toasts.shared.show(n == 1 ? "Requested 1 song" : "Requested \(n) songs", style: .success)
+    }
+
+    /// An album's songs that are not on the server: one request for the album.
+    func requestRest(of album: Album, missing: [Song]) async {
+        let list = trackLists[album.id]
+        guard await request(kind: "album", artist: list?.artist ?? album.artist, album: list?.title ?? album.title,
+                            mbid: list?.releaseGroup, whole: true) else { return }
+        for s in missing { requested.insert(Self.requestKey(s.artist, s.title)) }
+    }
+
+    /// Add to Library: songs that are on the server become the user's own, in one request; nothing is downloaded.
+    func keep(_ list: [Song]) async {
+        let ids = list.filter { $0.notMine != nil }.map(\.id)
+        guard !ids.isEmpty else { return }
+        do {
+            let r = try await API.shared.json("/api/v1/requests/keep", method: "POST", body: ["ids": ids])
+            let kept = r["kept"] as? [String] ?? []
+            if kept.allSatisfy({ here[$0] != nil }) { becomeMine(kept) } else { await reload() }
+            Haptics.success()
+            Toasts.shared.show(kept.count == 1 ? "Added to your library" : "\(kept.count) songs added to your library", style: .success)
+        } catch {
+            Toasts.shared.show("Not added: \(error.localizedDescription)", style: .error)
+        }
+    }
+
+    // MARK: - An album, whole
+
+    /// Asks for the album's whole song list, once. Without an answer the album shows its songs that are here.
+    func loadTracks(of album: Album) async {
+        guard trackLists[album.id] == nil, let server, !album.artist.isEmpty, NameKey.of(album.title) != "unknown album" else { return }
+        let body: [String: Any] = ["title": album.title, "artist": album.artist, "ids": album.songs.map(\.id)]
+        guard let d = try? await API.shared.data("/api/v1/album-tracks", method: "POST", body: body, timeout: 60, server: server),
+              let list = try? JSONDecoder().decode(AlbumTrackList.self, from: d), server.id == self.server?.id else { return }
+        adopt(list.here)
+        trackLists[album.id] = list
+    }
+
+    func hasTracks(of album: Album) -> Bool { trackLists[album.id] != nil }
+
+    /// The album's songs in its own order, the ones that are not on the server in their places (desktop albums.js
+    /// `complete`): another version goes under the song it is a version of, songs the list does not know go last.
+    func rows(of album: Album) -> [Song] {
+        guard let list = trackLists[album.id] else { return album.songs }
+        var rows: [Song] = []
+        var have = Set<String>()
+        for t in list.tracks {
+            if let id = t.id, let s = byId[id], have.insert(id).inserted { rows.append(s); continue }
+            var s = Song(id: "missing:\(t.recordingMbid ?? NameKey.of(t.title)):\(t.disc ?? 1).\(t.number ?? 0)", title: t.title,
+                         artist: t.artist ?? list.artist ?? album.artist, album: album.title)
+            s.albumArtist = album.artist
+            s.track = t.number
+            s.disc = t.disc
+            s.duration = t.length
+            s.recordingMbid = t.recordingMbid
+            s.missing = true
+            rows.append(s)
+        }
+        for s in album.songs where have.insert(s.id).inserted {
+            let key = NameKey.of(s.title)
+            if let at = rows.firstIndex(where: { $0.missing && NameKey.of($0.title) == key }) { rows.insert(s, at: at + 1) } else { rows.append(s) }
+        }
+        return rows
     }
 
     /// Not for me: a history event with a target; vault-raggae keeps the mark and leaves the item out of the

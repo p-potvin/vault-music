@@ -1,8 +1,8 @@
 # Vault Music for iPhone and iPad (`ios/`)
 
 A native SwiftUI app (iOS / iPadOS 26) for a vault-music server on the tailnet, modelled on Apple Music in
-VaultWares' colours: Liquid Glass tab bar that shrinks as you scroll, the mini player riding above it, Search at the
-bottom, Now Playing full screen over a moving mesh of the art's colours, synced lyrics, and on iPad a sidebar with the
+VaultWares' colours: Liquid Glass tab bar that shrinks as you scroll, the mini player riding above it, Search as its
+own button, Now Playing full screen over a moving mesh of the art's colours, synced lyrics, and on iPad a sidebar with the
 library and the playlists.
 
 It is set up as vault-streaming's iOS app is: never built on a PC (no Mac). The **Build Unsigned iOS App** workflow
@@ -30,7 +30,8 @@ Library) and plays from one at a time; what it keeps on the phone is kept **per 
 
 | Screen | Route |
 | --- | --- |
-| Library (songs, albums and artists grouped on the phone) | `GET /api/v1/app/library` (`mergeLibrary`, `browser: true`) |
+| Library (the user's own songs; albums and artists grouped on the phone) | `GET /api/v1/app/library?mine=1` (`src/services/app-library.js`) |
+| An album's whole song list | `POST /api/v1/album-tracks` |
 | Covers | `/api/v1/art/<albumId>`, `/api/v1/app/art/<vw_id>`, the Cover Art Archive for releases |
 | Playing | `/api/v1/stream/<id>` (byte ranges; AVPlayer), or the downloaded file |
 | Plays / skips (the sidecar's counts) | `POST /api/v1/app/plays {path, kind}`; song options from `POST /api/v1/app/listening` |
@@ -40,8 +41,10 @@ Library) and plays from one at a time; what it keeps on the phone is kept **per 
 | Home (For You, Discover), New (New Releases) | `GET /api/v1/taste/pages/:page/view` (a draw is kept 10 min; pull down draws again) |
 | Not for me | a history event `not_for_me` with `target` song / album / artist |
 | Apple Music import | `GET / POST / PUT / DELETE /api/v1/apple-import…`: this device's own, in parts of 500 |
-| Request, Keep | `POST /api/v1/requests` (`source: vault-music-ios`); `GET /api/v1/requests` for the Requests list |
-| Search | the library on the phone; on Return `/api/v1/search/lyrics` and `/api/v1/search/songs` (sound); the Catalog scope `/api/v1/search/catalog` |
+| Request | `POST /api/v1/requests` (`source: vault-music-ios`; `whole`: an album's missing songs); `GET /api/v1/requests` for the Requests list |
+| Add to Library | `POST /api/v1/requests/keep { ids }`: songs on the server become the user's, nothing is downloaded |
+| Search, Catalog | `/api/v1/search/catalog`: `mode=words` as you type, `hybrid` on Return; an artist's page is the same search |
+| Search, Library | the library on the phone; on Return `/api/v1/search/lyrics` and `/api/v1/search/songs` (sound) |
 | Lyrics, credits | `/api/v1/lyrics/<vw_id>`, else the file's (`/api/v1/tracks/:id/tags`); `/api/v1/tracks/:id/credits` |
 
 ## Layout
@@ -55,6 +58,23 @@ Library) and plays from one at a time; what it keeps on the phone is kept **per 
   `API.swift` (and the LRC parser), `Models.swift` (lenient JSON), `Artwork.swift` (cache, collages, the palette).
 - Screens: `TasteViews.swift` (Home, New, taste playlists, release cards), `LibraryViews.swift`, `SearchView.swift`,
   `NowPlayingView.swift` (lyrics, queue), `SettingsViews.swift` (first run, servers, Song Info), `Components.swift`.
+
+## The user's own songs (1.2.0)
+
+`LibraryStore.songs` are the user's; `here` holds the songs an answer named that are on the server and not theirs
+(`adopt`). `song(id:)`, `song(vwId:)` and `album(id:)` find both; the lists, artists and library search only the first.
+`Song.notMine` is the mark. A favourite, a playlist or Add to Library makes one theirs (`becomeMine`).
+
+## Screens to leave as they are (michael, Sat 26 Dec 2026)
+
+- Tabs: Home, New, Library, Recents, Search. The sidebar's tabs are added on a wide iPad only (`hasSidebar`): on an iPhone
+  they would fill the tab bar and push Search behind "More".
+- Library is a scroll view: links that share one list row all open at once. `AlbumCard` is a button for the same reason.
+  Nothing but the account button in its bar.
+- Search opens with the cursor in its own field (no `.searchable`), Catalog first, then the recent searches.
+- A release's card fits in its half height; Not for Me is the small button beside Request.
+- An album's or playlist's buttons: Shuffle, then Add to Library / Request / In Library. In the bar: Download; a playlist
+  that is all on the phone shows Edit there.
 
 ## Import my Apple Music (`AppleImport.swift`, 1.1.0)
 

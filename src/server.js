@@ -139,7 +139,7 @@ apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks'
     if (libraryService.lastScanTime) return next();
     res.set('Retry-After', '30').status(503).json({ error: 'indexing the music library, try again shortly', indexing: true });
 });
-apiRouter.use(['/taste/pages', '/search/songs', '/search/similar', '/search/goes', '/radio', '/album-tracks', '/library/duplicates', '/reviews', '/tag-trial'], appLibrary.middleware());
+apiRouter.use(['/taste/pages', '/search/songs', '/search/lyrics', '/search/similar', '/search/goes', '/radio', '/album-tracks', '/library/duplicates', '/reviews', '/tag-trial'], appLibrary.middleware());
 apiRouter.use('/search/catalog', appLibrary.middleware({ releases: true }));
 // Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
 const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression, downloadsDir: config.DOWNLOADS_DIR, stagingDir: config.MUSIC_STAGING_DIR });

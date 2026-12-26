@@ -38,6 +38,7 @@ struct VaultMusicApp: App {
         let server = AppConfig.activeServer
         let changed = server?.id != library.server?.id
         player.downloads = downloads
+        LibraryStore.current = library
         downloads.switchTo(server)
         library.switchTo(server)
         player.switchTo(server)
