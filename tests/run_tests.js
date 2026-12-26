@@ -28,6 +28,7 @@ const testSuites = [
     { name: 'Manual Reviews', script: 'tests/reviews_test.js' },
     { name: 'Web App Routes', script: 'tests/app_routes_test.js' },
     { name: 'The User''s Own Songs', script: 'tests/app_library_test.js' },
+    { name: 'Installer Versions & Clean-up', script: 'tests/installer_test.js' },
     { name: 'Playlist Covers', script: 'tests/playlist_cover_test.js' },
     { name: 'Shared Settings (desktop)', script: 'tests/shared_settings_test.js' },
     { name: 'Song Info Tag Edits', script: 'tests/tag_editor_test.js' },
