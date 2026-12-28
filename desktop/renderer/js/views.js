@@ -28,7 +28,7 @@
 
     function albumGroups(items) {
         const map = new Map();
-        for (const it of items) {
+        for (const it of Albums.shown(items)) {
             const key = albumKeyOf(it);
             if (!map.has(key)) map.set(key, { key: `album:${key}`, name: it.album || 'Unknown Album', artist: artistText(it.album_artist || it.artist), items: [], year: it.year, added: 0 });
             const g = map.get(key);
@@ -85,7 +85,7 @@
                 const k = albumKeyOf(it);
                 if (seen.has(k)) continue;
                 seen.add(k);
-                const grp = known.filter(x => albumKeyOf(x) === k);
+                const grp = Albums.shown(known.filter(x => albumKeyOf(x) === k));
                 g2.appendChild(card({ key: `album:${k}`, name: it.album || 'Unknown Album', sub: artistText(it.artist), items: grp }));
                 if (seen.size >= 14) break;
             }

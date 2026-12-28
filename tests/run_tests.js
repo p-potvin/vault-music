@@ -41,6 +41,7 @@ const testSuites = [
     { name: 'Torrent Clean-up and Requests', script: 'tests/torrent_cleanup_test.js' },
     { name: 'Artist Names As Shown', script: 'tests/artist_names_test.js' },
     { name: 'Albums Opened Whole', script: 'tests/album_tracks_test.js' },
+    { name: 'Album Editions and Copies', script: 'tests/album_editions_test.js' },
     { name: 'Find Duplicates', script: 'tests/duplicates_test.js' },
     { name: 'Lyrics Files', script: 'tests/lyrics_import_test.js' },
     { name: 'Damaged Songs Replaced', script: 'tests/song_replace_test.js' },

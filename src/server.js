@@ -130,7 +130,9 @@ apiRouter.use(compactJson);
 const people = new People({ libraryService });
 const artistNames = new ArtistNames({ read: metadataService.localDb.read.bind(metadataService.localDb), file: path.join(__dirname, '..', 'data', 'artist-names.json') });
 // which songs are the asker's own; the others an answer names come with it, marked as here (app-library.js)
-const appLibrary = new AppLibrary({ libraryService, people, profileService, appleMusic: appleMusicLocalService, artistNames, settingsPath: config.SHARED_SETTINGS_PATH });
+const reviews = new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH,
+    details: new ReviewDetails({ read: metadataService.localDb.read.bind(metadataService.localDb) }) });
+const appLibrary = new AppLibrary({ libraryService, people, reviews, profileService, appleMusic: appleMusicLocalService, artistNames, settingsPath: config.SHARED_SETTINGS_PATH });
 if (require.main === module) libraryService.onScanned(() => { appLibrary.warm(); });
 // Tue 08 Dec 2026: the first scan runs without holding the server (rescan), so until it ends the song lists wait for
 // it a minute at most, then answer 503: never an empty library a client would keep (the web app keeps its last one).
@@ -164,8 +166,7 @@ if (require.main === module) tasteMarks.get().catch(() => {});       // ready be
 apiRouter.use('/', createHistoryRouter({ marks: tasteMarks, people }));
 apiRouter.use('/', createAppleImportRouter({ people }));
 apiRouter.use('/', createTasteRouter({ people, marks: tasteMarks, groupTaste: new GroupTaste({ raggaeUrl: config.RAGGAE_URL }) }));
-apiRouter.use('/', createReviewsRouter({ appLibrary, reviews: new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH,
-    details: new ReviewDetails({ read: metadataService.localDb.read.bind(metadataService.localDb) }) }) }));
+apiRouter.use('/', createReviewsRouter({ appLibrary, reviews }));
 apiRouter.use('/', createTagTrialRouter());
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));

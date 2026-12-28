@@ -7,13 +7,15 @@
  *                    the user's: like any song of the catalog, except that these play. The app adds them to what it knows.
  *
  * The owner's own: songs asked for (`origin` user_requested), favourites, songs in a playlist, and songs of their Apple
- * Music library. Origins are read, never written. Someone else's own (people.js): their import, favourites and what they
+ * Music library. Copies of a song inside one album are told apart (`copyOf`: the one shown, `copyReview`: nobody has said
+ * what to do with it yet); album and artist pages leave them out. Origins are read, never written. Someone else's own (people.js): their import, favourites and what they
  * asked for or kept.
  */
 const fs = require('fs');
 const path = require('path');
 const desktopLibrary = require('../../desktop/src/library');
 const { createListening } = require('../../desktop/src/song-store');
+const { findDuplicates } = require('./duplicates');
 
 const META_MS = 5 * 60 * 1000;
 const MAX_HERE = 4000;
@@ -24,12 +26,13 @@ const normKey = (v) => String(v || '').normalize('NFKD').replace(/[\u0300-\u036f
     .replace(/\([^()]*\)|\[[^[\]]*\]/g, ' ').replace(/\$/g, 's')
     .replace(/\s+/g, ' ').replace(/ ?& ?/g, ' and ').replace(/ ['’‘]?n['’‘]? /g, ' and ')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const albumNameKey = require('../../desktop/renderer/js/album-name')(normKey);
 const push = (map, key, value) => { const l = map.get(key); if (l) l.push(value); else map.set(key, [value]); };
 
 class AppLibrary {
     constructor({ libraryService, people = null, profileService = null, appleMusic = null, artistNames = null, settingsPath = null,
-        raggaeTracks = desktopLibrary.raggaeTracks, artDir = desktopLibrary.ART_DIR, listening = createListening(), now = Date.now } = {}) {
-        Object.assign(this, { library: libraryService, people, profiles: profileService, appleMusic, artistNames, settingsPath, raggaeTracks, artDir, listening, now });
+        reviews = null, raggaeTracks = desktopLibrary.raggaeTracks, artDir = desktopLibrary.ART_DIR, listening = createListening(), now = Date.now } = {}) {
+        Object.assign(this, { library: libraryService, people, profiles: profileService, appleMusic, artistNames, settingsPath, reviews, raggaeTracks, artDir, listening, now });
         this.meta = { at: 0, scan: null, map: new Map() };
         this.reading = null;
     }
@@ -76,6 +79,42 @@ class AppLibrary {
         }
         this.index = x;
         return x;
+    }
+
+    /** Songs that are in one album twice (an edition is an album of its own), the best copy first: [[track, …], …]. */
+    _twice(x) {
+        if (!x.twice) {
+            const seen = x.of.map((t) => { const m = (t.filePath && x.meta.get(desktopLibrary.norm(t.filePath))) || {}; return { ...t, title: m.title || t.title, artist: m.artist || t.artist, album: m.album || t.album, albumArtist: m.album_artist || t.albumArtist }; });
+            const album = new Map(seen.map(t => [t.id, `${normKey(t.albumArtist || t.artist)}|${albumNameKey(t.album)}`]));
+            x.twice = findDuplicates(seen).flatMap((g) => {
+                const by = new Map();
+                for (const s of g.songs) push(by, album.get(s.id), x.byId.get(s.id));
+                return [...by.values()].filter(l => l.length > 1);
+            });
+        }
+        return x.twice;
+    }
+
+    /**
+     * The copies to leave out: id -> { of, review }. Shown: one that was not to be removed in Manual Reviews, the user's own
+     * first, then one a playlist holds. "Keep both" shows both.
+     */
+    _copies(x, mine, listed) {
+        const said = this.reviews ? this.reviews.pairs() : new Map();
+        const out = new Map();
+        for (const group of this._twice(x)) {
+            const go = new Set(), stay = new Set();
+            if (said.size) {
+                for (const a of group) for (const b of group) {
+                    const s = a !== b && said.get(`${desktopLibrary.norm(a.filePath)}|${desktopLibrary.norm(b.filePath)}`);
+                    if (s === 'keep') { stay.add(a); stay.add(b); } else if (s === 'remove-path') go.add(a); else if (s === 'remove-keep') go.add(b);
+                }
+            }
+            const rank = (t) => (go.has(t) ? 4 : 0) + (mine.has(t.id) ? 0 : 2) + (listed.has(t.id) ? 0 : 1);
+            const best = group.reduce((a, b) => (rank(b) < rank(a) ? b : a));
+            for (const t of group) if (t !== best && !stay.has(t)) out.set(t.id, { of: best.id, review: !go.has(t) });
+        }
+        return out;
     }
 
     _settings(other) {
@@ -144,10 +183,12 @@ class AppLibrary {
     }
 
     /** Tracks as the renderer takes them, with `mine`, the plays (`listening`) and the song's options (`playback`). */
-    _items(tracks, meta, mine, plays) {
+    _items(tracks, meta, mine, plays, copies = new Map()) {
         const items = desktopLibrary.mergeLibrary(tracks, meta, { browser: true, artDir: this.artDir, pictures: this._pictures() });
         items.forEach((it, i) => {
             it.mine = mine.has(it.id);
+            const copy = copies.get(it.id);
+            if (copy) { it.copyOf = copy.of; if (copy.review) it.copyReview = true; }
             const { playback, ...l } = plays[tracks[i].filePath] || {};
             if (Object.keys(l).length) it.listening = l;
             if (playback) it.playback = playback;
@@ -190,8 +231,9 @@ class AppLibrary {
         const { ids, other, lists } = await this._mine(req, x);
         const plays = await this._plays(other, tracks);
         const listed = new Set(lists.flatMap(p => p.trackIds || []));
-        const items = this._items(tracks.filter(t => ids.has(t.id)), meta, ids, plays);
-        const here = this._items(tracks.filter(t => !ids.has(t.id) && (listed.has(t.id) || plays[t.filePath])), meta, ids, plays);
+        const copies = this._copies(x, ids, listed);
+        const items = this._items(tracks.filter(t => ids.has(t.id)), meta, ids, plays, copies);
+        const here = this._items(tracks.filter(t => !ids.has(t.id) && (listed.has(t.id) || plays[t.filePath])), meta, ids, plays, copies);
         return { success: true, items, here, artists: await this._names([...items, ...here]), raggae: meta.size > 0, server: '' };
     }
 
@@ -205,7 +247,7 @@ class AppLibrary {
         }
         const playlists = new Map();
         for (const p of lists) for (const id of new Set(p.trackIds || [])) push(playlists, id, p.name);
-        return { byPath: x.byPath, byDir: x.byDir, mine, playlists, favorites: new Set((this._settings(other).favorites || []).map(desktopLibrary.norm)) };
+        return { byPath: x.byPath, byDir: x.byDir, mine, playlists, twice: this._twice(x), favorites: new Set((this._settings(other).favorites || []).map(desktopLibrary.norm)) };
     }
 
     /** `body` with `here` beside it when it names songs on the disk that are not the caller's own. */
@@ -236,10 +278,11 @@ class AppLibrary {
             for (const v of Object.values(o)) if (v && typeof v === 'object') walk.push(v);
         }
         if (!found.size) return body;
-        const { ids, other } = await this._mine(req, x);
+        const { ids, other, lists } = await this._mine(req, x);
         const tracks = [...found].filter(t => !ids.has(t.id));
         if (!tracks.length) return body;
-        return { ...body, here: this._items(tracks, meta, ids, await this._plays(other, tracks)) };
+        const copies = this._copies(x, ids, new Set(lists.flatMap(p => p.trackIds || [])));
+        return { ...body, here: this._items(tracks, meta, ids, await this._plays(other, tracks), copies) };
     }
 
     /** For the routes whose answers name songs: `here` added to a good answer; never a reason for one to fail. */
