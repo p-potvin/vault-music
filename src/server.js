@@ -48,6 +48,7 @@ const { createSearchRouter } = require('./routes/search');
 const { createRadioRouter } = require('./routes/radio');
 const { TasteMarks } = require('./services/taste-marks');
 const { Reviews } = require('./services/reviews');
+const { ReviewDetails } = require('./services/review-details');
 const { createTagTrialRouter } = require('./routes/tag-trial');
 const { createReviewsRouter } = require('./routes/reviews');
 const { GroupTaste } = require('./services/group-taste');
@@ -133,7 +134,7 @@ const appLibrary = new AppLibrary({ libraryService, people, profileService, appl
 if (require.main === module) libraryService.onScanned(() => { appLibrary.warm(); });
 // Tue 08 Dec 2026: the first scan runs without holding the server (rescan), so until it ends the song lists wait for
 // it a minute at most, then answer 503: never an empty library a client would keep (the web app keeps its last one).
-apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks'], async (req, res, next) => {
+apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks', '/reviews'], async (req, res, next) => {
     if (libraryService.remote || libraryService.lastScanTime || !libraryService.scanPromise) return next();
     await Promise.race([libraryService.scanPromise.catch(() => {}), new Promise(r => setTimeout(r, 60000))]);
     if (libraryService.lastScanTime) return next();
@@ -163,7 +164,8 @@ if (require.main === module) tasteMarks.get().catch(() => {});       // ready be
 apiRouter.use('/', createHistoryRouter({ marks: tasteMarks, people }));
 apiRouter.use('/', createAppleImportRouter({ people }));
 apiRouter.use('/', createTasteRouter({ people, marks: tasteMarks, groupTaste: new GroupTaste({ raggaeUrl: config.RAGGAE_URL }) }));
-apiRouter.use('/', createReviewsRouter({ reviews: new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH }) }));
+apiRouter.use('/', createReviewsRouter({ appLibrary, reviews: new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH,
+    details: new ReviewDetails({ read: metadataService.localDb.read.bind(metadataService.localDb) }) }) }));
 apiRouter.use('/', createTagTrialRouter());
 apiRouter.use('/', createSearchRouter());
 apiRouter.use('/', createRadioRouter({ radio: new Radio({ raggaeUrl: config.RAGGAE_URL, marks: tasteMarks, libraryService, remote: config.LIBRARY_MODE === 'remote' }) }));

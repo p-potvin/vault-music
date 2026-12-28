@@ -11,6 +11,7 @@
  * asked for or kept.
  */
 const fs = require('fs');
+const path = require('path');
 const desktopLibrary = require('../../desktop/src/library');
 const { createListening } = require('../../desktop/src/song-store');
 
@@ -192,6 +193,19 @@ class AppLibrary {
         const items = this._items(tracks.filter(t => ids.has(t.id)), meta, ids, plays);
         const here = this._items(tracks.filter(t => !ids.has(t.id) && (listed.has(t.id) || plays[t.filePath])), meta, ids, plays);
         return { success: true, items, here, artists: await this._names([...items, ...here]), raggae: meta.size > 0, server: '' };
+    }
+
+    /** For Manual Reviews (reviews.js): the songs by path and by folder, which are the caller's own, favourites (paths) and playlists. */
+    async forReviews(req) {
+        const x = this._index(await this._tags(false));
+        const { ids: mine, other, lists } = await this._mine(req, x);
+        if (!x.byDir) {
+            x.byDir = new Map();
+            for (const t of x.of) if (t.filePath) push(x.byDir, desktopLibrary.norm(path.win32.dirname(t.filePath)), t);
+        }
+        const playlists = new Map();
+        for (const p of lists) for (const id of new Set(p.trackIds || [])) push(playlists, id, p.name);
+        return { byPath: x.byPath, byDir: x.byDir, mine, playlists, favorites: new Set((this._settings(other).favorites || []).map(desktopLibrary.norm)) };
     }
 
     /** `body` with `here` beside it when it names songs on the disk that are not the caller's own. */

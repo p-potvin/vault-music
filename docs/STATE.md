@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Sat, 26 Dec 2026 04:18 (Claude Opus 5.6: signed installer, 1.55.1)
+Last updated: Sun, 27 Dec 2026 22:10 (Claude Opus 5.6: Manual Reviews reworked, 1.56.0)
 
 ## Mandate
 
@@ -36,6 +36,9 @@ to the tailnet; port 8733).
 
 ## In flight
 
+- **Manual Reviews reworked** (1.56.0, desktop 0.41.0, branch `claude/reviews-rework`, Sun 27 Dec 2026): own songs only, answers
+  per kind, both files and entries shown; 1,278 left to answer (was 2,814). Do
+  not run `fix-song-versions.js --apply` meanwhile: it ignores the answers. Next: make the fixes follow them.
 - **iOS build owed, ready on main** (1.1.0: the http fix and Import my Apple Music): michael starts "Build Unsigned iOS App".
   CodeQL's Swift job compiled it on Fri, 25 Dec 2026 (BUILD SUCCEEDED); it has never run on a device.
 - **Own songs in the other apps** (1.54.0): the installed desktop app needs the 0.40.0 installer, and the iOS app its

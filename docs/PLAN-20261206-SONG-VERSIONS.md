@@ -15,7 +15,7 @@
 | To-do 4 `tag-recording-unknown` checked on musicbrainz.org | **done** in 1.43.0 |
 | To-do 6 `kind` (music / podcast), Alan Watts a podcast | **done** in 1.36.0 (`song-kind.js`, `PODCAST_ARTISTS`) |
 | To-do 7 live versions of the operator's songs replaced | listed in 1.43.0 (`live-own`); replacing them is not built |
-| To-do 8 Manual Reviews tab | **done** in 1.43.0 (Right / Wrong; edits in Song Info) |
+| To-do 8 Manual Reviews tab | **done** in 1.43.0; answers per kind in 1.56.0 (a trial: nothing acts on them yet) |
 
 What 1.36.0 does is in AGENTS.md ("Song versions"). Choices made there, open to the operator's veto: a live or clean
 release is left out even when it is the only candidate (the request then searches the album or fails, rather than

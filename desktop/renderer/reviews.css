@@ -1,0 +1,62 @@
+/* Manual Reviews (js/reviews.js): a file is a filled line with a play button, a catalog entry a dashed one without. */
+.rv-intro { margin: 6px 0 0; }
+.rv-about { margin: 0 0 14px; max-width: 90ch; line-height: 1.5; }
+.rv-about p { margin: 0 0 4px; }
+.rv-about p + p { color: var(--vault-slate); }
+.rv-about b { color: var(--vault-text); }
+.rv-dim { color: var(--vault-slate); }
+
+.rv { padding: 12px 0 14px; border-bottom: 1px solid var(--vault-border); }
+.rv.is-busy { opacity: 0.5; pointer-events: none; }
+.rv-head { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; line-height: 1.4; }
+.rv-kind { color: var(--vault-accent); font-weight: 600; }
+
+.rv-line { display: grid; grid-template-columns: 28px 84px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) 52px 216px; gap: 2px 12px; align-items: center;
+  padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; margin-bottom: 4px; }
+.rv-line--file { background: var(--vault-console-raised); }
+.rv-line--entry { border: 1px dashed rgba(226, 220, 242, 0.28); }
+.rv-line--entry .icon-btn, .rv-line--entry > span:first-child { justify-self: center; }
+.rv-line--album { grid-template-columns: 28px 84px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) 280px; }
+.rv-what { font-size: 11.5px; font-weight: 600; color: var(--vault-slate); }
+.rv-line--file .rv-what { color: var(--vault-cyan); }
+.rv-cell { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.rv-cell--title { font-weight: 600; }
+.rv-cell--time, .rv .num { font-variant-numeric: tabular-nums; text-align: right; }
+.rv-cell--all { grid-column: 3 / 7; color: var(--vault-slate); }
+.rv .is-off { color: var(--vault-gold); }
+.rv-play.is-on { color: var(--vault-accent); }
+.rv-side { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.rv-under { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 11.5px; color: var(--vault-slate); min-width: 0; }
+.rv-name { overflow-wrap: anywhere; }
+.rv-fact { display: inline-flex; align-items: center; gap: 4px; }
+.rv-fact--list { color: var(--vault-text); }
+.rv-answers { display: flex; align-items: center; gap: 8px; margin: 8px 0 0 132px; }
+
+.rv-songs { margin: 6px 0 0 132px; }
+.rv-songs summary { cursor: pointer; color: var(--vault-slate); padding: 4px 0; width: fit-content; }
+.rv-songs summary:hover { color: var(--vault-text); }
+.rv-songs__scroll { overflow-x: auto; }
+.rv-songs table { border-collapse: collapse; width: 100%; }
+.rv-songs th { text-align: left; font-weight: 600; font-size: 11.5px; color: var(--vault-slate); padding: 4px 10px 4px 0; }
+.rv-songs th.num { text-align: right; }
+.rv-songs td { padding: 3px 10px 3px 0; border-top: 1px solid var(--vault-border); overflow-wrap: anywhere; }
+.rv-songs .rv-entry { color: var(--vault-slate); }
+.rv-songs .rv-entry.is-off { color: var(--vault-gold); }
+
+@media (max-width: 1180px) {
+  .rv-line { grid-template-columns: 28px 78px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) 48px; }
+  .rv-line--album { grid-template-columns: 28px 78px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) 84px; }
+  .rv-side { grid-column: 3 / -1; justify-content: flex-start; order: 2; }
+  .rv-side:empty { display: none; }
+  .rv-answers, .rv-songs { margin-left: 0; }
+}
+@media (max-width: 767.98px) {
+  .rv-line, .rv-line--album { grid-template-columns: 32px minmax(0, 1fr) 56px; }
+  .rv-what { grid-column: 2 / -1; }
+  .rv-line > .rv-play, .rv-line > a, .rv-line > span:first-child { grid-row: 1 / 4; }
+  .rv-cell { grid-column: 2; }
+  .rv-cell--time, .rv-cell--fits { grid-column: 3; grid-row: 2; text-align: right; }
+  .rv-cell--artist, .rv-cell--album, .rv-cell--all, .rv-under, .rv-side { grid-column: 2 / -1; }
+  .rv-side, .rv-answers { flex-wrap: wrap; }
+  .rv .btn { min-height: 40px; padding: 6px 14px; }
+}
