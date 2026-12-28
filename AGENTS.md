@@ -618,7 +618,8 @@ escan() waits for it and runs one more.
 ## Manual Reviews: answers per kind (1.56.0, desktop 0.41.0, Sun 27 Dec 2026)
 
 - **Each kind has its own answers** (`KINDS` in src/services/reviews.js: label, `about`, answers with what they do), sent to
-  the app with the list: a new kind or answer is added there only. Lists: `open`, `change` (every answer but `keep`), `keep`.
+  the app with the list. A new kind that asks about a song's match also joins `ABOUT_MATCH` (and `WITH_FOLDER` or `BESIDE`
+  when it fits), or the song is asked about twice. Lists: `open`, `change` (every answer but `keep`), `keep`.
 - **Nothing acts on the answers** (michael: a trial of the review system first), and `fix-song-versions.js --apply` does not
   read them. Before it does: a copy removed must hand its playlists and favourites to the one kept. Favourites do not say
   which copy is wanted (michael often has the wrong version as a favourite); a playlist does.
@@ -627,9 +628,9 @@ escan() waits for it and runs one more.
   speaks for its songs).
 - **What is shown** (src/services/review-details.js, read when a page is asked for): the files, the entry they are matched
   to, the suggested one, a folder's songs, what differs. A file has a play button, an entry never does. Songs play as
-  `audition` (no play, no skip); the second copy starts where the first one is.
+  `audition` (no play, no skip); for `duplicate` alone, the second copy starts where the first one is (not in its last 5 s).
 - **The first marks** (`state: done | wrong`, "Right" / "Wrong") stay in the file. `fromMark` reads those that were clear in
-  the new words; the others are asked again with the old mark shown. A POST with `state` (an app before 0.41.0) gets 409.
+  the new words; the others are asked again with the old mark shown. A POST with `state` and no `answer` (an app before 0.41.0) gets 409.
 
 ## Song versions: live and clean out, YouTube titles, podcasts, artist check (Sat 12 Dec 2026, 1.36.0)
 docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
