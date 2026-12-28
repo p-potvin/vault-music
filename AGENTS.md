@@ -601,6 +601,20 @@ escan() waits for it and runs one more.
 - **Desktop**: Settings > Import from Apple Music reads the PC's `Library.musicdb` (desktop/src/apple-musicdb-parser.js, the
   server's reader too). On the PC that holds the music it refreshes the owner's snapshot, as before.
 
+## Editions and copies (1.57.0, desktop 0.42.0, Mon 28 Dec 2026)
+
+- **An edition is an album of its own** (michael): "X (Deluxe)", "X (Live)" and "X (2012 Remastered)" are apart, "X (CD 2)" and
+  "X (Explicit)" are "X". One rule, `desktop/renderer/js/album-name.js` (`albumNameKey`, UMD: the renderer and app-library.js).
+  Use `albumKeyOf(song)` for an album's key, never `normKey(album)`: that drops everything in brackets.
+- **Copies inside one album are hidden** on album and artist pages and album cards (`Albums.shown`), not in Songs or playlists. The
+  server marks them on each song (`AppLibrary._copies`: `copyOf` the one shown, `copyReview` nobody has answered yet). Shown: the
+  user's own first, then one a playlist holds. No file is touched.
+- **The cue** beside the title ("13 copies to review") opens Manual Reviews on these songs (`?songs=`). Copies are asked about from
+  the library as it is now (`Reviews._now`), not only from the last report. "Keep both" shows both again.
+- `album-tracks`: a song that is there twice counts once when the edition is chosen; an album's own files are taken before the same
+  recording from another album.
+- Later, michael's note on copies (`.quarantine/`): the end of docs/PLAN-20261228-NOTES.md.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,

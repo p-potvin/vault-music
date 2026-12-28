@@ -368,10 +368,16 @@
             let spec = lists.get(key);
             if (!spec && key.startsWith('album:')) {
                 const k = key.slice(6);
-                const items = LIB.known().filter(i => albumKeyOf(i) === k)
+                const all = LIB.known().filter(i => albumKeyOf(i) === k);
+                if (!all.length) {               // a place kept from when every edition was one album (before 0.42.0)
+                    const some = LIB.known().find(i => `${normKey(i.album_artist || i.artist)}|${normKey(i.album)}` === k);
+                    if (some) { App.open(`album:${albumKeyOf(some)}`, { keepFilter, replace: true }); return; }
+                }
+                const copies = all.filter(i => !Albums.shown([i]).length);
+                const items = Albums.shown(all)
                     .sort((a, b) => (a.disc || 0) - (b.disc || 0) || (a.track || 0) - (b.track || 0) || musicTitleOf(a).localeCompare(musicTitleOf(b)));
                 const first = items[0] || {};
-                spec = { key, name: first.album || 'Unknown Album', kind: `Album · ${artistText(first.album_artist || first.artist)}${first.year ? ` · ${first.year}` : ''}`, items, sortTrack: true };
+                spec = { key, name: first.album || 'Unknown Album', kind: `Album · ${artistText(first.album_artist || first.artist)}${first.year ? ` · ${first.year}` : ''}`, items, copies, sortTrack: true };
             }
             if (!spec && key.startsWith('rel:')) spec = Albums.releaseSpec(key);
             const own = spec ? spec.items : [];

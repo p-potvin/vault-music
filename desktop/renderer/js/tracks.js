@@ -1015,7 +1015,7 @@
         return part(Math.max(1, m), 'minute');
     }
 
-    function albumKeyOf(it) { return `${normKey(it.album_artist || it.artist)}|${normKey(it.album)}`; }
+    function albumKeyOf(it) { return `${normKey(it.album_artist || it.artist)}|${albumNameKey(it.album)}`; }      // an edition is an album of its own
     window.albumKeyOf = albumKeyOf;
 
     /**
@@ -1051,7 +1051,7 @@
                     <div id="audio-album-art" title="Click to choose a cover"></div>
                     <div class="hdr-text">
                         <span class="hdr-kind">${escapeHtml(spec.kind || 'Playlist')}</span>
-                        <h2 id="audio-playlist-title">${escapeHtml(spec.name)}</h2>
+                        <div class="row"><h2 id="audio-playlist-title">${escapeHtml(spec.name)}</h2>${Albums.copiesCue(spec.copies)}</div>
                         <p id="audio-playlist-meta">${escapeHtml(metaBits.join(' • '))}</p>
                         <div class="hdr-buttons">
                             <button id="audio-btn-play-all" class="btn btn-primary">${icon('play', 14)} Play All</button>
@@ -1080,6 +1080,7 @@
             art.style.cursor = 'pointer';
             art.onclick = () => assignCover(spec.key, spec);
         }
+        Albums.wireCue(view, spec.copies, spec.name);
         const req = el('audio-btn-request-album');
         if (req) req.onclick = async () => {
             req.disabled = true;

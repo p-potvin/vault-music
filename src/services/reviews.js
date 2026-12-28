@@ -7,6 +7,9 @@
  * A finding is known by its kind, path and reason: once answered it stays out of the list until something about it
  * changes. Each kind has its own answers (KINDS): "Right" and "Wrong" meant other things from one kind to the next.
  *
+ * Beside the reports: songs that are in one album twice today (app-library.js `twice`), so that what an album page leaves
+ * out can be reviewed at once, whatever the day of the last report.
+ *
  * What is asked: the user's own songs only (app-library.js: songs fetched for the Taste pages are not), files that are
  * still there, and one question a song about its match (`onceEach`).
  */
@@ -120,6 +123,22 @@ class Reviews {
         return list;
     }
 
+    /** The copies in the library now that no report asks about. */
+    _now(library) {
+        const pair = (a, b) => [norm(a), norm(b)].sort().join('|');
+        const asked = new Set(this.findings().filter(f => f.kind === 'duplicate' && f.keep).map(f => pair(f.path, f.keep)));
+        return (library.twice || []).flatMap(([keep, ...rest]) => rest.filter(t => !asked.has(pair(t.filePath, keep.filePath)))
+            .map(t => ({ kind: 'duplicate', path: t.filePath, keep: keep.filePath, reason: 'a second copy in the same album', recordingMbid: t.recordingMbid || null })))
+            .map(f => ({ ...f, id: idOf(f) }));
+    }
+
+    /** What was said of two copies: "path|keep" -> the answer. */
+    pairs() {
+        const out = new Map();
+        for (const m of Object.values(this.marks())) if (m.kind === 'duplicate' && m.keep && m.answer) out.set(`${norm(m.path)}|${norm(m.keep)}`, m.answer);
+        return out;
+    }
+
     marks() { return readJson(this.marksPath) || {}; }
 
     /** { answer, was }: what was said of a finding, and the first mark when it could not be carried over. */
@@ -139,7 +158,7 @@ class Reviews {
     asked(library = null) {
         if (!library) return { list: onceEach(this.findings()), left: 0 };
         const left = [];
-        const list = this.findings().filter((f) => {
+        const list = [...this.findings(), ...this._now(library)].filter((f) => {
             const at = library.byPath.get(norm(f.path));
             const other = f.keep && library.byPath.get(norm(f.keep));
             const songs = f.kind.startsWith('folder-') ? library.byDir.get(norm(f.path)) || [] : f.keep ? (at && other ? [at, other] : []) : at ? [at] : [];
@@ -151,10 +170,12 @@ class Reviews {
         return { list: onceEach(list), left: onceEach(left).length };
     }
 
-    async list({ kind = null, state = 'open', limit = 50, offset = 0 } = {}, library = null) {
+    /** `songs`: only the findings about these songs (ids). */
+    async list({ kind = null, state = 'open', limit = 50, offset = 0, songs = null } = {}, library = null) {
         const marks = this.marks();
         const { list, left } = this.asked(library);
-        const all = list.map(f => ({ f, ...this._said(f, marks) }));
+        const about = (p) => { const t = p && library.byPath.get(norm(p)); return Boolean(t && songs.has(t.id)); };
+        const all = (songs && library ? list.filter(f => about(f.path) || about(f.keep)) : list).map(f => ({ f, ...this._said(f, marks) }));
         const stateOf = (x) => (!x.answer ? 'open' : x.answer === 'keep' ? 'keep' : 'change');
         const inState = all.filter(x => stateOf(x) === state);
         const count = (k, l) => l.filter(x => x.f.kind === k).length;
@@ -167,8 +188,8 @@ class Reviews {
     }
 
     /** What the person answered to these findings; null takes it back. Throws when a kind has no such answer. */
-    mark(ids, answer) {
-        const known = new Map(this.findings().map(f => [f.id, f]));
+    mark(ids, answer, library = null) {
+        const known = new Map([...this.findings(), ...(library ? this._now(library) : [])].map(f => [f.id, f]));
         const found = [...new Set(ids)].map(id => known.get(id)).filter(Boolean);
         for (const f of found) if (answer !== null && !answersOf(f.kind).has(answer)) throw new Error(`answer: one of ${[...answersOf(f.kind)].join(', ')}, or null`);
         const marks = this.marks();

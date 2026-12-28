@@ -111,9 +111,12 @@
         return r;
     }
 
-    Views.reviews = async function () {
+    /** `songs` (ids) and `name`: only what is about these songs, opened from an album or an artist (Albums.copiesCue). */
+    Views.reviews = async function ({ kind: asked = null, songs = null, name = '' } = {}) {
+        if (songs) { kind = asked; state = 'open'; }
         el('view').innerHTML = `<div class="row"><h1 class="view-title grow">Manual Reviews</h1><div class="chips" id="rv-state"></div></div>
             <p class="muted rv-intro">Your answers are only saved for now: no song is changed or removed. <span id="rv-left"></span></p>
+            ${songs ? `<div class="row"><span>Only ${escapeHtml(name)}</span><button class="btn btn-sm" id="rv-every">Show every review</button></div>` : ''}
             <div class="chips" id="rv-kinds"></div><div id="rv-about"></div><div id="rv-list" class="muted">Loading…</div>`;
         const box = el('rv-list');
         let last = null;                       // the last answer: the kinds and their counts
@@ -133,7 +136,7 @@
         const load = async (first) => {
             const turn = ++asking;
             let d;
-            try { d = await api(`/api/v1/reviews?${new URLSearchParams({ state, limit: String(PAGE), offset: String(first ? 0 : shown), ...(kind ? { kind } : {}) })}`, { timeout: 90000 }); }
+            try { d = await api(`/api/v1/reviews?${new URLSearchParams({ state, limit: String(PAGE), offset: String(first ? 0 : shown), ...(kind ? { kind } : {}), ...(songs ? { songs: songs.slice(0, 400).join() } : {}) })}`, { timeout: 90000 }); }
             catch (e) { if (here() && turn === asking) { box.querySelector('.rv-more')?.remove(); box.insertAdjacentHTML(first ? 'afterbegin' : 'beforeend', `<div class="empty">The reviews did not come: ${escapeHtml(e.message)}</div>`); } return; }
             if (!here() || turn !== asking) return;             // another view or list meanwhile
             if (!d.states) { box.textContent = 'The server is older than this app: update it to use Manual Reviews.'; return; }
@@ -159,6 +162,9 @@
         };
         const answered = (r, f, answer) => {
             r.remove();
+            if (f.kind === 'duplicate') {                    // the album's cue counts it no more; "Keep both" shows both
+                for (const x of f.files) { const it = LIB.byId.get(x.id); if (it) { it.copyReview = Boolean(it.copyOf && !answer); if (answer === 'keep') delete it.copyOf; } }
+            }
             if (!here()) return;
             shown -= 1;
             last.states[state] -= 1;
@@ -172,6 +178,7 @@
             if (!box.querySelector('.rv')) load(true);
         };
         const pick = (what) => { what(); box.innerHTML = 'Loading…'; box.classList.add('muted'); load(true); };
+        if (songs) el('rv-every').onclick = () => { kind = null; App.go('reviews'); };
         el('rv-state').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (b) pick(() => { state = b.dataset.s; }); });
         el('rv-kinds').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) pick(() => { kind = b.dataset.k || null; }); });
         load(true);

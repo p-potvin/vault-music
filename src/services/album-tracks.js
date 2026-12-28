@@ -6,7 +6,8 @@
  *   2. musicbrainz.org for a release it does not hold yet, through the server's one client (1 request a second);
  *      its answers are kept in data/album-tracks.json, a miss for a day.
  *
- * Which edition: with songs of the album in the library, the one that holds most of them; else the one asked for, or
+ * Which edition: with songs of the album in the library, the one that holds most of them (a song that is there twice
+ * counts once), a longer one than the plain album for a "(Deluxe Edition)"; else the one asked for, or
  * the official one of that name (digital first, then CD, the earliest).
  *
  * A library song is a track's when it is the same recording and about as long, else when title, artist and length
@@ -25,6 +26,8 @@ const MISS_MS = 24 * 3600 * 1000;
 const EDITIONS = 40;             // editions whose songs are read
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const VERSION = /\b(live|unplugged|remix|mix|acoustic|instrumental|karaoke|demo|clean|edit|acapella|a cappella|sped up|slowed|nightcore|reprise|extended)\b/gi;
+
+const LONGER = /\b(deluxe|expanded|bonus|special|anniversary|complete|platinum|collector)/i;   // editions with more songs than the album
 
 const versionOf = (title) => [...new Set((String(title || '').toLowerCase().match(VERSION) || []))].sort().join();
 const near = (a, b, s) => a == null || b == null || Math.abs(a - b) <= s;
@@ -85,7 +88,13 @@ class AlbumTracks {
             best = this._best(await this._remote({ rg: rg || [...groups][0], release, title, artist }), { release, title, mine });
         }
         if (!best) { if (error) throw error; return null; }
-        const owned = ownedOf(best.tracks, songs, best.title);
+        // this album's own files first, then the same recording from another one (the user's own before what was fetched)
+        const owned = ownedOf(best.tracks, mine, best.title);
+        const used = new Set(owned.values());
+        const others = songs.filter(s => !used.has(s));
+        for (const list of [others.filter(s => (s.origin || 'user_requested') === 'user_requested'), others]) {
+            for (const [t, s] of ownedOf(best.tracks.filter(x => !owned.has(x)), list, best.title)) owned.set(t, s);
+        }
         const { tracks, fit, ...album } = best;
         return { source, album, tracks: tracks.map(t => ({ ...t, id: owned.has(t) ? owned.get(t).id : null })) };
     }
@@ -140,9 +149,13 @@ class AlbumTracks {
     _best(editions, { release, title, mine }) {
         const whole = editions.filter(e => e.tracks.length && !e.holes);
         for (const e of whole) e.fit = mine.length ? ownedOf(e.tracks, mine).size : 0;
-        const list = whole.filter(e => !mine.length || e.fit >= Math.max(1, mine.length / 2));     // else: another album
+        const songs = new Set(mine.map(s => s.recordingMbid || `${norm(s.title)}|${versionOf(s.title)}`)).size;
+        const list = whole.filter(e => !mine.length || e.fit >= Math.max(1, songs / 2));           // else: another album
+        const plain = Math.min(...list.filter(e => e.status === 'Official').map(e => e.tracks.length));
+        const longer = LONGER.test(title || '');
+        const size = (e) => e.tracks.length + (longer && e.tracks.length <= plain ? 1000 : 0);
         return list.sort((a, b) => b.fit - a.fit || rank(b, { title, release }) - rank(a, { title, release })
-            || FORMAT(b.format) - FORMAT(a.format) || (mine.length ? a.tracks.length - b.tracks.length : 0)
+            || FORMAT(b.format) - FORMAT(a.format) || (mine.length || longer ? size(a) - size(b) : 0)
             || String(a.date || '9').localeCompare(String(b.date || '9')) || b.tracks.length - a.tracks.length)[0] || null;
     }
 

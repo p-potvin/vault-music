@@ -15,6 +15,19 @@
     const requested = new Set();
     const isUnknown = (album) => !album || /^unknown album$/i.test(album);
 
+    // ── Copies (michael, Mon 28 Dec 2026): hidden on album and artist pages, with a cue that opens them in Manual Reviews ──
+    /** Without the second copies of a song that is in one album twice (the server's `copyOf`). */
+    const shown = (items) => items.filter(i => !(i.copyOf && LIB.byId.has(i.copyOf)));
+    const toReview = (copies) => (copies || []).filter(i => i.copyReview);
+    function copiesCue(copies) {
+        const n = toReview(copies).length;
+        return n ? `<button class="btn btn-sm" data-copies title="Hidden here: a second file of a song of this album. Open them in Manual Reviews">${icon('copy', 13)} ${n === 1 ? '1 copy' : `${n} copies`} to review</button>` : '';
+    }
+    function wireCue(box, copies, name) {
+        const b = box.querySelector('[data-copies]');
+        if (b) b.onclick = (e) => { e.stopPropagation(); App.go('reviews', { kind: 'duplicate', songs: toReview(copies).map(i => i.id), name }); };
+    }
+
     const releaseKey = (r) => `rel:${r.rg_mbid || r.release_mbid || `${normKey(r.artist)}|${normKey(r.title)}`}`;
     /** Opens a release that is not in the library. */
     function open(r) {
@@ -123,7 +136,7 @@
         const loose = [];
         for (const it of items) {
             if (isUnknown(it.album)) { loose.push(it); continue; }
-            const k = normKey(it.album) || it.album.toLowerCase();
+            const k = albumNameKey(it.album) || it.album.toLowerCase();
             if (!map.has(k)) map.set(k, { key: k, name: it.album, items: [], year: null });
             const g = map.get(k);
             g.items.push(it);
@@ -152,8 +165,10 @@
     /** Draws the page of `artist:<name>`; false when the library has no song of it. */
     function artist(key) {
         const name = artistText(key.slice(7));
-        const items = songsOf(name);
+        const all = songsOf(name);
+        const items = shown(all);
         if (!items.length) return false;
+        const copies = all.filter(i => !items.includes(i));
         const albums = albumsOf(items);
         const songs = albums.flatMap(a => a.items);
         if (!folded.has(key)) folded.set(key, new Set());
@@ -162,7 +177,7 @@
         const view = el('view');
         let i = 0;
         view.innerHTML = `<div class="aa-head"><div class="aa-head__pic">${Tracks.coverHtml(key, items, name, false)}</div>
-                <div class="hdr-text"><span class="hdr-kind">Artist</span><h2 class="aa-head__name">${escapeHtml(name)}</h2>
+                <div class="hdr-text"><span class="hdr-kind">Artist</span><div class="row"><h2 class="aa-head__name">${escapeHtml(name)}</h2>${copiesCue(copies)}</div>
                     <p class="muted">${[named ? count(named, 'album') : '', count(songs.length, 'song'), total(songs)].filter(Boolean).join(' · ')}</p>
                     <div class="hdr-buttons"><button class="btn btn-primary" data-a="play">${icon('play', 14)} Play All</button>
                         <button class="btn" data-a="shuffle">${icon('shuffle', 14)} Shuffle</button>
@@ -175,6 +190,7 @@
                     <div class="aa-album__meta">${[a.year, count(a.items.length, 'song'), total(a.items)].filter(Boolean).join(' · ')}</div>
                     <div class="aa-album__songs">${a.items.map(it => rowHtml(it, i++, name)).join('')}</div></div></section>`).join('')}`;
         mark(window.getCurrentAudioItem && getCurrentAudioItem());
+        wireCue(view, copies, name);
 
         const foldBtn = view.querySelector('[data-a="fold"]');
         const foldText = () => { foldBtn.textContent = shut.size >= albums.length ? 'Open all' : 'Fold all'; };
@@ -244,5 +260,5 @@
     }
     window.addEventListener('vault-music-track', (e) => mark(e.detail && e.detail.item));
 
-    window.Albums = { open, complete, releaseSpec, load, forget, isRequested, artist, songsOf, reveal };
+    window.Albums = { shown, copiesCue, wireCue, open, complete, releaseSpec, load, forget, isRequested, artist, songsOf, reveal };
 })();
