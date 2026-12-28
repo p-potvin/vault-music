@@ -142,11 +142,11 @@ async function runTests() {
     if (hasAppleMusic) {
         // Test 9: Missing-album suggestions
         console.log('[Test 9] Testing missing-album suggestions...');
-        const { LibraryService } = require('../src/services/library-service');
-        const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS);
-        libraryService.scanLibrary();
+        // a made-up library that holds every other song of the playlist: reading the PC's own (16,500 files) took a minute
         const suggestionSource = playlistsRes.playlists.find(p => p.trackCount > 0);
-        const suggestions = reconstructor.buildSuggestions(suggestionSource, libraryService.tracks, { maxAlbums: 5 });
+        const library = suggestionSource.tracks.filter((_, i) => i % 2).map((t, i) => ({ id: `s${i}`, title: t.title, artist: t.artist, album: t.album }));
+        const suggestions = reconstructor.buildSuggestions(suggestionSource, library, { maxAlbums: 5 });
+        assert.ok(suggestions.albums.some(a => a.ownedCount > 0), 'the songs the library holds are seen');
 
         assert.strictEqual(suggestions.playlistName, suggestionSource.name);
         assert.ok(suggestions.totalAlbums > 0, 'A real playlist should have albums with gaps');

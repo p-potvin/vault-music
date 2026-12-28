@@ -605,7 +605,8 @@ escan() waits for it and runs one more.
 
 - **An edition is an album of its own** (michael): "X (Deluxe)", "X (Live)" and "X (2012 Remastered)" are apart, "X (CD 2)" and
   "X (Explicit)" are "X". One rule, `desktop/renderer/js/album-name.js` (`albumNameKey`, UMD: the renderer and app-library.js).
-  Use `albumKeyOf(song)` for an album's key, never `normKey(album)`: that drops everything in brackets.
+  For an album's key use `albumKeyOf(song)` in the renderer and `albumNameKey(album)` on the server (as app-library.js does),
+  never `normKey(album)`: that drops everything in brackets.
 - **Copies inside one album are hidden** on album and artist pages and album cards (`Albums.shown`), not in Songs or playlists. The
   server marks them on each song (`AppLibrary._copies`: `copyOf` the one shown, `copyReview` nobody has answered yet). Shown: the
   user's own first, then one a playlist holds. No file is touched.
