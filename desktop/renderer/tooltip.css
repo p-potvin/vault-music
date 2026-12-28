@@ -1,0 +1,7 @@
+/* The app's tooltip (js/tooltip.js) */
+.tip { position: fixed; z-index: 9500; left: 0; top: 0; max-width: min(420px, calc(100vw - 16px)); padding: 6px 10px; pointer-events: none;
+  font-family: var(--font-body); font-size: 12.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; color: var(--vault-text); background: var(--vault-console-raised);
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); animation: tip-in 120ms ease-out; }
+.tip kbd { margin-left: 8px; padding: 1px 6px; font-family: var(--font-mono); font-size: 11px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; background: rgba(0, 0, 0, 0.25); }
+@keyframes tip-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tip { animation: none; } }

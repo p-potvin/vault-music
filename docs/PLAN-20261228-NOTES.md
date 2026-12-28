@@ -77,9 +77,9 @@ One branch and pull request per app and step, each tested before the next.
 - **Done in 1.58.0. C3. Artist page from the catalog** (Q2): the artist's whole discography, one entry per album with its editions, those not in
   the library greyed out with Request. Today it lists the library's albums only.
 - *(Torrents: dropped, see Q1. Left as it is: "unfinished after 2 h" also removes slow downloads that still move.)*
-- **C4. Generated covers in the theme's colours:** each takes a random hue today (`covers.js`, `paint`). They will take the
+- **Done in 1.59.0. C4. Generated covers in the theme's colours:** each takes a random hue today (`covers.js`, `paint`). They will take the
   main colours of the playlist's or album's own covers; with no cover to read, the app's palette. The patterns stay.
-- **C5. Our own tooltips:** see D6. Most of the Windows ones are here.
+- **Done in 1.59.0. C5. Our own tooltips:** see D6. Most of the Windows ones are here.
 
 ---
 

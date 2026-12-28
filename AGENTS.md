@@ -631,6 +631,15 @@ escan() waits for it and runs one more.
   times out. Artists share names and change them (Kanye West is Ye): `ArtistCatalog._who` goes by the credit and by the library's
   matched songs. It has no secondary types: live albums and compilations are told by their names.
 
+## Generated covers in the covers' colours, and our own tooltips (1.59.0, desktop 0.44.0, Mon 28 Dec 2026)
+
+- **Colours** (js/covers.js): in the picker, `palette` reads the list's own covers (else its artists'), `mainColours` keeps three at most
+  (black, white and grey only where there is no colour) and `ramp` runs dark to light through two of them. Lists and cards draw a
+  generated cover only when there is no picture to read: the app's palette then. A name keeps its pattern.
+- **Tooltips** (js/tooltip.js, tooltip.css; as vault-hub's): write `title="…"` as always. While the mouse is on an element its title is
+  set aside (so Windows draws none) and put back when it leaves: do not read `el.title` of something under the mouse. A shortcut in
+  brackets at the end, "(Ctrl+B)", is drawn as a key.
+
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 
 - `node scripts/fix-song-versions.js` (dry run; `--apply`, `--only=<kind,...>`): PLAN-20261206-SONG-VERSIONS steps 2-4,

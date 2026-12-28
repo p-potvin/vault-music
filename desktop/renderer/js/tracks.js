@@ -3,7 +3,7 @@
 
    Kept from the Music tab: columns chosen with a right-click on the header (settings.musicColumns), long text that
    slides on hover, sorting (disc / track inside an album), covers (the user's picture, else one song picture or a
-   2x2 collage of four albums, else an abstract cover in a hue from the name), the spectrum visualizer, Play All /
+   2x2 collage of four albums, else a generated cover, js/covers.js), the spectrum visualizer, Play All /
    Shuffle / filter, favorites, add-to-playlist, drag and drop onto a playlist, chunked rendering.
 
    Playlists come from vault-music: its shared playlists (the web UI's, editable here) and the Apple Music

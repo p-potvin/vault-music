@@ -43,7 +43,76 @@
         return c;
     }
 
-    // ── generated: one hue each, a motif drawn from a seed ──
+    // ── colours: a cover's main ones, or the app's (michael, Mon 28 Dec 2026), mixed in OKLab so no mix turns grey ──
+    const linear = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    function toLab(r, g, b) {
+        [r, g, b] = [linear(r), linear(g), linear(b)];
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+    }
+    function toCss([L, a, b]) {
+        const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+        const out = (v) => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)));
+        return `rgb(${out(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)}, ${out(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)}, ${out(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)})`;
+    }
+    const chroma = (c) => Math.hypot(c[1], c[2]);
+    const apart = (a, b) => { const d = Math.abs(Math.atan2(a[2], a[1]) - Math.atan2(b[2], b[1])) * 180 / Math.PI; return Math.min(d, 360 - d); };
+    /** The main colours in some pixels (RGBA), three at most, the most present first; the vivid ones count more. */
+    function mainColours(data) {
+        const bins = new Map();
+        for (let i = 0; i < data.length; i += 4) {
+            const c = toLab(data[i], data[i + 1], data[i + 2]), ch = chroma(c);
+            const k = ch < 0.03 ? 'grey' : Math.floor((Math.atan2(c[2], c[1]) + Math.PI) / (Math.PI / 9));
+            const w = k === 'grey' ? 0.003 : ch;              // black, white and grey lead only where there is no colour
+            const b = bins.get(k) || [0, 0, 0, 0];
+            bins.set(k, [b[0] + c[0] * w, b[1] + c[1] * w, b[2] + c[2] * w, b[3] + w]);
+        }
+        const all = [...bins].map(([k, [L, a, b, w]]) => ({ grey: k === 'grey', w, c: [L / w, a / w, b / w] })).sort((a, b) => b.w - a.w);
+        const out = [];
+        for (const x of all) if (out.length < 3 && x.w >= all[0].w * 0.12 && out.every(o => !x.grey && !o.grey && apart(o.c, x.c) >= 35)) out.push(x);
+        return out.map(o => o.c);
+    }
+    const coloursOf = new Map();         // picture -> its pixels, small, or null when it does not load
+    /** The main colours of some covers together; [] when none can be read. */
+    async function palette(srcs) {
+        const parts = await Promise.all(srcs.slice(0, 6).map(async (src) => {
+            if (!coloursOf.has(src)) {
+                if (coloursOf.size > 300) coloursOf.clear();
+                coloursOf.set(src, loadImage(src).then((img) => {
+                    const c = document.createElement('canvas');
+                    c.width = c.height = 32;
+                    const g = c.getContext('2d', { willReadFrequently: true });
+                    g.drawImage(img, 0, 0, 32, 32);
+                    return g.getImageData(0, 0, 32, 32).data;
+                }).catch(() => null));
+            }
+            return coloursOf.get(src);
+        }));
+        const pixels = parts.filter(Boolean).flatMap(d => [...d]);
+        return pixels.length ? mainColours(pixels) : [];
+    }
+    /** The app's own: its accent, alone or with its second colours. */
+    function appColours(pick) {
+        const css = getComputedStyle(document.documentElement);
+        const [accent, cyan, gold] = [['--vault-accent', '#b07cff'], ['--vault-cyan', '#4deeea'], ['--vault-gold', '#f0b94b']].map(([v, or]) => {
+            const hex = /^#[0-9a-f]{6}$/i.test(css.getPropertyValue(v).trim()) ? css.getPropertyValue(v).trim() : or;
+            return toLab(...[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+        });
+        return [[accent], [accent, cyan], [accent, gold], [cyan, accent], [gold, accent]][Math.floor(pick * 5)];
+    }
+    /** Dark to light through two colours: v from 0 to 1. The lightness is the ramp's own, so every motif keeps its contrast. */
+    function ramp(from, to) {
+        const at = (c, L, k) => { const m = Math.min(1, 0.19 / (chroma(c) || 1)); return [L, c[1] * k * m, c[2] * k * m]; };
+        const stops = [[0, at(from, 0.2, 0.45)], [0.4, at(from, 0.48, 1)], [0.75, at(to, 0.7, 0.95)], [1, at(to, 0.86, 0.6)]];
+        return (v) => {
+            v = Math.max(0, Math.min(1, v));
+            const i = Math.max(1, stops.findIndex(([t]) => v <= t));
+            const [[t0, a], [t1, b]] = [stops[i - 1], stops[i]], k = (v - t0) / (t1 - t0);
+            return toCss(a.map((x, j) => x + (b[j] - x) * k));
+        };
+    }
+
+    // ── generated: a motif drawn from a seed, in those colours ──
     function random(seed) {
         let s = seed >>> 0 || 1;
         return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
@@ -158,21 +227,29 @@
         }
         return drawn.get(name);
     }
-    /** A generated cover for `name`; another `variant`, another motif and hue. */
-    function abstract(name, variant = 0) {
+    /** A generated cover for `name`, in `colours` (else the app's); another `variant`, another motif and order of them. */
+    function abstract(name, variant = 0, colours = []) {
         const c = canvas();
-        paint(c.getContext('2d'), name, variant);
+        paint(c.getContext('2d'), name, variant, colours);
         return c;
     }
-    function paint(g, name, variant) {
+    /** What a name and a variant always give: the same motif, in the same shape. */
+    function drawnFrom(name, variant) {
         let seed = 2166136261;
         for (const ch of `${name}|${variant}`) { seed ^= ch.codePointAt(0); seed = Math.imul(seed, 16777619); }
         const r = random(seed);
         for (let i = 0; i < 4; i++) r();
-        const hue = Math.floor(r() * 360), sat = 45 + r() * 25;
-        const shade = (v) => `hsl(${hue}, ${sat}%, ${Math.round(12 + Math.max(0, Math.min(1, v)) * 68)}%)`;
+        const pick = r();
+        r();
+        return { r, pick, motif: Math.floor(r() * MOTIFS.length) };
+    }
+    function paint(g, name, variant, colours = []) {
+        const { r, pick, motif } = drawnFrom(name, variant);
+        const two = colours.length ? [colours[variant % colours.length], colours[(variant + 1) % colours.length]] : appColours(pick);
+        const shade = ramp(two[0], two[1] || two[0]);
         g.fillStyle = shade(0.08); g.fillRect(0, 0, SIZE, SIZE);
-        MOTIFS[(Math.floor(r() * MOTIFS.length) + variant) % MOTIFS.length](g, r, shade);
+        // counted from the first variant's motif: ten in a row are ten different ones
+        MOTIFS[((variant ? drawnFrom(name, 0).motif : motif) + variant) % MOTIFS.length](g, r, shade);
     }
 
     const shuffled = (list) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -216,8 +293,10 @@
             b.onclick = () => use(make);
             box.append(b);
         };
+        // the generated ones wait for the colours of its own covers
+        const colours = palette(own.length ? own : near).catch(() => []);
         let round = 0;
-        const draw = () => {
+        const draw = async () => {
             const box = (n) => { const d = back.querySelector(`[data-cv="${n}"]`); if (d) d.innerHTML = ''; return d; };
             const p = box('pictures'), c = box('collages'), a = box('abstracts');
             const show = round ? shuffled(pictures) : pictures;
@@ -234,8 +313,10 @@
                 d.innerHTML = four.map(s => `<img src="${escapeHtml(s)}" alt="">`).join('');
                 tile(c, d, `Collage ${i + 1}`, async () => asPicture(await collage(four)));
             }
+            const now = round, found = await colours;
+            if (now !== round) return;                       // "Others" was pressed meanwhile
             for (let i = 0; i < 6; i++) {
-                const cv = abstract(name, round * 6 + i);
+                const cv = abstract(name, now * 6 + i, found);
                 tile(a, cv, `Generated cover ${i + 1}`, () => asPicture(cv));
             }
         };
@@ -274,5 +355,5 @@
     }
     const menuEntry = (what) => ({ label: 'Download cover art', icon: 'image', onClick: () => download(what) });
 
-    window.Covers = { pick, download, menuEntry, background };
+    window.Covers = { pick, download, menuEntry, background, mainColours, ramp };
 })();
