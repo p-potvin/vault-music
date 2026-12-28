@@ -77,8 +77,9 @@
             const r = more.getBoundingClientRect();
             lcd.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom }));
         });
-        // the title and artist links leave Now Playing for their view
-        ['audio-bar-title', 'audio-bar-artist', 'audio-bar-album'].forEach(id => $(id).addEventListener('click', () => setNowPlaying(false)));
+        // the title, artist and album links leave Now Playing (and the queue or lyrics over it) for their view
+        ['audio-bar-title', 'audio-bar-album'].forEach(id => $(id).addEventListener('click', () => setNowPlaying(false)));
+        window.addEventListener('vault-music-go', () => { closeSheets(); setNowPlaying(false); });
     }
 
     function setDrawer(open) { document.body.classList.toggle('m-nav-open', open && phone.matches); }

@@ -271,7 +271,7 @@
     function updateTrackInfo(item) {
         const shown = window.musicTitleOf ? window.musicTitleOf(item) : item.title;
         el('audio-bar-title').textContent = shown || '--';
-        el('audio-bar-artist').textContent = artistText(item.artist) || 'Unknown Artist';
+        el('audio-bar-artist').innerHTML = artistLinks(item.artist, 'Unknown Artist');
         el('audio-bar-dash').textContent = item.album ? '—' : '';
         el('audio-bar-album').textContent = item.album || '';
         const art = artOf(item);
@@ -814,11 +814,6 @@
 
         // the song in the player: links, and the song's own menu on a right-click (operator, Tue 01 Dec 2026)
         el('audio-bar-title').addEventListener('click', (e) => { e.preventDefault(); revealCurrent(); });
-        el('audio-bar-artist').addEventListener('click', (e) => {
-            e.preventDefault();
-            const item = currentPlaylist[currentIndex];
-            if (item && item.artist) App.open(`artist:${item.artist}`);
-        });
         el('audio-bar-album').addEventListener('click', (e) => {
             e.preventDefault();
             const item = currentPlaylist[currentIndex];

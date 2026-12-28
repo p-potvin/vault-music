@@ -60,6 +60,7 @@ const { createWebAppRouter } = require('./routes/web-app');
 const { createCatalogRouter } = require('./routes/catalog');
 const { CatalogJobs } = require('./services/catalog-jobs');
 const { AlbumTracks } = require('./services/album-tracks');
+const { ArtistCatalog } = require('./services/artist-catalog');
 const { createAlbumsRouter } = require('./routes/albums');
 const { ArtistNames } = require('./services/artist-names');
 const { ImportQueue } = require('./services/import-queue');
@@ -136,13 +137,13 @@ const appLibrary = new AppLibrary({ libraryService, people, reviews, profileServ
 if (require.main === module) libraryService.onScanned(() => { appLibrary.warm(); });
 // Tue 08 Dec 2026: the first scan runs without holding the server (rescan), so until it ends the song lists wait for
 // it a minute at most, then answer 503: never an empty library a client would keep (the web app keeps its last one).
-apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks', '/reviews'], async (req, res, next) => {
+apiRouter.use(['/tracks', '/app/library', '/library/duplicates', '/album-tracks', '/artist-catalog', '/reviews'], async (req, res, next) => {
     if (libraryService.remote || libraryService.lastScanTime || !libraryService.scanPromise) return next();
     await Promise.race([libraryService.scanPromise.catch(() => {}), new Promise(r => setTimeout(r, 60000))]);
     if (libraryService.lastScanTime) return next();
     res.set('Retry-After', '30').status(503).json({ error: 'indexing the music library, try again shortly', indexing: true });
 });
-apiRouter.use(['/taste/pages', '/search/songs', '/search/lyrics', '/search/similar', '/search/goes', '/radio', '/album-tracks', '/library/duplicates', '/reviews', '/tag-trial'], appLibrary.middleware());
+apiRouter.use(['/taste/pages', '/search/songs', '/search/lyrics', '/search/similar', '/search/goes', '/radio', '/album-tracks', '/artist-catalog', '/library/duplicates', '/reviews', '/tag-trial'], appLibrary.middleware());
 apiRouter.use('/search/catalog', appLibrary.middleware({ releases: true }));
 // Clean up torrents (docs/PLAN-20261205-CATALOG-MATCHING.md, phase 2): the Downloads tab's button
 const torrentCleanup = new TorrentCleanup({ qbit, finishService, requestService, compression, downloadsDir: config.DOWNLOADS_DIR, stagingDir: config.MUSIC_STAGING_DIR });
@@ -176,7 +177,8 @@ const tagEditor = new TagEditor();
 const credits = new CreditsService({ client: metadataService.client, localDb: metadataService.localDb, tagEditor, cachePath: config.CREDITS_CACHE_PATH });
 apiRouter.use('/', createTagsRouter({ libraryService, tagEditor, credits }));
 apiRouter.use('/', createAlbumsRouter({ albumTracks: new AlbumTracks({ read: metadataService.localDb.read.bind(metadataService.localDb), client: metadataService.client,
-    library: libraryService, file: path.join(__dirname, '..', 'data', 'album-tracks.json') }) }));
+    library: libraryService, file: path.join(__dirname, '..', 'data', 'album-tracks.json') }),
+    artistCatalog: new ArtistCatalog({ read: metadataService.localDb.read.bind(metadataService.localDb), library: libraryService }) }));
 apiRouter.use('/', createLibraryRouter(libraryService, { profileService }));
 apiRouter.use('/', createStreamRouter(libraryService));
 apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));

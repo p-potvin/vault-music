@@ -2,13 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <!-- v0.42.0 -->
+  <!-- v0.43.0 -->
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self' file: data: blob: http:; img-src 'self' file: data: blob: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Vault Music</title>
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="reviews.css">
+  <link rel="stylesheet" href="artist-page.css">
   <script src="js/icons.js"></script>
 </head>
 <body>
@@ -88,7 +89,7 @@
           <div class="lcd__body">
             <div class="lcd__lines">
               <a id="audio-bar-title" class="lcd__title" href="#" title="Show the song in its list">--</a>
-              <div class="lcd__sub"><a id="audio-bar-artist" href="#" title="Go to the artist">--</a><span class="lcd__dash" id="audio-bar-dash"></span><a id="audio-bar-album" href="#" title="Go to the album"></a></div>
+              <div class="lcd__sub"><span id="audio-bar-artist">--</span><span class="lcd__dash" id="audio-bar-dash"></span><a id="audio-bar-album" href="#" title="Go to the album"></a></div>
             </div>
             <div class="bar-progress">
               <span id="audio-bar-current-time">0:00</span>
@@ -137,6 +138,7 @@
   <script src="js/songinfo.js"></script>
   <script src="js/views.js"></script>
   <script src="js/albums.js"></script>
+  <script src="js/artist-page.js"></script>
   <script src="js/search-query.js"></script>
   <script src="js/search.js"></script>
   <script src="js/ask-query.js"></script>

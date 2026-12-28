@@ -194,8 +194,8 @@
         indexLibrary(res.items);
         LIB.adopt(res.here);
         setStatus(`${res.items.length} songs · ${res.server.replace(/^https?:\/\//, '')}${res.raggae ? '' : ' · no vault-raggae tags'}`, true);
-        knowArtists(res.artists);
-        if (!res.artists) learnArtists(res.items.flatMap(i => [i.artist, i.album_artist])).then(changed => { if (changed && (openKey || currentView)) rerender(); })
+        knowArtists(res.credits);
+        if (!res.credits) learnArtists([...res.items, ...(res.here || [])].flatMap(i => [i.artist, i.album_artist])).then(changed => { if (changed && (openKey || currentView)) rerender(); })
             .catch(err => console.warn('[artists]', err.message));
         if (window.Tracks && Tracks.migrateCovers) Tracks.migrateCovers().catch(err => console.warn('[covers]', err.message));
         return true;
@@ -345,21 +345,21 @@
         },
 
         /** Opens a list by key: all, pl:<id>, apple:<id>, album:<artist|album>, rel:<id> (an album not here),
-         *  artist:<name> (its page, js/albums.js), artist-songs:<name> (its songs as a track list). */
+         *  artist:<name> (its page, js/artist-page.js), artist-songs:<name> (its songs as a track list). */
         open(key, { keepFilter = false, replace = false, fromNav = false } = {}) {
             Views.stopPolling();
             if (key !== 'find') Find.cancel();
             if (window.Ask) Ask.cancel();
             if (!replace) pushPlace({ key });
             const before = Tracks.current();
-            if (key.startsWith('artist:') && Albums.songsOf(key.slice(7)).length) {
+            if (key.startsWith('artist:')) {
                 Tracks.clearCurrent();
                 placing++;
                 currentView = null;
                 document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
                 openKey = key;
                 if (!keepFilter) el('audio-main').scrollTop = 0;
-                Albums.artist(key);
+                ArtistPage.open(key);
                 Tracks.renderSidebar();
                 return;
             }
@@ -377,14 +377,14 @@
                 const items = Albums.shown(all)
                     .sort((a, b) => (a.disc || 0) - (b.disc || 0) || (a.track || 0) - (b.track || 0) || musicTitleOf(a).localeCompare(musicTitleOf(b)));
                 const first = items[0] || {};
-                spec = { key, name: first.album || 'Unknown Album', kind: `Album · ${artistText(first.album_artist || first.artist)}${first.year ? ` · ${first.year}` : ''}`, items, copies, sortTrack: true };
+                spec = { key, name: first.album || 'Unknown Album', kind: 'Album', by: first.album_artist || first.artist, year: first.year, items, copies, sortTrack: true };
             }
             if (!spec && key.startsWith('rel:')) spec = Albums.releaseSpec(key);
             const own = spec ? spec.items : [];
             if (spec && album) spec = Albums.complete(spec);
-            if (!spec && /^artist(-songs)?:/.test(key)) {
+            if (!spec && key.startsWith('artist-songs:')) {
                 const name = key.slice(key.indexOf(':') + 1);
-                const items = Albums.songsOf(name);
+                const items = ArtistPage.songsOf(name);
                 // by record (album, then disc / track), not by title (operator, Mon 30 Nov 2026)
                 spec = { key, name: artistText(name), kind: 'Artist', items, defaultSort: { by: 'album', dir: 1 } };
             }

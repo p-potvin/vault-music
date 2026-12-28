@@ -65,16 +65,16 @@ One branch and pull request per app and step, each tested before the next.
 
 ## C. vault-music
 
-- **C1. Artists and albums clickable:** the header shows the artist and album as plain text today, and in rows the whole
+- **Done in 1.58.0. C1. Artists and albums clickable:** the header shows the artist and album as plain text today, and in rows the whole
   artist field is one link. Each artist becomes its own link, in headers, song rows, the player, the queue and cards.
-- **C2. One separator, the comma, in artist fields.**
+- **Done in 1.58.0. C2. One separator, the comma, in artist fields.**
   - Already there: "A;B" and "A & B" are shown "A, B" when MusicBrainz says they are two artists.
   - To add: "feat.", "ft." and "with" **in the artist field** become commas too. Song titles are left alone.
   - Names with a comma of their own ("Tyler, The Creator", "Earth, Wind & Fire") are checked in MusicBrainz, shown whole and
     linked as one artist. Not sure: left as written, one link.
   - The server sends the list of artists, so every screen cuts names the same way. Files are not changed. About 1,700 of
     16,500 songs have such a field.
-- **C3. Artist page from the catalog** (Q2): the artist's whole discography, one entry per album with its editions, those not in
+- **Done in 1.58.0. C3. Artist page from the catalog** (Q2): the artist's whole discography, one entry per album with its editions, those not in
   the library greyed out with Request. Today it lists the library's albums only.
 - *(Torrents: dropped, see Q1. Left as it is: "unfinished after 2 h" also removes slow downloads that still move.)*
 - **C4. Generated covers in the theme's colours:** each takes a random hue today (`covers.js`, `paint`). They will take the

@@ -18,7 +18,7 @@
         const title = window.musicTitleOf ? musicTitleOf(item) : item.title;
         r.innerHTML = `<div class="q-row__art">${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy">` : ''}</div>
             <div class="q-row__text"><span>${escapeHtml(title)}</span>
-            <span class="muted">${escapeHtml(artistText(item.artist))}</span></div>
+            <span class="muted">${artistLinks(item.artist)}</span></div>
             ${drop ? `<button class="icon-btn q-row__x" title="Remove from what is next" aria-label="Remove ${escapeHtml(title)}">${icon('close', 13)}</button>` : ''}`;
         if (onPlay) {
             r.title = place ? 'Play (drag to move)' : 'Play';
