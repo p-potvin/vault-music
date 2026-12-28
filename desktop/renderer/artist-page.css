@@ -1,0 +1,32 @@
+/* Artist and album links on every screen, and the artist page (js/artist-page.js). After style.css. */
+a.go { color: inherit; text-decoration: none; cursor: pointer; }
+a.go:hover { color: var(--vault-accent); text-decoration: underline; }
+.lcd__sub #audio-bar-artist { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.aa-page { gap: 26px; }
+.aa-section { margin: 14px 0 -8px; font-size: 18px; font-weight: 700; }
+.aa-section small { color: var(--vault-slate); font-family: var(--font-mono); font-size: 11.5px; font-weight: 400; margin-left: 4px; }
+.aa-album.is-missing { contain-intrinsic-size: auto none auto 72px; }
+.aa-album.is-missing .aa-album__cover, .aa-album.is-missing .aa-album__title, .aa-album.is-missing .aa-album__meta { opacity: 0.5; transition: opacity 0.12s; }
+.aa-album.is-missing:hover .aa-album__cover, .aa-album.is-missing:hover .aa-album__title, .aa-album.is-missing:hover .aa-album__meta { opacity: 0.85; }
+.aa-album__cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.aa-album__request { flex-shrink: 0; }
+.aa-editions { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.aa-album.is-shut .aa-editions { margin-bottom: 0; }
+.aa-edition { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 10px; border: 1px solid var(--vault-border); border-radius: 12px; background: none; color: var(--vault-text); font: inherit; font-size: 11.5px; cursor: pointer; }
+.aa-edition:hover { border-color: var(--vault-accent); }
+.aa-edition.is-on { background: var(--vault-hover); border-color: var(--vault-accent); }
+.aa-edition.is-missing { opacity: 0.55; border-style: dashed; }
+.aa-edition.is-missing:hover { opacity: 1; }
+.aa-edition span { color: var(--vault-slate); font-family: var(--font-mono); }
+.aa-row { grid-template-columns: 30px minmax(0, 1fr) 40px 52px 28px; }
+.aa-row__plays { color: var(--vault-slate); font-family: var(--font-mono); font-size: 11.5px; text-align: right; }
+@media (max-width: 767px) {
+  .aa-head { align-items: flex-start; }
+  .aa-row { grid-template-columns: 22px minmax(0, 1fr) 44px 28px; }
+  .aa-row__plays { display: none; }
+}
+/* a finger on a row plays it: its small links would be in the way there (the row's menu has them) */
+@media (pointer: coarse) {
+  .q-row a.go, .sr a.go, .ask-row a.go, .aa-row a.go, .card a.go { pointer-events: none; }
+}

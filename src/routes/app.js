@@ -8,6 +8,7 @@ const songStore = require('../../desktop/src/song-store');
 const desktopLibrary = require('../../desktop/src/library');
 const { followPaths } = require('../services/follow-renames');
 const { AppLibrary } = require('../services/app-library');
+const { shownOf } = require('../services/artist-names');
 
 /**
  * What the desktop app's main process does on the PC, for the web app (docs/PLAN-20261206-WEB-REDESIGN.md, step 1):
@@ -22,7 +23,7 @@ const { AppLibrary } = require('../services/app-library');
  *   PUT  /api/v1/app/playback {path, playback}   Song Info > Options: start / stop at, skip when shuffling, volume
  *   GET  /api/v1/app/settings              the settings every device shares (favorites, playlist covers, macros…)
  *   PUT  /api/v1/app/settings {…}          merged in; keys that are not shared are ignored
- *   POST /api/v1/app/artist-names {names}  the artists to show differently: { names: { "A;B": "A, B" } } (artist-names.js)
+ *   POST /api/v1/app/artist-names {names}  who each credit is: { credits: { "A;B": ["A", "B"] }, names: { "A;B": "A, B" } } (artist-names.js)
  *   PUT  /api/v1/app/playlist-cover {data} a chosen picture (base64) into vault-raggae's covers store: {id, value}
  *   GET  /api/v1/app/playlist-cover/:id    that cover (AVIF)
  *
@@ -187,7 +188,8 @@ function createAppRouter({
     router.post('/app/artist-names', tailnetOnly, async (req, res) => {
         const { names } = req.body || {};
         if (!Array.isArray(names) || names.length > 5000) return bad(res, 'names: a list of at most 5000');
-        res.json({ names: artistNames ? await artistNames.show(names) : {} });
+        const credits = artistNames ? await artistNames.lists(names) : {};
+        res.json({ credits, names: shownOf(credits) });
     });
 
     // someone else's: their own favourites, pins and macros; the playlists' covers are everyone's

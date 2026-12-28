@@ -16,6 +16,7 @@ const path = require('path');
 const desktopLibrary = require('../../desktop/src/library');
 const { createListening } = require('../../desktop/src/song-store');
 const { findDuplicates } = require('./duplicates');
+const { shownOf, JOINED } = require('./artist-names');
 
 const META_MS = 5 * 60 * 1000;
 const MAX_HERE = 4000;
@@ -206,14 +207,15 @@ class AppLibrary {
         return this.pictures.names;
     }
 
-    /** The artists shown under another name ({ name: shown }); null when that takes long: the app asks for them later. */
-    async _names(items) {
+    /** Who each credit is ({ name: [artist, …] }, only those that are several or shown another way); null when that takes long:
+     *  the app asks for them later. */
+    async _credits(items) {
         if (!this.artistNames) return {};
-        const names = [...new Set(items.flatMap(i => [i.artist, i.album_artist]).filter(n => n && /[;&/]/.test(n)))];
+        const names = [...new Set(items.flatMap(i => [i.artist, i.album_artist]).filter(n => n && JOINED.test(n)))];
         if (!names.length) return {};
         let timer = null;
         const late = new Promise((r) => { timer = setTimeout(() => r(null), NAMES_WAIT_MS); });
-        try { return await Promise.race([this.artistNames.show(names), late]); } catch (_) { return null; } finally { clearTimeout(timer); }
+        try { return await Promise.race([this.artistNames.lists(names), late]); } catch (_) { return null; } finally { clearTimeout(timer); }
     }
 
     /** After a scan: the tags and the plays read ahead (10 s on 14,800 songs), so the first app to ask does not wait. */
@@ -234,7 +236,9 @@ class AppLibrary {
         const copies = this._copies(x, ids, listed);
         const items = this._items(tracks.filter(t => ids.has(t.id)), meta, ids, plays, copies);
         const here = this._items(tracks.filter(t => !ids.has(t.id) && (listed.has(t.id) || plays[t.filePath])), meta, ids, plays, copies);
-        return { success: true, items, here, artists: await this._names([...items, ...here]), raggae: meta.size > 0, server: '' };
+        const credits = await this._credits([...items, ...here]);
+        // `artists`: the same as text, for the apps before desktop 0.43.0
+        return { success: true, items, here, credits, artists: credits && shownOf(credits), raggae: meta.size > 0, server: '' };
     }
 
     /** For Manual Reviews (reviews.js): the songs by path and by folder, which are the caller's own, favourites (paths) and playlists. */

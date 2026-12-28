@@ -417,7 +417,7 @@
         items.push(
             'sep',
             { label: `Go to Album "${item.album || '?'}"`, icon: 'layers', onClick: () => App.open(`album:${albumKeyOf(item)}`) },
-            { label: `Go to Artist "${artistText(item.artist) || '?'}"`, icon: 'user', onClick: () => App.open(`artist:${item.artist}`) },
+            ...artistsOf(item.artist).slice(0, 8).map(a => ({ label: `Go to Artist "${a}"`, icon: 'user', onClick: () => App.open(`artist:${a}`) })),
             'sep',
             { label: 'Song Info', icon: 'info', onClick: () => SongInfo.open(item, playable) },
             { label: 'Match with MusicBrainz', icon: 'database', onClick: () => App.go('musicbrainz', { trackId: item.id }) },
@@ -470,7 +470,7 @@
         items.push('sep', { label: `Go to ${kind === 'album' ? 'Album' : 'Artist'} "${name}"`, icon: kind === 'album' ? 'layers' : 'user', onClick: () => App.open(key) });
         if (kind === 'album' && have.length) {
             const artist = have[0].album_artist || have[0].artist;
-            if (artist) items.push({ label: `Go to Artist "${artistText(artist)}"`, icon: 'user', onClick: () => App.open(`artist:${artist}`) });
+            for (const a of artistsOf(artist).slice(0, 8)) items.push({ label: `Go to Artist "${a}"`, icon: 'user', onClick: () => App.open(`artist:${a}`) });
         }
         if (have.length) {
             items.push('sep',
@@ -814,16 +814,10 @@
                 const cell = document.createElement('span');
                 cell.className = `mt-cell mt-cell--${col.key}${col.num ? ' mt-cell--num' : ''}`;
                 cell.dataset.col = col.key;
-                const target = col.link && !item.missing ? linkTarget(col.link, item) : null;
-                const text = document.createElement(target ? 'a' : 'span');
-                text.className = 'mt-text' + (target ? ' mt-link' : '');
-                text.textContent = cellText(col.key, item, idx);
-                if (target) {
-                    text.href = '#';
-                    text.title = target.title;
-                    text.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); App.open(target.key); });
-                    text.addEventListener('dblclick', (e) => e.stopPropagation());
-                }
+                const text = document.createElement('span');
+                text.className = 'mt-text';
+                const link = col.link ? linkHtml(col.link, item) : '';
+                if (link) text.innerHTML = link; else text.textContent = cellText(col.key, item, idx);
                 cell.appendChild(text);
                 if (col.text) bindSlide(cell);
                 row.appendChild(cell);
@@ -898,7 +892,7 @@
 
     /** Shows a song in the open list: rendered, scrolled to, selected (the player's title link). */
     function reveal(item) {
-        if (!el('audio-tracklist')) return Boolean(window.Albums && Albums.reveal(item));      // an artist's page
+        if (!el('audio-tracklist')) return Boolean(window.ArtistPage && ArtistPage.reveal(item));      // an artist's page
         const idx = activeSortedTracks.findIndex(t => norm(t.path) === norm(item.path));
         if (idx < 0) return false;
         while (renderedCount <= idx) renderTrackRowsChunk(renderedCount, CHUNK_SIZE);
@@ -908,13 +902,10 @@
         return true;
     }
 
-    /** The artist's or the record's page for a cell (operator, Mon 30 Nov 2026: links in the track lists). */
-    function linkTarget(kind, item) {
-        if (kind === 'album') {
-            return item.album ? { key: `album:${albumKeyOf(item)}`, title: `Go to the record "${item.album}"` } : null;
-        }
-        const name = kind === 'album_artist' ? (item.album_artist || item.artist) : item.artist;
-        return name ? { key: `artist:${name}`, title: `Go to ${artistText(name)}` } : null;
+    /** The artists or the album of a cell as links (operator, Mon 30 Nov 2026; each artist its own, Mon 28 Dec 2026). */
+    function linkHtml(kind, item) {
+        if (kind === 'album') return item.missing ? '' : albumLink(item);
+        return artistLinks(kind === 'album_artist' ? (item.album_artist || (item.missing ? '' : item.artist)) : item.artist);
     }
 
     // ── The playing song's wave between # and the cover (js/wave.js: three layered spline waves, a lens about the
@@ -1050,7 +1041,7 @@
                 <div class="hdr-left">
                     <div id="audio-album-art" title="Click to choose a cover"></div>
                     <div class="hdr-text">
-                        <span class="hdr-kind">${escapeHtml(spec.kind || 'Playlist')}</span>
+                        <span class="hdr-kind">${[escapeHtml(spec.kind || 'Playlist'), spec.by ? artistLinks(spec.by) : '', escapeHtml(spec.year || '')].filter(Boolean).join(' · ')}</span>
                         <div class="row"><h2 id="audio-playlist-title">${escapeHtml(spec.name)}</h2>${Albums.copiesCue(spec.copies)}</div>
                         <p id="audio-playlist-meta">${escapeHtml(metaBits.join(' • '))}</p>
                         <div class="hdr-buttons">

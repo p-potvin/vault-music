@@ -516,9 +516,8 @@ escan() waits for it and runs one more.
   `data/album-tracks.json`) and is merged by `Albums.complete`. A song is owned by its recording (10 s of slack: some
   files are linked to the wrong one), else by title, artist, version words and length (5 s). Another version of a song
   stays under the greyed out one. "Request album" sends `whole: true`: asked for even when some songs are here.
-- **Artist page** (`artist:<name>`, `Albums.artist`): albums newest first, cover left, title folds; `artist-songs:<name>`
-  is the old song list. Songs count for their first credited artist. Off-screen albums are not laid out
-  (`content-visibility`), one listener serves the page.
+- **Artist page** (`artist:<name>`): js/artist-page.js since 1.58.0, below. `artist-songs:<name>` is the old song list. Off-screen
+  albums are not laid out (`content-visibility`), one listener serves the page.
 
 ## Playlists, sidebar, queue and menus (1.48.0, desktop 0.35.0, Thu 24 Dec 2026)
 
@@ -605,7 +604,8 @@ escan() waits for it and runs one more.
 
 - **An edition is an album of its own** (michael): "X (Deluxe)", "X (Live)" and "X (2012 Remastered)" are apart, "X (CD 2)" and
   "X (Explicit)" are "X". One rule, `desktop/renderer/js/album-name.js` (`albumNameKey`, UMD: the renderer and app-library.js).
-  Use `albumKeyOf(song)` for an album's key, never `normKey(album)`: that drops everything in brackets.
+  For an album's key use `albumKeyOf(song)` in the renderer and `albumNameKey(album)` on the server (as app-library.js does),
+  never `normKey(album)`: that drops everything in brackets.
 - **Copies inside one album are hidden** on album and artist pages and album cards (`Albums.shown`), not in Songs or playlists. The
   server marks them on each song (`AppLibrary._copies`: `copyOf` the one shown, `copyReview` nobody has answered yet). Shown: the
   user's own first, then one a playlist holds. No file is touched.
@@ -614,6 +614,22 @@ escan() waits for it and runs one more.
 - `album-tracks`: a song that is there twice counts once when the edition is chosen; an album's own files are taken before the same
   recording from another album.
 - Later, michael's note on copies (`.quarantine/`): the end of docs/PLAN-20261228-NOTES.md.
+
+## Artists as links, and the artist page from the catalog (1.58.0, desktop 0.43.0, Mon 28 Dec 2026)
+
+- **Who a credit is** (`src/services/artist-names.js` `lists`): `{ "A feat. B": ["A", "B"] }`, sent with the library
+  (`credits`; `artists` is the same as text, for older apps) and by `POST /api/v1/app/artist-names`. "feat.", "ft." and ";" are
+  certain; ",", "&", "/" are checked in the MusicBrainz reference ("Tyler, The Creator" is one); "and" and "with" are only taken
+  apart when the reference has that very credit as several. Not sure: one, as written. Files are never changed.
+- **In the renderer** (util.js): `artistsOf(credit)` the list, `artistText(credit)` "A, B", `artistLinks(credit)` and
+  `albumLink(song)` HTML with links. Use the last two for anything on screen; they are followed by one listener on the document
+  (`a.go[data-go]`), before the row or card they are on. A name nobody has looked up yet is asked for and drawn again in place.
+- **Artist page** (js/artist-page.js, artist-page.css): `GET /api/v1/artist-catalog?name=` (src/services/artist-catalog.js) gives every
+  official album, EP and single with its editions; the page lays the library over it (songs, plays, date added, "16 of 21 songs").
+  Not here: greyed out, with Request. It opens at once with the library's part and is drawn again when the catalog answers.
+- **The reference**: `release_groups` has no index by artist: go through `releases` (`idx_rel_ac`), or the query scans the table and
+  times out. Artists share names and change them (Kanye West is Ye): `ArtistCatalog._who` goes by the credit and by the library's
+  matched songs. It has no secondary types: live albums and compilations are told by their names.
 
 ## Song version fixes and Manual Reviews (1.43.0, desktop 0.31.0, Thu 24 Dec 2026)
 

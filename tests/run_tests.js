@@ -40,6 +40,7 @@ const testSuites = [
     { name: 'Imports Matched By Themselves', script: 'tests/import_queue_test.js' },
     { name: 'Torrent Clean-up and Requests', script: 'tests/torrent_cleanup_test.js' },
     { name: 'Artist Names As Shown', script: 'tests/artist_names_test.js' },
+    { name: 'Artist Page From The Catalog', script: 'tests/artist_catalog_test.js' },
     { name: 'Albums Opened Whole', script: 'tests/album_tracks_test.js' },
     { name: 'Album Editions and Copies', script: 'tests/album_editions_test.js' },
     { name: 'Find Duplicates', script: 'tests/duplicates_test.js' },

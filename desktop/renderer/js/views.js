@@ -9,10 +9,11 @@
     function poll(fn, ms) { stopPolling(); fn(); pollTimer = setInterval(() => { if (document.hasFocus()) fn(); }, ms); }
     V.stopPolling = stopPolling;
 
-    function card({ key, name, sub, items, round = false, onClick }) {
+    /** `by`: who it is by, as links before `sub`. */
+    function card({ key, name, by, sub, items, round = false, onClick }) {
         const c = document.createElement('div');
         c.className = 'card' + (round ? ' card--round' : '');
-        const text = `<div class="card__title" title="${escapeHtml(name)}">${escapeHtml(name)}</div><div class="card__sub">${escapeHtml(sub || '')}</div>`;
+        const text = `<div class="card__title" title="${escapeHtml(name)}">${escapeHtml(name)}</div><div class="card__sub">${[by ? artistLinks(by) : '', escapeHtml(sub || '')].filter(Boolean).join(' · ')}</div>`;
         c.innerHTML = round
             ? `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}</div>${text}`
             : `<div class="card__art">${Tracks.coverHtml(key, items, name, false)}<div class="card__overlay">${text}</div></div>`;
@@ -30,7 +31,7 @@
         const map = new Map();
         for (const it of Albums.shown(items)) {
             const key = albumKeyOf(it);
-            if (!map.has(key)) map.set(key, { key: `album:${key}`, name: it.album || 'Unknown Album', artist: artistText(it.album_artist || it.artist), items: [], year: it.year, added: 0 });
+            if (!map.has(key)) map.set(key, { key: `album:${key}`, name: it.album || 'Unknown Album', by: it.album_artist || it.artist, artist: artistText(it.album_artist || it.artist), items: [], year: it.year, added: 0 });
             const g = map.get(key);
             g.items.push(it);
             g.added = Math.max(g.added, it.mtime || 0);
@@ -43,12 +44,15 @@
     function artistGroups(items) {
         const map = new Map();
         for (const it of items) {
-            const name = artistText(it.album_artist || it.artist) || 'Unknown Artist';
-            const k = normKey(name);
-            if (!map.has(k)) map.set(k, { key: `artist:${name}`, name, items: [], albums: new Set() });
-            const g = map.get(k);
-            g.items.push(it);
-            g.albums.add(albumKeyOf(it));
+            // everyone the album is by; without an album artist, the song's first one (michael, Mon 28 Dec 2026)
+            const names = it.album_artist ? artistsOf(it.album_artist) : artistsOf(it.artist).slice(0, 1);
+            for (const name of names.length ? names : ['Unknown Artist']) {
+                const k = normKey(name) || name;
+                if (!map.has(k)) map.set(k, { key: `artist:${name}`, name, items: [], albums: new Set() });
+                const g = map.get(k);
+                g.items.push(it);
+                g.albums.add(albumKeyOf(it));
+            }
         }
         return [...map.values()];
     }
@@ -74,7 +78,7 @@
 
         const recentAlbums = albumGroups(items).sort((a, b) => b.added - a.added).slice(0, 14);
         const g1 = section('Recently added');
-        recentAlbums.forEach(a => g1.appendChild(card({ key: a.key, name: a.name, sub: a.artist, items: a.items })));
+        recentAlbums.forEach(a => g1.appendChild(card({ key: a.key, name: a.name, by: a.by, items: a.items })));
 
         const known = LIB.known();            // what was played, theirs or not
         const played = known.filter(i => i.last_played).sort((a, b) => String(b.last_played).localeCompare(String(a.last_played)));
@@ -86,7 +90,7 @@
                 if (seen.has(k)) continue;
                 seen.add(k);
                 const grp = Albums.shown(known.filter(x => albumKeyOf(x) === k));
-                g2.appendChild(card({ key: `album:${k}`, name: it.album || 'Unknown Album', sub: artistText(it.artist), items: grp }));
+                g2.appendChild(card({ key: `album:${k}`, name: it.album || 'Unknown Album', by: it.artist, items: grp }));
                 if (seen.size >= 14) break;
             }
         }
@@ -102,8 +106,8 @@
             list.className = 'panel';
             list.innerHTML = `<table class="table"><tbody>${top.slice(0, 10).map((t, i) => `
                 <tr data-i="${i}" style="cursor:default"><td class="num" style="width:28px">${i + 1}</td>
-                <td>${escapeHtml(musicTitleOf(t))}</td><td class="muted">${escapeHtml(artistText(t.artist))}</td>
-                <td class="muted">${escapeHtml(t.album || '')}</td><td class="num">${t.plays} plays</td></tr>`).join('')}</tbody></table>`;
+                <td>${escapeHtml(musicTitleOf(t))}</td><td class="muted">${artistLinks(t.artist)}</td>
+                <td class="muted">${albumLink(t)}</td><td class="num">${t.plays} plays</td></tr>`).join('')}</tbody></table>`;
             list.querySelectorAll('tr').forEach(tr => tr.addEventListener('dblclick', () => { const i = +tr.dataset.i; window.playAudio(top[i], top, i); }));
             view.appendChild(list);
         }
@@ -158,7 +162,7 @@
         });
         const draw = () => {
             const term = el('grid-filter').value.toLowerCase().trim();
-            list = term ? entries.filter(e => `${e.name} ${e.sub || ''}`.toLowerCase().includes(term)) : entries;
+            list = term ? entries.filter(e => `${e.name} ${e.artist || ''} ${e.sub || ''}`.toLowerCase().includes(term)) : entries;
             if (sorts) { const s = sorts.find(x => x.key === el('grid-sort').value); if (s) list = [...list].sort(s.fn); }
             grid.innerHTML = '';
             shown = 0;
@@ -189,7 +193,7 @@
     };
 
     V.albums = function () {
-        const entries = albumGroups(LIB.items).map(a => ({ key: a.key, name: a.name, sub: [a.artist, a.year].filter(Boolean).join(' · '), items: a.items, added: a.added, year: a.year || 0, artist: a.artist }));
+        const entries = albumGroups(LIB.items).map(a => ({ key: a.key, name: a.name, by: a.by, sub: a.year ? String(a.year) : '', items: a.items, added: a.added, year: a.year || 0, artist: a.artist }));
         gridView('Albums', entries, {
             letterOf: (e, sort) => (sort === 'name' ? e.name : sort === 'artist' ? e.artist : null),
             sorts: [
@@ -904,11 +908,12 @@
         g.innerHTML = rows.map(({ it, item }, i) => {
             const art = item.missing ? caa(it.release_mbid) : Tracks.artOf(item);
             const title = item.missing ? it.title : musicTitleOf(item);
-            const artists = artistText(item.missing && Array.isArray(it.artists) && it.artists.length ? it.artists.join(', ') : item.artist);
+            const credit = item.missing && Array.isArray(it.artists) && it.artists.length ? it.artists : [item.artist];
+            const artists = credit.map(artistText).join(', ');
             return `<div class="sr${item.missing ? ' is-missing' : ''}" data-i="${i}" data-path="${escapeHtml(pathKey(item))}" tabindex="0" role="button" aria-label="${item.missing ? '' : 'Play '}${escapeHtml(`${title}, ${artists}`)}"
                 title="${item.missing ? 'Not in your library: click to request it' : escapeHtml(`${title} · ${artists}`)}">
                 <span class="sr__art">${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy" draggable="false" data-fail="remove">` : ''}<span class="sr__play">${icon(item.missing ? 'download' : 'play', 16)}</span></span>
-                <span class="sr__text"><span class="sr__title"><span>${escapeHtml(title)}</span>${it.explicit === true ? '<b class="sr__e" title="Explicit" aria-label="Explicit">E</b>' : ''}</span><span class="sr__artist">${escapeHtml(artists)}</span></span>
+                <span class="sr__text"><span class="sr__title"><span>${escapeHtml(title)}</span>${it.explicit === true ? '<b class="sr__e" title="Explicit" aria-label="Explicit">E</b>' : ''}</span><span class="sr__artist">${artistLinks(credit)}</span></span>
                 <button class="icon-btn sr__more" title="More" aria-label="More about ${escapeHtml(title)}">${icon('more-h', 16)}</button></div>`;
         }).join('');
         const menu = (r, e) => Tracks.showSongMenu(rows[+r.dataset.i].item, playable, e);
@@ -959,7 +964,7 @@
         const key = a ? a.key : `rel:${normKey(it.artist)}|${normKey(title)}`;
         if (!title || seen.has(key)) return null;
         seen.add(key);
-        if (a) return card({ key: a.key, name: a.name, sub: a.artist, items: a.items });
+        if (a) return card({ key: a.key, name: a.name, by: a.by, items: a.items });
         return V.releaseCard({ ...it, title, cover: it.cover || caa(it.release_mbid) }, { context: page });
     }
 
@@ -1173,7 +1178,7 @@
     }
 
     /** A card's text over its picture, on two lines: the title, then what it is. */
-    const overlay = (title, sub) => `<div class="card__overlay"><div class="card__title">${escapeHtml(title)}</div><div class="card__sub">${escapeHtml(sub || '')}</div></div>`;
+    const overlay = (title, sub, by) => `<div class="card__overlay"><div class="card__title">${escapeHtml(title)}</div><div class="card__sub">${[by ? artistLinks(by) : '', escapeHtml(sub || '')].filter(Boolean).join(' · ')}</div></div>`;
 
     /** A release as a card, its text over the art: opens the album when it is in the library; Request, Not for me
      *  in the right-click menu (a click opens a release that is not here too: js/albums.js). New Releases and
@@ -1184,7 +1189,7 @@
             && [i.album_artist, i.artist].some(a => a && normKey(a) === normKey(r.artist)));
         const c = document.createElement('div');
         c.className = 'card card--release' + (inLib.length ? '' : ' is-missing');
-        c.innerHTML = `<div class="card__art">${overlay(r.title, [artistText(r.artist), r.date].filter(Boolean).join(' · '))}</div>`;
+        c.innerHTML = `<div class="card__art">${overlay(r.title, r.date, r.artist)}</div>`;
         c.title = [[artistText(r.artist), r.title].filter(Boolean).join(' · '), (r.genres || []).join(', ')].filter(Boolean).join('\n');
         // our 600 px copy (vault-raggae's covers) first, else the Cover Art Archive; a generated cover when neither loads
         cardArt(c, r.cover_file ? fileUrl(r.cover_file) : r.cover, r.cover, r.title);

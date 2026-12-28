@@ -350,8 +350,9 @@ class RequestService {
             `SELECT rg.gid, rg.name, rg.first_year
                FROM artists a
                JOIN artist_credit_names acn ON acn.artist = a.id
-               JOIN release_groups rg ON rg.artist_credit_id = acn.artist_credit
-              WHERE a.name = ? COLLATE NOCASE AND rg.type = 'Album'
+               JOIN releases rl ON rl.artist_credit_id = acn.artist_credit   -- release_groups has no index by artist
+               JOIN release_groups rg ON rg.id = rl.release_group_id
+              WHERE a.name = ? COLLATE NOCASE AND rg.type = 'Album' AND rl.status = 'Official'
               GROUP BY rg.id
               ORDER BY rg.first_year IS NULL, rg.first_year
               LIMIT ?`,

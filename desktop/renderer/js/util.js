@@ -68,25 +68,76 @@
         return c.signal;
     }
 
-    // ── Artists shown one way: "A, B" (src/services/artist-names.js decides what is one artist) ──
-    // For display only: links, requests and matching use the name as the file has it.
-    const artistNames = new Map();
-    window.artistText = (name) => {
-        if (!name) return name || '';
-        return artistNames.get(name) || (name.includes(';') ? name.split(';').map(s => s.trim()).filter(Boolean).join(', ') || name : name);
+    // ── Artists shown one way: "A, B", each a link to its own page (src/services/artist-names.js says who a credit is) ──
+    // For display and for finding an artist's songs: requests and matching use the name as the file has it.
+    const JOINED = /[,;&/]|\b(?:feat|ft|featuring|with|and)\b/i;
+    const credits = new Map();           // a name as written -> its artists
+    const asked = new Set();             // names the server was asked about already
+    /** The artists of a credit, one by one; a name nobody could take apart is one. */
+    window.artistsOf = (name) => {
+        if (!name) return [];
+        const list = credits.get(name) || (name.includes(';') ? name.split(';').map(s => s.trim()).filter(Boolean) : null);
+        return list && list.length ? list : [name];
     };
-    /** The names that came with the library ({ name: shown }). */
-    window.knowArtists = (names) => { for (const [name, shown] of Object.entries(names || {})) artistNames.set(name, shown); };
+    window.artistText = (name) => (name ? artistsOf(name).join(', ') : name || '');
+    /** Who the names are, as they came with the library ({ name: [artist, …] }). */
+    window.knowArtists = (known) => { for (const [name, list] of Object.entries(known || {})) credits.set(name, list); };
     /** Asks for the names not known yet; true when some are shown differently now. */
     window.learnArtists = async (names) => {
-        const ask = [...new Set(names)].filter(n => n && /[;&/]/.test(n) && !artistNames.has(n));
+        const ask = [...new Set(names)].filter(n => n && JOINED.test(n) && !credits.has(n) && !asked.has(n));
         let changed = false;
         for (let i = 0; i < ask.length; i += 2000) {
-            const d = await api('/api/v1/app/artist-names', { method: 'POST', body: { names: ask.slice(i, i + 2000) }, timeout: 60000 });
-            for (const [name, shown] of Object.entries(d.names || {})) { artistNames.set(name, shown); changed = true; }
+            const part = ask.slice(i, i + 2000);
+            part.forEach(n => asked.add(n));
+            try {
+                const d = await api('/api/v1/app/artist-names', { method: 'POST', body: { names: part }, timeout: 60000 });
+                // a server from before 1.58.0 only says how each name is shown
+                const got = d.credits || Object.fromEntries(Object.entries(d.names || {}).map(([n, shown]) => [n, [shown]]));
+                for (const [name, list] of Object.entries(got)) { credits.set(name, list); changed = true; }
+            } catch (e) { part.forEach(n => asked.delete(n)); throw e; }
         }
         return changed;
     };
+
+    const goTo = (key, text, title) => `<a class="go" href="#" draggable="false" data-go="${escapeHtml(key)}" title="${escapeHtml(title)}">${escapeHtml(text)}</a>`;
+    const linksOf = (name) => artistsOf(name).map(a => goTo(`artist:${a}`, a, `Go to ${a}`)).join(', ');
+    /** A credit as links, each artist its own; `names`: a credit as written, or a list of artists. */
+    window.artistLinks = (names, empty = '') => {
+        const list = (Array.isArray(names) ? names : [names]).filter(Boolean);
+        if (!list.length) return escapeHtml(empty);
+        return list.map(name => {
+            if (/^(unknown|various) artists?$/i.test(name)) return escapeHtml(name);
+            if (!credits.has(name) && !asked.has(name) && JOINED.test(name)) learnSoon(name);
+            return `<span class="credit" data-credit="${escapeHtml(name)}">${linksOf(name)}</span>`;
+        }).join(', ');
+    };
+    /** A song's album as a link. */
+    window.albumLink = (item) => (item && item.album ? goTo(`album:${albumKeyOf(item)}`, item.album, `Go to the album "${item.album}"`) : '');
+
+    // names drawn before anyone said who they are (songs of the catalog): asked for together, then drawn again in place
+    let soon = null;
+    function learnSoon(name) {
+        if (soon) { soon.add(name); return; }
+        soon = new Set([name]);
+        setTimeout(async () => {
+            const names = [...soon];
+            soon = null;
+            try { if (!(await learnArtists(names))) return; } catch (_) { return; }        // asked again the next time they are drawn
+            document.querySelectorAll('.credit').forEach(n => { if (names.includes(n.dataset.credit) && credits.has(n.dataset.credit)) n.innerHTML = linksOf(n.dataset.credit); });
+        }, 150);
+    }
+
+    // one listener for every such link, before the row or card it is on: following it neither plays nor opens that
+    const linkAt = (e) => e.target.closest && e.target.closest('a.go[data-go]');
+    document.addEventListener('click', (e) => {
+        const a = linkAt(e);
+        if (!a) return;
+        e.preventDefault();
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent('vault-music-go'));
+        App.open(a.dataset.go);
+    }, true);
+    document.addEventListener('dblclick', (e) => { if (linkAt(e)) e.stopPropagation(); }, true);
 
     // ── The vault-music API ──
     window.api = async (path, { method = 'GET', body = null, timeout = 30000, signal = null, headers = {} } = {}) => {
