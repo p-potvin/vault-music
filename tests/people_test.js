@@ -106,7 +106,7 @@ const { createAppRouter } = require('../src/routes/app');
     assert.strictEqual((await phone('GET', '/apple-import'))[1].import, null);
 
     // an iPhone's own list of favourites, in English or French
-    [, sum] = await send(phone, songs, [{ id: 'F', name: 'Morceaux favoris', songs: [1] }, { id: 'G', name: 'Chansons Favorites', songs: [2] }, { id: 'H', name: 'Mes chansons favorites', songs: [3] }]);
+    [, sum] = await send(phone, songs, [{ id: 'F', name: 'Morceaux favoris', songs: [1] }, { id: 'G', name: 'Chansons pre\u0301fe\u0301re\u0301es', songs: [2] }, { id: 'H', name: 'Mes chansons favorites', songs: [3] }]);
     assert.strictEqual(sum.favorites, 3, 'the 5 stars and the two lists, not a list of the user with a like name');
 
     // the device's tailnet name decides, before the addresses listed; the list only while there is no name

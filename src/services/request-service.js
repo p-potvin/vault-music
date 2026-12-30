@@ -141,8 +141,9 @@ class RequestService {
         };
     }
 
-    list({ status = null, limit = 200, offset = 0 } = {}) {
-        const items = status ? this.requests.filter(r => r.status === status) : this.requests;
+    /** `by`: only what this person (people.js) asked for. */
+    list({ status = null, by = null, limit = 200, offset = 0 } = {}) {
+        const items = status || by ? this.requests.filter(r => (!status || r.status === status) && (!by || this.askedBy(r, by))) : this.requests;
         const end = items.length - Math.max(0, offset);
         return end > 0 ? items.slice(Math.max(0, end - limit), end).reverse() : [];
     }
@@ -176,8 +177,8 @@ class RequestService {
         return true;
     }
 
-    count({ status = null } = {}) {
-        return status ? this.requests.filter(r => r.status === status).length : this.requests.length;
+    count({ status = null, by = null } = {}) {
+        return this.requests.filter(r => (!status || r.status === status) && (!by || this.askedBy(r, by))).length;
     }
 
     /**
@@ -206,16 +207,27 @@ class RequestService {
         return this.requests.find(r => r.id === id) || null;
     }
 
-    /** Queues a request; an identical one still active is returned instead of a duplicate. */
-    add(value, { parentId = null } = {}) {
+    /** A request this person made, or a part of one (an artist's albums). */
+    askedBy(r, by) {
+        const parent = r.parentId && !r.askedBy ? this.get(r.parentId) : null;
+        return (r.askedBy || (parent && parent.askedBy) || []).includes(by);
+    }
+
+    /** Queues a request; an identical one still active is returned instead of a duplicate. `by`: the person asking, when it is not
+     *  the owner. */
+    add(value, { parentId = null, by = null } = {}) {
         const same = this.requests.find(r => ACTIVE.has(r.status) && r.kind === value.kind
             && this._key(r.artist) === this._key(value.artist)
             && this._key(r.album) === this._key(value.album) && this._key(r.title) === this._key(value.title));
-        if (same) return { request: same, duplicate: true };
+        if (same) {
+            if (by && !this.askedBy(same, by)) { same.askedBy = [...(same.askedBy || []), by]; this._save(); }
+            return { request: same, duplicate: true };
+        }
         const request = {
             id: crypto.randomUUID().slice(0, 8),
             ...value,
             parentId,
+            ...(by ? { askedBy: [by] } : {}),
             status: 'queued',
             note: null,
             release: null,

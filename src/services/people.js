@@ -27,7 +27,7 @@ const EVENTS = 1000;
 const LIMITS = { songs: 60000, playlists: 5000, chunk: 1000 };
 const LENGTH_S = 10;
 // an iPhone gives no favourites, only the system's own playlist of them, named in the phone's language
-const FAVORITES_LIST = /^(favou?rite songs|chansons favorites|morceaux favoris)$/i;
+const FAVORITES_LIST = /^(favou?rite songs|chansons favorites|morceaux favoris|chansons préférées|morceaux préférés)$/i;
 const VERSION = /\b(live|unplugged|remix|mix|acoustic|instrumental|karaoke|demo|clean|edit|acapella|sped up|slowed|nightcore)\b/gi;
 const versionOf = (s) => [...new Set((String(s || '').toLowerCase().match(VERSION) || []))].sort().join();
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 12);
@@ -108,6 +108,16 @@ class People {
 
     /** The person calling when it is not the owner, else null: what of theirs must stay theirs. */
     other(req) { const { person } = this.whois(req); return person && person.separate ? person : null; }
+
+    /** Whose playlist: a person's id, or null for the owner's. One from before 1.62.0 only says which device made it. */
+    playlistOf(pl) {
+        if (pl.personId !== undefined) return pl.personId;
+        const p = Object.values(this.data.people).find(x => x.separate && x.devices.includes(pl.ownerDeviceId));
+        return p ? p.id : null;
+    }
+
+    /** The playlists that are the caller's (`other`: whose, null for the owner). */
+    playlistsFor(other, lists) { return lists.filter(pl => this.playlistOf(pl) === (other ? other.id : null)); }
 
     _add({ separate, device, address, name = null }) {
         const id = `p-${hash(`${device || ''}|${address}|${separate}`)}`;

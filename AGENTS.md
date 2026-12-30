@@ -590,9 +590,10 @@ escan() waits for it and runs one more.
   (`src/services/tailnet-names.js`; a phone calls itself "localhost"), so naming a new device there is all it takes. Only while
   Tailscale gives no name do the addresses in `data/people/people.json` (`owner`) decide. A person is known by
   `x-device-id`, else by address.
-- **An iPhone's favourites** are the songs of the system's own list, by name: Favorite / Favourite Songs, Chansons favorites, Morceaux
-  favoris. The names are in `people.js` (any app version) and in `AppleImport.swift` (the count shown before sending).
-- **A person's things are theirs**: favourites, pins and macros (`/app/settings`), plays (`/app/plays`, `/app/listening`),
+- **An iPhone's favourites** are the songs of the system's own list, by name: Favorite / Favourite Songs, Chansons or
+  Morceaux favoris / favorites / préférés / préférées ("Chansons préférées" on the first iPad). The names are in `people.js` (any app version) and in `AppleImport.swift` (the count shown before sending).
+- **A person's things are theirs**: playlists and requests (1.62.0: a playlist has `personId`, a request `askedBy`; the owner's
+  playlists are only on the owner's devices, and the owner's Requests list shows everybody's), favourites, pins and macros (`/app/settings`), plays (`/app/plays`, `/app/listening`),
   listening (`/history`) and taste pages. They live in `data/people/<id>/`, never in the owner's history, sidecars or
   shared settings. Use `people.other(req)` in any new route that keeps or shows something personal.
 - **To vault-raggae** only under the person's profile (contract D: `PUT /v1/taste/<id>/import`, then events with

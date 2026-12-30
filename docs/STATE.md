@@ -15,6 +15,8 @@ to the tailnet; port 8733).
 
 ## Live now
 
+- **1.62.0** (Wed 30 Dec 2026): someone else's device has its own playlists and Requests list; it used to see, and could change, the
+  operator's (AGENTS.md, People). The first import from a real iPad came in that day at 12:35 (1,882 songs, 21 playlists).
 - **1.61.1** (Wed 30 Dec 2026): requests through music.vaultwares.ca are counted per device, not all as the proxy
   (`TRUSTED_PROXIES`); the `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` warnings in the log came from that. A device of the home network that
   is not on the tailnet can no longer pass for one with a made-up `X-Forwarded-For`.
@@ -57,8 +59,8 @@ to the tailnet; port 8733).
 - **Manual Reviews reworked** (1.56.0, desktop 0.41.0, branch `claude/reviews-rework`, Sun 27 Dec 2026): own songs only, answers
   per kind, both files and entries shown; 1,278 left to answer (was 2,814). Do
   not run `fix-song-versions.js --apply` meanwhile: it ignores the answers. Next: make the fixes follow them.
-- **iOS**: 1.1.0 (the http fix, Import my Apple Music) was built on Fri, 25 Dec 2026; no import has come from a real device yet. A
-  trial of the server's part with the operator's whole library (14,917 songs, 374 playlists) passed. 1.2.0 waits for michael to
+- **iOS**: 1.1.0 (the http fix, Import my Apple Music) was built on Fri, 25 Dec 2026; an
+  iPad imported with it on Wed, 30 Dec 2026. 1.2.0 waits for michael to
   start "Build Unsigned iOS App".
 - **Own songs in the other apps** (1.54.0): the installed desktop app needs the 0.40.0 installer, and the iOS app its
   1.2.0 build. Until then both load every song, as before.

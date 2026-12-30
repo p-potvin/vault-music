@@ -2,14 +2,14 @@
  * What an app is told about songs (michael, Sat 26 Dec 2026): the songs that are its user's own, with their plays, in
  * one answer. It used to download every song on the disk (11 MB) and then ask for the plays of each, 400 at a time.
  *
- *   list(req)        the user's own songs; `here`: the others they played or that a shared playlist holds
+ *   list(req)        the user's own songs; `here`: the others they played or that a playlist holds
  *   here(req, body)  the songs an answer names (a taste page, a search, a radio, an album) that are on the disk but not
  *                    the user's: like any song of the catalog, except that these play. The app adds them to what it knows.
  *
  * The owner's own: songs asked for (`origin` user_requested), favourites, songs in a playlist, and songs of their Apple
  * Music library. Copies of a song inside one album are told apart (`copyOf`: the one shown, `copyReview`: nobody has said
  * what to do with it yet); album and artist pages leave them out. Origins are read, never written. Someone else's own (people.js): their import, favourites and what they
- * asked for or kept.
+ * asked for or kept, and their own playlists.
  */
 const fs = require('fs');
 const path = require('path');
@@ -162,8 +162,10 @@ class AppLibrary {
         const { person = null } = this.people ? this.people.whois(req) : {};
         const other = person && person.separate ? person : null;
         const ids = new Set();
-        const lists = this.profiles ? this.profiles.listPlaylists() : [];
+        const all = this.profiles ? this.profiles.listPlaylists() : [];
+        const lists = this.people ? this.people.playlistsFor(other, all) : all;
         for (const p of this._settings(other).favorites || []) { const t = x.byPath.get(desktopLibrary.norm(p)); if (t) ids.add(t.id); }
+        for (const p of lists) for (const id of p.trackIds || []) if (x.byId.has(id)) ids.add(id);
         const imported = person && this.people.apple(person);
         if (imported) for (const t of this.people.tracksOf(person, imported)) if (t) ids.add(t.id);
         if (other) {
@@ -172,7 +174,6 @@ class AppLibrary {
             }
         } else {
             for (const t of this._tracks()) if ((t.origin || 'user_requested') === 'user_requested') ids.add(t.id);
-            for (const p of lists) for (const id of p.trackIds || []) if (x.byId.has(id)) ids.add(id);
             for (const id of await this._apple(x)) ids.add(id);
         }
         return { ids, other, lists };

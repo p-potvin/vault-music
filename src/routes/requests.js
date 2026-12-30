@@ -11,6 +11,13 @@ const { PARTS, adoptHandAdded } = require('../services/torrent-cleanup');
  */
 function createRequestsRouter({ requestService, finishService, compression, cleanup = null, libraryService = null, qbit = null, people = null, musicDir = config.MUSIC_DIR, roots = config.MUSIC_DIRS }) {
     const router = express.Router();
+    // someone else sees and changes only what they asked for; the owner all of it
+    const by = (req) => { const other = people && people.other(req); return other ? other.id : null; };
+    const theirs = (req, res, next) => {
+        const who = by(req);
+        const r = who && requestService.get(req.params.id);
+        return who && !(r && requestService.askedBy(r, who)) ? res.status(404).json({ error: 'No such request' }) : next();
+    };
 
     /** Queue a request: { kind: album|track|artist, artist, album?, title?, trackCount?, mbid?, source? }. */
     router.post('/requests', tailnetOnly, (req, res) => {
@@ -35,7 +42,7 @@ function createRequestsRouter({ requestService, finishService, compression, clea
             if (here.length && !(req.body && req.body.whole === true)) {
                 return res.status(200).json({ inLibrary: true, promoted: here.map(t => ({ id: t.id, title: t.title, album: t.album, artist: t.artist })), request: null });
             }
-            const { request, duplicate } = requestService.add(value);
+            const { request, duplicate } = requestService.add(value, { by: other.id });
             return res.status(duplicate ? 200 : 202).json({ duplicate, request });
         }
         // already in the library as an extra (or a Taste Pages song): it becomes the asker's at once, no download
@@ -79,23 +86,23 @@ function createRequestsRouter({ requestService, finishService, compression, clea
         const status = req.query.status || null;
         const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
         const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
-        res.json({ requests: requestService.list({ status, limit, offset }), total: requestService.count({ status }), offset, limit });
+        res.json({ requests: requestService.list({ status, limit, offset, by: by(req) }), total: requestService.count({ status, by: by(req) }), offset, limit });
     });
 
     /** Retry a not-found / failed request with { kind, artist, album?, title? } edited: same id, history kept. */
-    router.post('/requests/:id/retry', tailnetOnly, (req, res) => {
+    router.post('/requests/:id/retry', tailnetOnly, theirs, (req, res) => {
         const { request, error, status } = requestService.retry(req.params.id, req.body || {});
         if (error) return res.status(status || 400).json({ error });
         res.json({ request });
     });
 
-    router.get('/requests/:id', tailnetOnly, (req, res) => {
+    router.get('/requests/:id', tailnetOnly, theirs, (req, res) => {
         const r = requestService.get(req.params.id);
         if (!r) return res.status(404).json({ error: 'No such request' });
         res.json({ request: r, children: (r.children || []).map(id => requestService.get(id)).filter(Boolean) });
     });
 
-    router.delete('/requests/:id', tailnetOnly, (req, res) => {
+    router.delete('/requests/:id', tailnetOnly, theirs, (req, res) => {
         const r = requestService.cancel(req.params.id);
         if (!r) return res.status(404).json({ error: 'No such request' });
         res.json({ request: r });

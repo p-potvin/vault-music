@@ -167,7 +167,7 @@ class ProfileService {
         return this.data.playlists[id] || null;
     }
 
-    createPlaylist({ name, ownerDeviceId = 'system', ownerName = 'Shared User', trackIds = [] }) {
+    createPlaylist({ name, ownerDeviceId = 'system', ownerName = 'Shared User', personId = null, trackIds = [] }) {
         const id = this.generateId('pl');
         const now = Date.now();
         const playlist = {
@@ -175,6 +175,7 @@ class ProfileService {
             name: name.trim() || 'Untitled Playlist',
             ownerDeviceId,
             ownerName,
+            personId,          // whose: null is the owner's (people.js)
             trackIds: Array.isArray(trackIds) ? trackIds : [],
             createdAt: now,
             updatedAt: now
