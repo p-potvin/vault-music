@@ -59,9 +59,8 @@ to the tailnet; port 8733).
 - **Manual Reviews reworked** (1.56.0, desktop 0.41.0, branch `claude/reviews-rework`, Sun 27 Dec 2026): own songs only, answers
   per kind, both files and entries shown; 1,278 left to answer (was 2,814). Do
   not run `fix-song-versions.js --apply` meanwhile: it ignores the answers. Next: make the fixes follow them.
-- **iOS**: 1.1.0 (the http fix, Import my Apple Music) was built on Fri, 25 Dec 2026; an
-  iPad imported with it on Wed, 30 Dec 2026. 1.2.0 waits for michael to
-  start "Build Unsigned iOS App".
+- **iOS**: 1.2.0 was built on Wed, 30 Dec 2026 (12:16), from before 1.61.0: the French names of the favourites list are in the server
+  already, in the app's own count with its next build.
 - **Own songs in the other apps** (1.54.0): the installed desktop app needs the 0.40.0 installer, and the iOS app its
   1.2.0 build. Until then both load every song, as before.
 - **People beside the owner**: tried live against vault-raggae 0.83.0 with a made-up person (121 songs, their own For You and
@@ -81,7 +80,7 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 2. To-do 7: `live-own` in `data/triage/versions.json` lists the live takes of the operator's own songs. Requesting the
    studio versions (and removing the live ones) is not built.
 3. Files the operator said to rename and move (Disturbed, Young Thug, both in Unknown Artist): not built.
-4. iOS app: the 1.2.0 build (michael starts it). Ask, radio and artists shown one way are not in the app yet.
+4. iOS app: Ask, radio and artists shown one way are not in the app yet.
 5. Songs from before 1.45.0 are not matched by themselves: Tag New Songs (Catalog Matching) takes them.
 
 ## Operator asks
