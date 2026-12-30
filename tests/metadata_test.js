@@ -58,6 +58,8 @@ async function testMetadata() {
     assert.equal(got.r.releaseMbid, 'r2', "the file's album goes first");
     got = await ask({ title: '01 - The Weeknd Drinks On Us (Salva Remix)', artist: 'The Weeknd' }, [rec('Drinks on Us (Salva remix)', 'The Weeknd')]);
     assert.equal(got.r.title, 'Drinks on Us (Salva remix)');
+    assert.equal((await ask({ title: '02 Bones', artist: 'COLTER WALL' }, [rec('Bones', 'Colter Wall')])).r.title, 'Bones', 'a track number with no dash');
+    assert.equal((await ask({ title: '24 Hours', artist: 'A Band' }, [rec('Hours', 'A Band')])).r, null, 'a number that is the title');
     const live = { title: "Sweet Song (Live at Max's; 2015 Remaster)", artist: 'A Band' };
     assert.equal((await ask({ ...live, duration: 200 }, [rec('Sweet Song (live)', 'A Band', { length: 202000 })])).r.title, 'Sweet Song (live)', 'same length');
     assert.equal((await ask({ ...live, duration: 200 }, [rec('Sweet Song (live)', 'A Band', { length: 260000 })])).r, null, 'another length');

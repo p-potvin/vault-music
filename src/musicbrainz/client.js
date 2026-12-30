@@ -15,9 +15,9 @@ const DEFAULT_USER_AGENT = `VaultMusic/${pkg.version || '1.0.0'} ( contact@vault
 
 const NO_ARTIST = /^(unknown artist|various artists|unknown)$/i;
 const artistOf = (artist) => { const a = String(artist || '').trim(); return NO_ARTIST.test(a) ? '' : a; };
-/** The title without a track number, a video's noise and the artist in front ("01 - The Weeknd Drinks On Us"). */
+/** The title without a track number, a video's noise and the artist in front ("01 - The Weeknd Drinks On Us", "02 Bones"). */
 function plainTitle(title, artist) {
-    const t = cleanVideoTitle(String(title || '').replace(/^\s*\d{1,2}\s*(?:-|\.)\s+(?=\S)/, ''), artist ? [artist] : []).title;
+    const t = cleanVideoTitle(String(title || '').replace(/^\s*(?:0\d\s+|\d{1,2}\s*(?:-|\.)\s+)(?=\S)/, ''), artist ? [artist] : []).title;
     const a = artistOf(artist);
     const rest = a && t.toLowerCase().startsWith(a.toLowerCase()) && /^[\s:–-]/.test(t.slice(a.length)) ? t.slice(a.length).replace(/^\s*[-–:]?\s*/, '') : '';
     return rest || t;
