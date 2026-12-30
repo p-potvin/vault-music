@@ -89,6 +89,24 @@ async function testMetadata() {
     assert.equal(needs('tag-new', { matched: { at: '2026-12-01T00:00:00Z', error: 'not found' } }, __filename), true, 'the file changed since');
     console.log('✓ [PASS] One request, checked answers, busy is not "not found".\n');
 
+    // one song matched again does not rename its album to the concert or compilation the recording is on
+    const { albumInfo } = require('../src/services/metadata-service');
+    const song = (tagAlbum, album, more = {}) => ({ fileMeta: { effectiveAlbum: tagAlbum, effectiveArtist: 'David Bowie' }, metadata: { title: 'Fame', artist: 'David Bowie', album, releaseMbid: `r-${album}`, ...more } });
+    const had = { album: 'Young Americans', artist: 'David Bowie', year: 1975, genres: ['rock'], musicbrainz: { releaseMbid: 'r-old', artistMbid: 'a' } };
+    const concert = song('Young Americans (Remastered)', '1974-09-05: Los Angeles');
+    let info = albumInfo([concert], had);
+    assert.deepEqual([info.album, info.releaseYear, info.releaseMbid], ['Young Americans', 1975, 'r-old']);
+    assert.equal(albumInfo([concert, song('Young Americans (Remastered)', 'Young Americans')], { ...had, album: 'Hits' }).releaseMbid, 'r-Young Americans', 'the match on the album itself');
+    assert.equal(albumInfo([concert], { ...had, artist: 'Somebody Else' }).album, '1974-09-05: Los Angeles', 'the old info was another artist\'s');
+    assert.equal(albumInfo([concert], null).album, '1974-09-05: Los Angeles');
+
+    // no artist in the file: only a recording on the album the file names
+        const noArtist = new MusicBrainzClient({ host: 'example.test' });
+    noArtist._getJson = async () => ({ recordings: [{ id: 'x', title: 'Shame', 'artist-credit': [{ name: 'The Walls' }], releases: [{ id: '1', title: 'New Dawn Breaking' }] }] });
+    assert.equal(await noArtist.searchRecording({ title: 'Shame', artist: 'Unknown Artist', album: 'Full Circle' }), null);
+    assert.equal((await noArtist.searchRecording({ title: 'Shame', artist: 'Unknown Artist', album: 'New Dawn Breaking' })).recordingMbid, 'x');
+    console.log('✓ [PASS] An album keeps its own info; no artist, no guess.\n');
+
     console.log('======================================================================');
     console.log(' ALL METADATA TESTS PASSED!                                           ');
     console.log('======================================================================');

@@ -195,7 +195,9 @@ class MusicBrainzClient {
 
         const url = `https://${this.host}/ws/2/recording/?query=${encodeURIComponent(query)}&limit=25&fmt=json`;
         const res = await this._getJson(url);
-        const found = ((res && res.recordings) || []).filter(r => sameSong({ title, artist, duration }, r));
+        const found = ((res && res.recordings) || []).filter(r => sameSong({ title, artist, duration }, r))
+            // without an artist, any title is somebody's song: it counts only on the album the file names
+            .filter(r => artistOf(artist) || (album && (r.releases || []).some(x => sameTitle(album, x.title))));
         const metadata = found.length ? this._formatRecordingResult(bestRecording(found, { title, album })) : null;
         this.cache.set(cacheKey, metadata);
         return metadata;

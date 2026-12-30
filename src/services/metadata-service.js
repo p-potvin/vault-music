@@ -7,6 +7,26 @@ const { extractAudioFileMetadata } = require('../musicbrainz/tag-reader');
 const { generateAlbumNfo, generateArtistNfo } = require('../musicbrainz/nfo-generator');
 const pipelineRecord = require('./pipeline-record');
 const { isPodcast } = require('./song-kind');
+const { sameTitle, sameArtist } = require('./tag-check-service');
+
+/**
+ * What an album folder's own info (name, artist, year, release) comes from: the first new match that is on the album the
+ * song's tags name; else what the folder had, when it is by the songs' artist; else the first new match. A song is often
+ * found on a concert or a compilation, and one song matched again renamed its whole album to it (Wed 30 Dec 2026).
+ */
+function albumInfo(matches, previous) {
+    const fresh = matches.filter(m => !m.existing);
+    const named = fresh.find(m => m.fileMeta.effectiveAlbum && m.metadata.album && sameTitle(m.fileMeta.effectiveAlbum, m.metadata.album));
+    if (named) return named.metadata;
+    const first = fresh[0] || matches[0];
+    if (fresh.length && previous && previous.album && sameArtist(first.fileMeta.effectiveArtist, previous.artist)) {
+        const mb = previous.musicbrainz || {};
+        return { ...first.metadata, album: previous.album, artist: previous.artist, releaseYear: previous.year,
+            releaseDate: previous.releaseDate, genres: previous.genres, artistMbid: mb.artistMbid,
+            releaseMbid: mb.releaseMbid, releaseGroupMbid: mb.releaseGroupMbid };
+    }
+    return first.metadata;
+}
 
 class MetadataService {
     constructor(options = {}) {
@@ -167,12 +187,17 @@ class MetadataService {
         if (albumMatches.length === 0) return out;
         // A folder whose songs were all linked before: only a missing cover is fetched.
         const unchanged = albumMatches.every(m => m.existing);
-        const primary = (albumMatches.find(m => !m.existing) || albumMatches[0]).metadata;
+        let previousAlbum = null;
+        try { previousAlbum = JSON.parse(fs.readFileSync(path.join(albumDir, 'album.json'), 'utf8')); } catch (_) {}
+        const primary = albumInfo(albumMatches, previousAlbum);
         const albumTitle = primary.album || albumMatches[0].fileMeta.effectiveAlbum || path.basename(albumDir);
         const artistName = primary.artist || albumMatches[0].fileMeta.effectiveArtist || path.basename(path.dirname(albumDir));
         let coverUrl = '';
 
-        if (downloadArt && (primary.releaseMbid || primary.releaseGroupMbid)) {
+        // another album's picture is worse than none: the release has to be the one the songs' tags name (or they name none)
+        const tagged = albumMatches.map(m => m.fileMeta.effectiveAlbum).filter(Boolean);
+        const itsOwn = !tagged.length || tagged.some(t => sameTitle(t, primary.album));
+        if (downloadArt && itsOwn && (primary.releaseMbid || primary.releaseGroupMbid)) {
             const coverPath = path.join(albumDir, 'cover.jpg');
             if (!fs.existsSync(coverPath)) {
                 try {
@@ -314,4 +339,4 @@ class MetadataService {
     }
 }
 
-module.exports = { MetadataService };
+module.exports = { MetadataService, albumInfo };
