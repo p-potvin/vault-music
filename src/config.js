@@ -85,6 +85,8 @@ module.exports = {
     CREDITS_CACHE_PATH: process.env.CREDITS_CACHE_PATH || path.join(__dirname, '..', 'data', 'credits-cache.json'),
     // held by a batch job that has the GPU to itself: songs wait with their CLaMP 3 vectors meanwhile
     GPU_LOCK_DIR: process.env.GPU_LOCK_DIR || 'F:\\VaultWares\\rush-locks\\gpu',
+    // the proxies whose X-Forwarded-For is believed when requests are counted: this PC, and greencloud's nginx (music.vaultwares.ca)
+    TRUSTED_PROXIES: (process.env.TRUSTED_PROXIES || 'loopback,100.73.93.84').split(','),
     // people beside the owner: their imports, settings and listening (services/people.js)
     // the owner's devices by their tailnet name; any other device is someone else's
     OWNER_DEVICES: process.env.OWNER_DEVICES || '^clopeux-',

@@ -22,12 +22,15 @@ function isTrusted(ip) {
     return v.startsWith('fd7a:115c:a1e0:');
 }
 
-/** The address a request is judged by: the proxy-reported client when forwarded, else the socket peer. */
+/** The address a request is judged by: the proxy-reported client when forwarded, else the socket peer. A peer that is not
+ *  on the tailnet itself (the home network) is no proxy of ours: what it reports is not believed. */
 function callerAddress(req) {
+    const peer = normalise(req.socket && req.socket.remoteAddress);
+    if (peer && !isTrusted(peer)) return peer;
     const forwarded = req.headers['x-forwarded-for'];
     if (forwarded) return normalise(String(forwarded).split(',')[0]);
     if (req.headers['x-real-ip']) return normalise(req.headers['x-real-ip']);
-    return normalise(req.socket && req.socket.remoteAddress);
+    return peer;
 }
 
 function tailnetOnly(req, res, next) {

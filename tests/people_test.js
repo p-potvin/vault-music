@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const express = require('express');
+const { callerAddress } = require('../src/middleware/tailnet-only');
 const { People } = require('../src/services/people');
 const { TailnetNames } = require('../src/services/tailnet-names');
 const { createAppleImportRouter } = require('../src/routes/apple-import');
@@ -125,6 +126,10 @@ const { createAppRouter } = require('../src/routes/app');
     assert.deepStrictEqual([await role('100.64.0.1', 'ios-papa'), await role('100.64.0.1', 'ios-papa')], ['person', 'person'], 'another name is someone else, whatever the list or the device itself says');
     assert.strictEqual(Object.values(named.data.people).filter(p => p.devices.includes('ios-papa')).length, 1);
     assert.strictEqual(named.whois({ headers: {}, socket: { remoteAddress: '127.0.0.1' } }).role, 'owner');
+
+    // the header of a proxy on the tailnet is believed, not the one of a device that is not on it
+    const from = (peer, xff) => callerAddress({ headers: xff ? { 'x-forwarded-for': xff } : {}, socket: { remoteAddress: peer } });
+    assert.deepStrictEqual([from('::ffff:100.64.0.5', '100.64.0.9'), from('127.0.0.1', '8.8.8.8'), from('192.168.1.7', '100.64.0.1'), from('::ffff:192.168.1.7')], ['100.64.0.9', '8.8.8.8', '192.168.1.7', '192.168.1.7']);
 
     s.close();
     await people.busy;
