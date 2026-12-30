@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Sun, 27 Dec 2026 22:10 (Claude Opus 5.6: Manual Reviews reworked, 1.56.0)
+Last updated: Wed, 30 Dec 2026 (Claude Opus 5.6: Most played as song rows, quicker online matching, 1.60.0)
 
 ## Mandate
 
@@ -15,6 +15,12 @@ to the tailnet; port 8733).
 
 ## Live now
 
+- **1.60.0** (Wed 30 Dec 2026): Listen Now's Most played shows its 50 songs as the taste pages' song rows (`songGrid` in
+  `views.js`). **musicbrainz.org** is asked once a song, not up to eight times, and an answer counts only when title and artist
+  are the song's (`src/musicbrainz/client.js`). Its servers refuse about two requests in three when busy (503, zone `global` or
+  `search`): those are sent again after the second it asks for. "Busy" is kept as such and asked again at the next press; "not
+  found" only after 30 days, or when the file changed. Of the 795 songs matched online before, 378 have another title or
+  artist saved than their tags (some only spelled differently): **not corrected yet**, the operator decides.
 - Express API + web app on 8733 (runnable 35), qBittorrent on 8082 (runnable 37), Music Triage (runnable 76) still a
   dry run, Download Folders Clean-up (runnable 92).
 - 1.41.0-1.43.0 (Thu 24 Dec 2026): Ask bar and radio; Not for me and skips from every app, and the taste pages without

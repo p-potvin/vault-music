@@ -4,7 +4,8 @@
  * backup, as the library scan reads it). Each song's sidecar keeps what each step did (`pipeline`,
  * pipeline-record.js), so a second press skips what is done.
  *
- *   tag-new     songs with no `pipeline.matched` (or a failed one): catalog entry, cover art, lyrics
+ *   tag-new     songs with no `pipeline.matched` (or a failed one; "not found" again after MATCH_RETRY_DAYS, or when
+ *               the file changed): catalog entry, cover art, lyrics
  *   retag       every song, matched again (album.json links ignored)
  *   tag         the songs given (`paths`), matched again (the song menu's "Match with MusicBrainz")
  *   lyrics      no `pipeline.lyrics`, or missing / plain / untagged / failed and older than LYRICS_RETRY_DAYS
@@ -30,6 +31,8 @@ const { rescanOf } = require('./library-service');
 const { titleSaysInstrumental } = require('./vocals');
 const { isPodcast } = require('./song-kind');
 
+const NOT_FOUND = 'not found';
+const MATCH_RETRY_DAYS = 30;
 const LYRICS_RETRY_DAYS = 30;                 // vault-raggae's LRCLIB_RETRY_DAYS
 const FOLDERS_AT_ONCE = 3;
 const RETRY_MS = [2000, 8000, 30000];          // a gateway request that got no answer is sent again after these waits
@@ -47,10 +50,13 @@ const JOBS = {
 
 const daysAgo = (iso) => (Date.now() - Date.parse(iso || 0)) / 86400e3;
 
+const changedSince = (file, iso) => { try { return !!file && fs.statSync(file).mtimeMs > Date.parse(iso) + 1000; } catch (_) { return false; } };
+
 /** Whether a song still needs this job, from its pipeline block. */
-function needs(type, p) {
+function needs(type, p, file = null) {
     switch (type) {
-        case 'tag-new': return !p.matched || !!p.matched.error;
+        // MusicBrainz said there is no such song: not asked again for a while, unless the file changed (its tags)
+        case 'tag-new': return !p.matched || (!!p.matched.error && !(p.matched.error === NOT_FOUND && daysAgo(p.matched.at) <= MATCH_RETRY_DAYS && !changedSince(file, p.matched.at)));
         case 'retag': case 'tag': return true;
         case 'lyrics': {
             const l = p.lyrics;
@@ -128,7 +134,7 @@ class CatalogJobs extends EventEmitter {
         const all = type === 'tag' ? paths.filter(p => typeof p === 'string' && fs.existsSync(p)) : this.songs();
         if (type === 'tag' && !all.length) throw Object.assign(new Error('no song to match'), { status: 400 });
         const podcast = this._podcastCheck(type);
-        const todo = all.filter(f => needs(type, this.pipeline.get(f)) && !podcast(f));
+        const todo = all.filter(f => needs(type, this.pipeline.get(f), f) && !podcast(f));
         this.job = {
             id: Date.now().toString(36), type, label: JOBS[type].label, steps: JOBS[type].steps,
             startedAt: new Date().toISOString(), finishedAt: null, cancelled: false,
@@ -252,6 +258,7 @@ class CatalogJobs extends EventEmitter {
                 try {
                     m = await this.metadata.matchSingleTrack(f);
                     source = m.source === 'local_db' ? 'local' : m.source === 'musicbrainz_api' ? 'api' : 'none';
+                    error = m.error || null;
                 } catch (err) {
                     m = null;
                     error = err.message;
@@ -263,7 +270,7 @@ class CatalogJobs extends EventEmitter {
                 matches.push(m);
                 entry.set(f, { source, mbid: m.metadata.recordingMbid || null, error: null, api });
             } else {
-                entry.set(f, { source: 'api', mbid: null, error: error || 'not found', api: true });
+                entry.set(f, { source: 'api', mbid: null, error: error || NOT_FOUND, api: true });
             }
         }
         if (job) this._active(job, dir, 'cover art');

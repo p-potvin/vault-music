@@ -102,14 +102,8 @@
             h.innerHTML = `Most played <small>${top.length} songs</small> <button class="btn btn-sm" id="ln-play-top">${icon('play', 12)} Play</button>`;
             view.appendChild(h);
             el('ln-play-top').onclick = () => window.playAudio(top[0], top, 0);
-            const list = document.createElement('div');
-            list.className = 'panel';
-            list.innerHTML = `<table class="table"><tbody>${top.slice(0, 10).map((t, i) => `
-                <tr data-i="${i}" style="cursor:default"><td class="num" style="width:28px">${i + 1}</td>
-                <td>${escapeHtml(musicTitleOf(t))}</td><td class="muted">${artistLinks(t.artist)}</td>
-                <td class="muted">${albumLink(t)}</td><td class="num">${t.plays} plays</td></tr>`).join('')}</tbody></table>`;
-            list.querySelectorAll('tr').forEach(tr => tr.addEventListener('dblclick', () => { const i = +tr.dataset.i; window.playAudio(top[i], top, i); }));
-            view.appendChild(list);
+            // all 50, drawn as the taste pages' song rows are (michael, Wed 30 Dec 2026)
+            songGrid(view, top.map(item => ({ it: {}, item, tip: `${item.plays.toLocaleString()} ${item.plays === 1 ? 'play' : 'plays'}` })));
         }
 
         const pls = [...Tracks.getPlaylists().values()].filter(p => p.user || p.apple);
@@ -901,17 +895,21 @@
             item: song || { title: it.title, artist: it.artist, album: it.album, duration: it.duration, request_body: it.request_body, missing: true, path: `missing:${it.recording_mbid || it.vw_id || it.title}` } }));
         if (!rows.length) return;
         const key = listSection(page, s);
-        const playable = rows.map(r => r.item).filter(i => !i.missing);
         rowTitle(view, page, s);
+        songGrid(view, rows, key);
+    }
+    /** The row itself: `rows` of { item (a song, or one that is missing), it (what the server said of it), tip }; `key`: the list it plays from. */
+    function songGrid(view, rows, key) {
+        const playable = rows.map(r => r.item).filter(i => !i.missing);
         const g = document.createElement('div');
         g.className = 'song-row';
-        g.innerHTML = rows.map(({ it, item }, i) => {
+        g.innerHTML = rows.map(({ it, item, tip }, i) => {
             const art = item.missing ? caa(it.release_mbid) : Tracks.artOf(item);
             const title = item.missing ? it.title : musicTitleOf(item);
             const credit = item.missing && Array.isArray(it.artists) && it.artists.length ? it.artists : [item.artist];
             const artists = credit.map(artistText).join(', ');
             return `<div class="sr${item.missing ? ' is-missing' : ''}" data-i="${i}" data-path="${escapeHtml(pathKey(item))}" tabindex="0" role="button" aria-label="${item.missing ? '' : 'Play '}${escapeHtml(`${title}, ${artists}`)}"
-                title="${item.missing ? 'Not in your library: click to request it' : escapeHtml(`${title} · ${artists}`)}">
+                title="${item.missing ? 'Not in your library: click to request it' : escapeHtml([title, artists, tip].filter(Boolean).join(' · '))}">
                 <span class="sr__art">${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy" draggable="false" data-fail="remove">` : ''}<span class="sr__play">${icon(item.missing ? 'download' : 'play', 16)}</span></span>
                 <span class="sr__text"><span class="sr__title"><span>${escapeHtml(title)}</span>${it.explicit === true ? '<b class="sr__e" title="Explicit" aria-label="Explicit">E</b>' : ''}</span><span class="sr__artist">${artistLinks(credit)}</span></span>
                 <button class="icon-btn sr__more" title="More" aria-label="More about ${escapeHtml(title)}">${icon('more-h', 16)}</button></div>`;

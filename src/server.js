@@ -71,6 +71,7 @@ const { TagEditor } = require('./services/tag-editor');
 const libraryService = new LibraryService(config.MUSIC_DIR, config.MUSIC_DIRS, { probeDurations: require.main === module });
 const profileService = new ProfileService();
 const metadataService = new MetadataService({
+    durationOf: (file) => { const d = libraryService.durations.get(String(file).toLowerCase()); return d ? d.duration : null; },
     raggaeUrl: config.RAGGAE_URL,
     host: config.MUSICBRAINZ_HOST,
     rps: config.MUSICBRAINZ_RPS
