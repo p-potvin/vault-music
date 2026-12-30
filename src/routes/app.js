@@ -14,8 +14,8 @@ const { shownOf } = require('../services/artist-names');
  * What the desktop app's main process does on the PC, for the web app (docs/PLAN-20261206-WEB-REDESIGN.md, step 1):
  * the browser's stand-in for `window.vm` calls these. Loopback / tailnet only.
  *
- *   GET  /api/v1/app/library?mine=1        the user's own songs with their plays (src/services/app-library.js); without
- *                                          `mine`, every song on the disk, for apps from before 1.54.0
+ *   GET  /api/v1/app/library               the user's own songs with their plays (src/services/app-library.js), asked with
+ *                                          `?mine=1` or, by the apps from before 1.54.0, without: nobody gets the whole disk
  *   GET  /api/v1/app/art/:vwId             a song's picture (vault-raggae's music-art folder)
  *   POST /api/v1/app/listening {paths}     { path: { plays, skips, last_played, …, playback? } }
  *   POST /api/v1/app/plays {path, kind}    one more play (kind 'play') or skip ('skip'): the new counts
@@ -68,10 +68,7 @@ function createAppRouter({
 
     router.get('/app/library', tailnetOnly, async (req, res) => {
         try {
-            if (req.query.mine === '1') return res.json(await own.list(req));
-            const tracks = libraryService.listTracks({ limit: 1000000, sort: 'title' }).tracks || [];
-            const meta = await raggaeTracks(desktopLibrary.rootsOf(tracks));
-            res.json({ success: true, items: desktopLibrary.mergeLibrary(tracks, meta, { browser: true, artDir }), raggae: meta.size > 0, server: '' });
+            res.json(await own.list(req));
         } catch (err) {
             res.status(500).json({ success: false, error: err.message, items: [] });
         }

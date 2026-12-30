@@ -91,8 +91,8 @@ const { localize } = require('../desktop/src/library');
     assert.strictEqual(r.items.find(i => i.id === 'fav').listening.plays, 1);
     assert.deepStrictEqual(r.items.find(i => i.id === 'apple').playback, { startAt: 3 });
     assert.strictEqual(appleReads, 1, 'the Apple Music library is read once per change');
-    // apps from before 1.54.0 still get every song
-    assert.strictEqual((await owner('/app/library')).items.length, tracks.length);
+    // apps from before 1.54.0 ask without `mine=1`: the same songs, never the whole disk
+    assert.deepStrictEqual(await owner('/app/library'), r);
 
     // what an answer names: only songs that are here and not theirs, by any of its keys
     answer = { body: { sections: [{ items: [{ vw_id: 'VWtaste' }, { vw_id: 'VWasked' }, { vw_id: 'VWnowhere' }] }] } };
@@ -113,6 +113,7 @@ const { localize } = require('../desktop/src/library');
     // someone else's device: nothing of the owner's, then what they keep; the owner's marks are not touched
     r = await guest('/app/library?mine=1');
     assert.deepStrictEqual(ids(r.items), []);
+    assert.deepStrictEqual(ids((await guest('/app/library')).items), []);
     assert.deepStrictEqual(ids(r.here), [], "the owner's playlists are not theirs");
     r = await guest('/requests', { kind: 'track', artist: 'Ed', title: 'Taste' });
     assert.deepStrictEqual([r.inLibrary, ids(r.promoted)], [true, ['taste']]);

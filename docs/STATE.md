@@ -15,6 +15,8 @@ to the tailnet; port 8733).
 
 ## Live now
 
+- **1.63.0** (Wed 30 Dec 2026): every app gets its user's own songs only, also iOS 1.1.0, which asks without `mine=1` and used to get
+  the whole disk. No app update needed.
 - **1.62.0** (Wed 30 Dec 2026): someone else's device has its own playlists and Requests list; it used to see, and could change, the
   operator's (AGENTS.md, People). The first import from a real iPad came in that day at 12:35 (1,882 songs, 21 playlists).
 - **1.61.1** (Wed 30 Dec 2026): requests through music.vaultwares.ca are counted per device, not all as the proxy

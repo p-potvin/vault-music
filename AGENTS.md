@@ -827,7 +827,8 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
 
 ## The user's own songs (1.54.0, desktop 0.40.0, Sat 26 Dec 2026)
 
-- **An app loads the user's own songs, not the disk.** `GET /api/v1/app/library?mine=1` (`src/services/app-library.js`):
+- **An app loads the user's own songs, not the disk.** `GET /api/v1/app/library` (`src/services/app-library.js`; with or without
+  `mine=1` since 1.63.0, so iOS 1.1.0 too):
   `items` (theirs), `here` (the others they played, or that a shared playlist holds), `artists` (names shown differently).
   Plays (`listening`) and song options (`playback`) are on each song that has some, absent on the others: never ask
   for a list of songs' plays again.
