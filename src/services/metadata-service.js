@@ -11,6 +11,7 @@ const { isPodcast } = require('./song-kind');
 class MetadataService {
     constructor(options = {}) {
         this.raggaeUrl = options.raggaeUrl || config.RAGGAE_URL;
+        this.durationOf = options.durationOf || (() => null);     // a song's length in seconds, when the library knows it
         this.localDb = new LocalMusicBrainzDb(this.raggaeUrl);
         this.client = new MusicBrainzClient({
             host: options.host || config.MUSICBRAINZ_HOST,
@@ -57,6 +58,7 @@ class MetadataService {
 
         let result = null;
         let source = 'none';
+        let error = null;
 
         if (this.localDb.isAvailable) {
             result = await this.localDb.searchRecording(searchParams);
@@ -75,10 +77,15 @@ class MetadataService {
         // catalog release for the album) cannot resolve cover art: ask the
         // remote API then, so artwork, album, year and track number populate.
         if (!result || (!result.releaseMbid && !result.releaseGroupMbid)) {
-            const remote = await this.client.searchRecording(searchParams);
-            if (remote) {
-                result = remote;
-                source = 'musicbrainz_api';
+            try {
+                const remote = await this.client.searchRecording({ ...searchParams, duration: this.durationOf(filePath) });
+                if (remote) {
+                    result = remote;
+                    source = 'musicbrainz_api';
+                }
+            } catch (err) {
+                // no answer is not "not found": the song is asked about again at the next press
+                if (!result) error = err.status === 503 || err.status === 429 ? 'MusicBrainz is busy' : err.message;
             }
         }
 
@@ -86,7 +93,8 @@ class MetadataService {
             filePath,
             fileMeta,
             metadata: result,
-            source
+            source,
+            error
         };
     }
 

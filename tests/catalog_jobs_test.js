@@ -74,7 +74,11 @@ async function main() {
     // the folders in hand are announced, and none is left once the job ends
     assert.deepStrictEqual(jobs.summary().active, []);
 
-    // a second press: only the song that failed is done again
+    // a second press: the song MusicBrainz does not have waits MATCH_RETRY_DAYS; one it did not answer for is done again
+    started = jobs.start('tag-new');
+    assert.deepStrictEqual([started.totals.todo, started.totals.skipped], [0, 3]);
+    await until(jobs);
+    record.set(b1, 'matched', { source: 'api', mbid: null, error: 'MusicBrainz is busy' });
     started = jobs.start('tag-new');
     assert.deepStrictEqual([started.totals.todo, started.totals.skipped], [1, 2]);
     await until(jobs);

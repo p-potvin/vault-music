@@ -7,9 +7,61 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { RateLimiter } = require('./rate-limiter');
+const { cleanVideoTitle } = require('../services/youtube-title');
+const { sameTitle, sameArtist, versions, norm, primaryArtist } = require('../services/tag-check-service');
 
 const pkg = require('../../package.json');
 const DEFAULT_USER_AGENT = `VaultMusic/${pkg.version || '1.0.0'} ( contact@vaultwares.ca )`;
+
+const NO_ARTIST = /^(unknown artist|various artists|unknown)$/i;
+const artistOf = (artist) => { const a = String(artist || '').trim(); return NO_ARTIST.test(a) ? '' : a; };
+/** The title without a track number, a video's noise and the artist in front ("01 - The Weeknd Drinks On Us"). */
+function plainTitle(title, artist) {
+    const t = cleanVideoTitle(String(title || '').replace(/^\s*\d{1,2}\s*(?:-|\.)\s+(?=\S)/, ''), artist ? [artist] : []).title;
+    const a = artistOf(artist);
+    const rest = a && t.toLowerCase().startsWith(a.toLowerCase()) && /^[\s:–-]/.test(t.slice(a.length)) ? t.slice(a.length).replace(/^\s*[-–:]?\s*/, '') : '';
+    return rest || t;
+}
+const creditOf = (rec) => (rec['artist-credit'] || []).map(c => `${c.name || (c.artist && c.artist.name) || ''}${c.joinphrase || ''}`).join('').trim();
+const plusIsAnd = (s) => String(s || '').replace(/\s\+\s/g, ' and ');
+
+/** The search: Lucene, as ws/2 takes it. Null when there is nothing to look for. */
+function recordingQuery({ title, artist, album }) {
+    const quoted = (s) => `"${String(s).replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim()}"`;
+    const words = (s) => (String(s || '').match(/[\p{L}\p{N}\p{M}'’]+/gu) || []).filter(w => /[\p{L}\p{N}]/u.test(w));
+    const all = (field, s) => { const w = words(s); return w.length ? `${field}:(${w.map(x => `"${x}"`).join(' AND ')})` : null; };
+    const plain = plainTitle(title, artist);
+    const bare = versions(plain.replace(/\s*[([]?\b(?:feat|ft|featuring)\.?\s.*$/i, '')).pop();
+    const who = artistOf(artist);
+    const must = [all('recording', bare) || (plain ? `recording:${quoted(plain)}` : null)];
+    if (!must[0]) return null;
+    if (who) {
+        const first = primaryArtist(who).replace(/\band\b|&/gi, ' ');      // "Florence And The Machine" is "Florence + the Machine"
+        must.push(all('artist', first) || `artist:${quoted(who)}`);
+    }
+    const nice = [`recording:${quoted(plain)}^3`, who && `artist:${quoted(who)}^2`, album && `release:${quoted(album)}^2`].filter(Boolean);
+    return `${must.map(m => `+(${m})`).join(' ')} ${nice.join(' ')}`;
+}
+
+/** Whether a recording is the song: same title (or the same bare title and length), same artist when one is known. */
+function sameSong({ title, artist, duration }, rec) {
+    const plain = plainTitle(title, artist);
+    const who = artistOf(artist);
+    if (who && !sameArtist(plusIsAnd(who), plusIsAnd(creditOf(rec)))) return false;
+    if (sameTitle(title, rec.title) || sameTitle(plain, rec.title)) return true;
+    if (!duration || !rec.length || Math.abs(duration - rec.length / 1000) > 5) return false;
+    return norm(versions(plain).pop()) !== '' && norm(versions(plain).pop()) === norm(versions(rec.title).pop());
+}
+
+/** The exact title first, then one on the file's album, then MusicBrainz's own order; the album's release goes first. */
+function bestRecording(found, { title, album }) {
+    const al = norm(album);
+    const onAlbum = (r) => (al ? (r.releases || []).findIndex(x => norm(x.title) === al) : -1);
+    const rank = (r) => (norm(r.title) === norm(title) ? 0 : 2) + (onAlbum(r) >= 0 ? 0 : 1);
+    const best = found.map((r, i) => ({ r, k: rank(r), i })).sort((a, b) => a.k - b.k || a.i - b.i)[0].r;
+    const at = onAlbum(best);
+    return at > 0 ? { ...best, releases: [best.releases[at], ...best.releases.filter((_, i) => i !== at)] } : best;
+}
 
 class MusicBrainzClient {
     constructor(options = {}) {
@@ -128,49 +180,25 @@ class MusicBrainzClient {
             });
     }
 
-    async searchRecording({ title, artist, album }) {
-        if (!title && !artist) return null;
-
+    /**
+     * The recording of a song, in one request (Wed, 30 Dec 2026: it was up to eight, one a second, and the last ones
+     * looked for any word of the title by anybody: of 795 songs matched this way about half had another song's title or
+     * artist). Every word of the bare title and of the first artist must be there; the exact title, the exact artist and
+     * the album only rank the answers. An answer counts when its title and artist are the song's (`sameSong`).
+     * Null when MusicBrainz has no such song; throws when it did not answer, so the song is not taken for unknown.
+     */
+    async searchRecording({ title, artist, album, duration = null }) {
         const cacheKey = `rec:${title || ''}|${artist || ''}|${album || ''}`;
         if (this.cache.has(cacheKey)) return this.cache.get(cacheKey);
+        const query = recordingQuery({ title, artist, album });
+        if (!query) return null;
 
-        const clean = (s) => (s || '').replace(/["\\]/g, ' ').trim();
-        const unquote = (s) => (s || '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
-
-        const queries = [];
-        if (title && artist && album) {
-            queries.push(`recording:"${clean(title)}" AND artist:"${clean(artist)}" AND release:"${clean(album)}"`);
-        }
-        if (title && artist) {
-            queries.push(`recording:"${clean(title)}" AND artist:"${clean(artist)}"`);
-            queries.push(`recording:(${unquote(title)}) AND artist:(${unquote(artist)})`);
-            queries.push(`"${clean(title)}" AND "${clean(artist)}"`);
-            queries.push(`${unquote(title)} ${unquote(artist)}`);
-        }
-        if (title) {
-            queries.push(`recording:"${clean(title)}"`);
-            queries.push(`recording:(${unquote(title)})`);
-            queries.push(`"${clean(title)}"`);
-        }
-
-        for (const q of queries) {
-            if (!q.trim()) continue;
-            const url = `https://${this.host}/ws/2/recording/?query=${encodeURIComponent(q)}&limit=5&fmt=json`;
-            try {
-                const res = await this._getJson(url);
-                if (res && Array.isArray(res.recordings) && res.recordings.length > 0) {
-                    const best = res.recordings[0];
-                    const metadata = this._formatRecordingResult(best);
-                    this.cache.set(cacheKey, metadata);
-                    return metadata;
-                }
-            } catch (err) {
-                // Try next query fallback
-            }
-        }
-
-        this.cache.set(cacheKey, null);
-        return null;
+        const url = `https://${this.host}/ws/2/recording/?query=${encodeURIComponent(query)}&limit=25&fmt=json`;
+        const res = await this._getJson(url);
+        const found = ((res && res.recordings) || []).filter(r => sameSong({ title, artist, duration }, r));
+        const metadata = found.length ? this._formatRecordingResult(bestRecording(found, { title, album })) : null;
+        this.cache.set(cacheKey, metadata);
+        return metadata;
     }
 
     async searchRelease({ album, artist }) {
@@ -297,4 +325,4 @@ class MusicBrainzClient {
     }
 }
 
-module.exports = { MusicBrainzClient, DEFAULT_USER_AGENT };
+module.exports = { MusicBrainzClient, DEFAULT_USER_AGENT, recordingQuery, sameSong };
