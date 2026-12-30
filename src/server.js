@@ -39,6 +39,8 @@ const { TorrentCleanup } = require('./services/torrent-cleanup');
 const { RequestService } = require('./services/request-service');
 const { createRequestsRouter } = require('./routes/requests');
 const { People } = require('./services/people');
+const { TailnetNames } = require('./services/tailnet-names');
+const { callerAddress } = require('./middleware/tailnet-only');
 const { createAppleImportRouter } = require('./routes/apple-import');
 const { createHistoryRouter } = require('./routes/history');
 const { createTasteRouter } = require('./routes/taste');
@@ -129,7 +131,13 @@ setupSwagger(app);
 const apiRouter = express.Router();
 apiRouter.use(compactJson);
 // people beside the owner: their import, favourites and listening never mix into the owner's
-const people = new People({ libraryService });
+const tailnetNames = new TailnetNames();
+const people = new People({ libraryService, names: tailnetNames });
+apiRouter.use((req, res, next) => {        // whose device it is, before any route asks (people.js)
+    const address = callerAddress(req);
+    if (address === '127.0.0.1' || address === '::1') return next();
+    return tailnetNames.know(address).then(() => next(), next);
+});
 const artistNames = new ArtistNames({ read: metadataService.localDb.read.bind(metadataService.localDb), file: path.join(__dirname, '..', 'data', 'artist-names.json') });
 // which songs are the asker's own; the others an answer names come with it, marked as here (app-library.js)
 const reviews = new Reviews({ reportDir: path.join(__dirname, '..', 'data', 'triage'), marksPath: config.REVIEWS_PATH,

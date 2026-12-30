@@ -2,10 +2,11 @@
  * The people who use this server beside its owner (michael, 24 and 25 Dec 2026: "each person's import builds their own
  * taste and must never mix into michael's").
  *
- * Who is calling: the device id it sends (`x-device-id`), else its tailnet address. The owner's own devices are listed in
- * data/people.json (`owner`: addresses; this PC always is one). With that list, a device that is not on it is someone
- * else's: it gets a person of its own the first time. Without the list everyone is the owner, as before, except who
- * imported a library as someone else.
+ * Who is calling: the device's name on the tailnet decides (michael, 30 Dec 2026): `clopeux-*` is the owner's
+ * (config.OWNER_DEVICES), any other is someone else's and gets a person of its own the first time, known by the device id it
+ * sends (`x-device-id`), else by its address. This PC always is the owner's. While Tailscale gives no name, the addresses in
+ * data/people/people.json (`owner`) decide; without that list either, everyone is the owner, except who imported a library
+ * as someone else.
  *
  * A person has a folder, data/people/<id>/: their Apple Music import (apple.json), settings (favourites, pins, macros),
  * plays, and their listening (history.jsonl). None of it reaches the owner's history, sidecars or settings. Their import
@@ -25,6 +26,8 @@ const PART = 2000;                         // songs a request to vault-raggae
 const EVENTS = 1000;
 const LIMITS = { songs: 60000, playlists: 5000, chunk: 1000 };
 const LENGTH_S = 10;
+// an iPhone gives no favourites, only the system's own playlist of them, named in the phone's language
+const FAVORITES_LIST = /^(favou?rite songs|chansons favorites|morceaux favoris)$/i;
 const VERSION = /\b(live|unplugged|remix|mix|acoustic|instrumental|karaoke|demo|clean|edit|acapella|sped up|slowed|nightcore)\b/gi;
 const versionOf = (s) => [...new Set((String(s || '').toLowerCase().match(VERSION) || []))].sort().join();
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 12);
@@ -71,12 +74,14 @@ function matcher(tracks) {
 }
 
 class People {
-    constructor({ dir = config.PEOPLE_DIR, libraryService = null, raggaeUrl = config.RAGGAE_URL, fetchImpl = globalThis.fetch, now = () => new Date() } = {}) {
+    constructor({ dir = config.PEOPLE_DIR, libraryService = null, raggaeUrl = config.RAGGAE_URL, fetchImpl = globalThis.fetch, now = () => new Date(), names = null, ownerDevices = config.OWNER_DEVICES } = {}) {
         this.dir = dir;
         this.library = libraryService;
         this.raggaeUrl = raggaeUrl;
         this.fetch = fetchImpl;
         this.now = now;
+        this.names = names;                // TailnetNames
+        this.ownerDevices = new RegExp(ownerDevices, 'i');
         this.file = path.join(dir, 'people.json');
         this.data = { owner: null, people: {}, ...read(this.file, {}) };
         this.matched = new Map();          // person id -> { of: library scan + import, songs: [track | null] }
@@ -91,12 +96,14 @@ class People {
         const device = text(req.headers['x-device-id'], 80) || null;
         const address = callerAddress(req);
         const here = address === '127.0.0.1' || address === '::1';
-        const all = Object.values(this.data.people);
-        let person = (device && all.find(p => p.devices.includes(device))) || (!here && all.find(p => p.addresses.includes(address))) || null;
+        const name = this.names && !here ? this.names.nameOf(address) : null;
         const owners = Array.isArray(this.data.owner) ? this.data.owner : null;
-        if (!person && owners && !here && !owners.includes(address)) person = this._add({ separate: true, device, address });
+        const own = here || (name ? this.ownerDevices.test(name) : owners && owners.includes(address));      // null: nobody can say
+        const all = Object.values(this.data.people).filter(p => !name || p.separate !== own);
+        let person = (device && all.find(p => p.devices.includes(device))) || (!here && all.find(p => p.addresses.includes(address))) || null;
+        if (!person && own === false) person = this._add({ separate: true, device, address, name });
         if (person && person.separate && device && !person.devices.includes(device)) { person.devices.push(device); this._save(); }
-        return { role: person && person.separate ? 'person' : owners || here ? 'owner' : 'unknown', person, device, address };
+        return { role: person && person.separate ? 'person' : own === null ? 'unknown' : 'owner', person, device, address };
     }
 
     /** The person calling when it is not the owner, else null: what of theirs must stay theirs. */
@@ -197,7 +204,9 @@ class People {
         const progress = this._progress(p, u);
         if (progress.next.songs !== null || progress.next.playlists !== null) throw Object.assign(new Error('some parts are missing'), { status: 409, progress });
         const all = (kind) => { const out = []; for (const from of Object.keys(u.have[kind]).map(Number).sort((a, b) => a - b)) read(path.join(this._path(p, 'upload'), `${kind}-${from}.json`), []).forEach((x, i) => { out[from + i] = x; }); return out; };
-        write(this._path(p, 'apple.json'), { importId: u.id, source: u.source, at: this.now().toISOString(), songs: all('songs'), playlists: all('playlists').filter(l => l.songs.length) });
+        const songs = all('songs'), playlists = all('playlists').filter(l => l.songs.length);
+        if (u.source === 'apple-ios') for (const l of playlists) if (FAVORITES_LIST.test(l.name.normalize('NFC'))) for (const i of l.songs) if (songs[i]) songs[i].favorite = true;
+        write(this._path(p, 'apple.json'), { importId: u.id, source: u.source, at: this.now().toISOString(), songs, playlists });
         fs.rmSync(this._path(p, 'upload'), { recursive: true, force: true });
         fs.rmSync(this._path(p, 'upload.json'), { force: true });
         this.matched.delete(p.id);

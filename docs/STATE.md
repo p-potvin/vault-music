@@ -5,7 +5,7 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Wed, 30 Dec 2026 (Claude Opus 5.6: the wrong online matches asked again, an album keeps its own info, 1.60.1)
+Last updated: Wed, 30 Dec 2026 (Claude Opus 5.6: a device's tailnet name says whose it is, 1.61.0)
 
 ## Mandate
 
@@ -15,8 +15,11 @@ to the tailnet; port 8733).
 
 ## Live now
 
-- **1.60.1** (Wed 30 Dec 2026): **the 333 wrong online matches were asked again** (operator's yes): 113 corrected, 220 have no
-  safe match on musicbrainz.org and keep the wrong info they had. Backup of the info files as they were:
+- **1.61.0** (Wed 30 Dec 2026): a device named `clopeux-*` on the tailnet is the operator's, any other is someone else's
+  (AGENTS.md, People). An iPhone's favourites are also found under their French names, by the server, so iOS 1.1.0 has it too.
+- **1.60.1** (Wed 30 Dec 2026): **the 333 wrong online matches were asked again** (operator's yes): 113 corrected, of the 220
+  without a safe match, 146 with wrong info now carry their files' own title and artist. 8 wrong covers were taken away (those
+  albums have none) and J. Cole's The Fall-Off has its real titles and track numbers (backup `E:\Backups\vault-music-20261230-before-tags`). Backup of the info files as they were:
   `E:\Backups\vault-music-20261230-before-rematch`. That run showed three faults, fixed here: one song matched again renamed its
   whole album to the concert or compilation it was found on (`albumInfo`, `src/services/metadata-service.js`; 26 albums
   given back their own), a song without an artist took anybody's song of that title (now only on the album its file names),
@@ -51,8 +54,9 @@ to the tailnet; port 8733).
 - **Manual Reviews reworked** (1.56.0, desktop 0.41.0, branch `claude/reviews-rework`, Sun 27 Dec 2026): own songs only, answers
   per kind, both files and entries shown; 1,278 left to answer (was 2,814). Do
   not run `fix-song-versions.js --apply` meanwhile: it ignores the answers. Next: make the fixes follow them.
-- **iOS build owed, ready on main** (1.1.0: the http fix and Import my Apple Music): michael starts "Build Unsigned iOS App".
-  CodeQL's Swift job compiled it on Fri, 25 Dec 2026 (BUILD SUCCEEDED); it has never run on a device.
+- **iOS**: 1.1.0 (the http fix, Import my Apple Music) was built on Fri, 25 Dec 2026; no import has come from a real device yet. A
+  trial of the server's part with the operator's whole library (14,917 songs, 374 playlists) passed. 1.2.0 waits for michael to
+  start "Build Unsigned iOS App".
 - **Own songs in the other apps** (1.54.0): the installed desktop app needs the 0.40.0 installer, and the iOS app its
   1.2.0 build. Until then both load every song, as before.
 - **People beside the owner**: tried live against vault-raggae 0.83.0 with a made-up person (121 songs, their own For You and
@@ -72,8 +76,7 @@ From `docs/PLAN-20261206-SONG-VERSIONS.md` (its Status table is the detail):
 2. To-do 7: `live-own` in `data/triage/versions.json` lists the live takes of the operator's own songs. Requesting the
    studio versions (and removing the live ones) is not built.
 3. Files the operator said to rename and move (Disturbed, Young Thug, both in Unknown Artist): not built.
-4. iOS app: a new build is owed (michael starts it): the http fix and the Apple Music import. Ask, radio and artists shown
-   one way are not in the app yet.
+4. iOS app: the 1.2.0 build (michael starts it). Ask, radio and artists shown one way are not in the app yet.
 5. Songs from before 1.45.0 are not matched by themselves: Tag New Songs (Catalog Matching) takes them.
 
 ## Operator asks
