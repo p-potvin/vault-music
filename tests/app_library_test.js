@@ -14,6 +14,8 @@ const { createAppRouter } = require('../src/routes/app');
 const { createRequestsRouter } = require('../src/routes/requests');
 const { RequestService } = require('../src/services/request-service');
 const { People } = require('../src/services/people');
+const { ProfileService } = require('../src/services/profile-service');
+const { createProfilesRouter } = require('../src/routes/profiles');
 const songStore = require('../desktop/src/song-store');
 const { localize } = require('../desktop/src/library');
 
@@ -47,9 +49,13 @@ const { localize } = require('../desktop/src/library');
     songStore.bump(by.heard.filePath, 'play');
     songStore.bump(by.asked.filePath, 'skip');
 
-    const appLibrary = new AppLibrary({ libraryService, people, settingsPath, raggaeTracks, artDir: root, appleMusic, profileService: { listPlaylists: () => [{ trackIds: ['listed', 'gone'] }] } });
+    const profiles = new ProfileService(path.join(root, 'profiles.json'));
+    const pcList = profiles.createPlaylist({ name: 'Mine', trackIds: ['listed', 'gone'] });
+    const appLibrary = new AppLibrary({ libraryService, people, settingsPath, raggaeTracks, artDir: root, appleMusic, profileService: profiles });
     const added = [];
-    const requestService = Object.assign(Object.create(RequestService.prototype), { add: (v) => { added.push(v); return { request: v, duplicate: false }; } });
+    const requestService = Object.assign(Object.create(RequestService.prototype), { requests: [], _save() {}, _pump() {} });
+    const queue = requestService.add;
+    requestService.add = function (v, o) { added.push(v); return queue.call(this, v, o); };
     const app = express();
     app.use(express.json());
     const api = express.Router();
@@ -61,6 +67,7 @@ const { localize } = require('../desktop/src/library');
     api.get('/big', (req, res) => res.json({ text: 'ab'.repeat(20000) }));
     api.use(createAppRouter({ libraryService, people, settingsPath, raggaeTracks, artDir: root, appLibrary }));
     api.use(createRequestsRouter({ requestService, libraryService, people, finishService: {}, compression: {} }));
+    api.use('/profiles', createProfilesRouter(profiles, libraryService, { people }));
     app.use('/api/v1', api);
     const s = await new Promise(r => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
     const base = `http://127.0.0.1:${s.address().port}/api/v1`;
@@ -106,8 +113,7 @@ const { localize } = require('../desktop/src/library');
     // someone else's device: nothing of the owner's, then what they keep; the owner's marks are not touched
     r = await guest('/app/library?mine=1');
     assert.deepStrictEqual(ids(r.items), []);
-    assert.deepStrictEqual(ids(r.here), ['listed'], 'the shared playlists play');
-    assert.ok(!r.here[0].listening);
+    assert.deepStrictEqual(ids(r.here), [], "the owner's playlists are not theirs");
     r = await guest('/requests', { kind: 'track', artist: 'Ed', title: 'Taste' });
     assert.deepStrictEqual([r.inLibrary, ids(r.promoted)], [true, ['taste']]);
     assert.strictEqual(added.length, 0);
@@ -117,6 +123,30 @@ const { localize } = require('../desktop/src/library');
     assert.strictEqual(added.length, 1);
     assert.strictEqual(JSON.stringify(tracks.map(t => t.origin)), origins, 'no origin mark was changed');
     assert.ok(tracks.every(t => fs.existsSync(t.filePath)), 'no file was touched');
+
+    // requests: they see and change their own, the owner all
+    await owner('/requests', { kind: 'track', artist: 'Own', title: 'Er' });
+    const [hers, all] = [await guest('/requests'), await owner('/requests')];
+    assert.deepStrictEqual([hers.requests.map(q => q.title), hers.total, all.total], [['Song'], 1, 2]);
+    const own = all.requests.find(q => q.title === 'Er').id;
+    assert.ok((await guest(`/requests/${own}`)).error && (await guest(`/requests/${own}/retry`, { kind: 'track', artist: 'X', title: 'Y' })).error);
+    assert.ok((await guest(`/requests/${hers.requests[0].id}`)).request && (await owner(`/requests/${hers.requests[0].id}`)).request);
+    await guest('/requests', { kind: 'track', artist: 'Own', title: 'Er' });
+    assert.strictEqual((await guest('/requests')).total, 2, 'asked for by both: one download, in both lists');
+
+    // playlists: each their own; someone else's cannot be read, changed or deleted
+    const names = async (who) => (await who('/profiles/playlists/all')).map(p => p.name);
+    assert.deepStrictEqual([await names(owner), await names(guest)], [['Mine'], []]);
+    const made = await guest('/profiles/playlists', { name: 'Hers', trackIds: ['listed'] });
+    assert.deepStrictEqual([await names(owner), await names(guest), await names(as('100.64.0.1')), await names(as('100.64.0.8'))], [['Mine'], ['Hers'], ['Mine'], []]);
+    assert.ok(ids((await guest('/app/library?mine=1')).items).includes('listed'), 'songs of their playlist are theirs');
+    const call = async (ip, method, id) => (await fetch(`${base}/profiles/playlists/${id}`, { method, headers: { 'content-type': 'application/json', ...(ip ? { 'x-forwarded-for': ip } : {}) }, body: method === 'PUT' ? '{"name":"No"}' : undefined })).status;
+    for (const m of ['GET', 'PUT', 'DELETE']) assert.deepStrictEqual([await call('100.64.0.9', m, pcList.id), await call(null, m, made.id)], [404, 404]);
+    assert.deepStrictEqual([await names(owner), await call('100.64.0.9', 'DELETE', made.id), await names(guest)], [['Mine'], 200, []]);
+    const old = profiles.createPlaylist({ name: 'Old', ownerDeviceId: 'ios-hers' });
+    delete old.personId;
+    people.other({ headers: { 'x-device-id': 'ios-hers', 'x-forwarded-for': '100.64.0.9' }, socket: {} });
+    assert.deepStrictEqual([await names(owner), await names(guest)], [['Mine'], ['Old']], 'one from before says only which device made it');
 
     // Keep: by id, nothing downloaded; a person's own list, or the owner's mark
     const queued = added.length;

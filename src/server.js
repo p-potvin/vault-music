@@ -192,7 +192,7 @@ apiRouter.use('/', createAlbumsRouter({ albumTracks: new AlbumTracks({ read: met
     artistCatalog: new ArtistCatalog({ read: metadataService.localDb.read.bind(metadataService.localDb), library: libraryService }) }));
 apiRouter.use('/', createLibraryRouter(libraryService, { profileService }));
 apiRouter.use('/', createStreamRouter(libraryService));
-apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService));
+apiRouter.use('/profiles', createProfilesRouter(profileService, libraryService, { people }));
 apiRouter.use('/metadata', createMetadataRouter(metadataService, libraryService));
 apiRouter.use('/downloads', createDownloadsRouter(downloadService, {
     appleMusicLocalService,

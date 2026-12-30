@@ -18,7 +18,8 @@ struct AppleLibrary {
 
 enum AppleLibraryReader {
     /// The system's favorites playlist by name, in the phone's language; its songs count as favorites (people.js has the same).
-    private static let favoriteNames: Set<String> = ["favorite songs", "favourite songs", "chansons favorites", "morceaux favoris"]
+    private static let favoriteNames: Set<String> = ["favorite songs", "favourite songs", "chansons favorites", "morceaux favoris",
+                                                      "chansons préférées", "morceaux préférés"]
 
     static func authorize() async -> MPMediaLibraryAuthorizationStatus {
         let status = MPMediaLibrary.authorizationStatus()

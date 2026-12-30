@@ -1,7 +1,22 @@
 const express = require('express');
 
-function createProfilesRouter(profileService, libraryService) {
+/** Playlists and device profiles. The owner's are shared by the owner's devices; someone else's device has its own (people.js). */
+function createProfilesRouter(profileService, libraryService, { people = null } = {}) {
     const router = express.Router();
+    const otherOf = (req) => (people ? people.other(req) : null);
+    const mine = (req, lists) => (people ? people.playlistsFor(otherOf(req), lists) : lists);
+    // the devices the caller may see: its own person's, or the owner's
+    const devices = (req) => {
+        const other = otherOf(req);
+        const theirs = new Set(people ? Object.values(people.data.people).filter(p => p.separate && (!other || p.id === other.id)).flatMap(p => p.devices) : []);
+        return profileService.listProfiles().filter(p => theirs.has(p.deviceId) === Boolean(other));
+    };
+    // someone else's playlist is not there: not shown, changed or deleted
+    router.param('id', (req, res, next, id) => {
+        const playlist = profileService.getPlaylist(id);
+        if (!playlist || !mine(req, [playlist]).length) return res.status(404).json({ error: 'Playlist not found' });
+        return next();
+    });
 
     // Middleware to extract device ID
     function getDeviceContext(req) {
@@ -42,7 +57,7 @@ function createProfilesRouter(profileService, libraryService) {
      * List all connected Tailscale devices/profiles (for the Clone View picker).
      */
     router.get('/', (req, res) => {
-        res.json(profileService.listProfiles());
+        res.json(devices(req));
     });
 
     /**
@@ -55,6 +70,7 @@ function createProfilesRouter(profileService, libraryService) {
         if (!sourceDeviceId) {
             return res.status(400).json({ error: 'sourceDeviceId is required' });
         }
+        if (!devices(req).some(p => p.deviceId === sourceDeviceId)) return res.status(404).json({ error: `Source device profile "${sourceDeviceId}" not found` });
 
         try {
             const cloned = profileService.cloneDeviceView(deviceId, sourceDeviceId);
@@ -93,11 +109,10 @@ function createProfilesRouter(profileService, libraryService) {
     // =========================================================================
 
     /**
-     * List all shared playlists.
+     * The caller's playlists.
      */
     router.get('/playlists/all', (req, res) => {
-        const playlists = profileService.listPlaylists();
-        res.json(playlists);
+        res.json(mine(req, profileService.listPlaylists()));
     });
 
     /**
@@ -106,11 +121,13 @@ function createProfilesRouter(profileService, libraryService) {
     router.post('/playlists', (req, res) => {
         const { deviceId, profile } = getDeviceContext(req);
         const { name, trackIds } = req.body;
+        const other = otherOf(req);
 
         const playlist = profileService.createPlaylist({
             name,
             ownerDeviceId: deviceId,
             ownerName: profile.name,
+            personId: other ? other.id : null,
             trackIds
         });
         res.status(201).json(playlist);
