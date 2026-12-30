@@ -17,6 +17,8 @@ const { createProfilesRouter } = require('./routes/profiles');
 const { setupSwagger } = require('./docs/swagger');
 
 const app = express();
+// behind the proxy, `req.ip` is the device's own address: each has its own request limit (express-rate-limit), not one for all
+app.set('trust proxy', config.TRUSTED_PROXIES);
 
 // Middleware
 app.use(cors({

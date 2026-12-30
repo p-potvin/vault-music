@@ -15,6 +15,9 @@ to the tailnet; port 8733).
 
 ## Live now
 
+- **1.61.1** (Wed 30 Dec 2026): requests through music.vaultwares.ca are counted per device, not all as the proxy
+  (`TRUSTED_PROXIES`); the `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` warnings in the log came from that. A device of the home network that
+  is not on the tailnet can no longer pass for one with a made-up `X-Forwarded-For`.
 - **1.61.0** (Wed 30 Dec 2026): a device named `clopeux-*` on the tailnet is the operator's, any other is someone else's
   (AGENTS.md, People). An iPhone's favourites are also found under their French names, by the server, so iOS 1.1.0 has it too.
 - **1.60.1** (Wed 30 Dec 2026): **the 333 wrong online matches were asked again** (operator's yes): 113 corrected, of the 220
