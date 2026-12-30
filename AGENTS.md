@@ -585,9 +585,13 @@ escan() waits for it and runs one more.
 
 ## People beside the owner, and Import from Apple Music (1.53.0, desktop 0.39.0, iOS 1.1.0, Fri 25 Dec 2026)
 
-- **Who is calling** (`src/services/people.js`): `x-device-id`, else the tailnet address. `data/people/people.json` holds
-  `owner`: the addresses of the owner's devices (this PC always is one). With that list, any other device is a person of
-  its own; without it, everyone is the owner, as before.
+- **Who is calling** (`src/services/people.js`): the device's name on the tailnet decides (1.61.0, operator's rule): `clopeux-*`
+  (`OWNER_DEVICES`) is the owner's, any other is a person of its own. The name is the admin console's, read from `tailscale status`
+  (`src/services/tailnet-names.js`; a phone calls itself "localhost"), so naming a new device there is all it takes. Only while
+  Tailscale gives no name do the addresses in `data/people/people.json` (`owner`) decide. A person is known by
+  `x-device-id`, else by address.
+- **An iPhone's favourites** are the songs of the system's own list, by name: Favorite / Favourite Songs, Chansons favorites, Morceaux
+  favoris. The names are in `people.js` (any app version) and in `AppleImport.swift` (the count shown before sending).
 - **A person's things are theirs**: favourites, pins and macros (`/app/settings`), plays (`/app/plays`, `/app/listening`),
   listening (`/history`) and taste pages. They live in `data/people/<id>/`, never in the owner's history, sidecars or
   shared settings. Use `people.other(req)` in any new route that keeps or shows something personal.

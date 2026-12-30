@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const express = require('express');
 const { People } = require('../src/services/people');
+const { TailnetNames } = require('../src/services/tailnet-names');
 const { createAppleImportRouter } = require('../src/routes/apple-import');
 const { createHistoryRouter } = require('../src/routes/history');
 const { createTasteRouter } = require('../src/routes/taste');
@@ -102,6 +103,29 @@ const { createAppRouter } = require('../src/routes/app');
     assert.deepStrictEqual([sum.separate, sum.taste, people.other({ headers: { 'x-device-id': 'ios-own', 'x-forwarded-for': '100.64.0.1' }, socket: {} })], [false, 'none', null]);
     assert.deepStrictEqual((await phone('DELETE', '/apple-import'))[1], { removed: true });
     assert.strictEqual((await phone('GET', '/apple-import'))[1].import, null);
+
+    // an iPhone's own list of favourites, in English or French
+    [, sum] = await send(phone, songs, [{ id: 'F', name: 'Morceaux favoris', songs: [1] }, { id: 'G', name: 'Chansons Favorites', songs: [2] }, { id: 'H', name: 'Mes chansons favorites', songs: [3] }]);
+    assert.strictEqual(sum.favorites, 3, 'the 5 stars and the two lists, not a list of the user with a like name');
+
+    // the device's tailnet name decides, before the addresses listed; the list only while there is no name
+    const status = { Self: { DNSName: 'clopeux-desktop.t.ts.net.', TailscaleIPs: ['100.64.1.1'] }, Peer: {
+        a: { DNSName: 'Clopeux-iPhone-2.t.ts.net.', HostName: 'localhost', TailscaleIPs: ['100.64.1.2', 'fd7a:115c:a1e0::2'] }, b: { DNSName: 'papa-clopeux-x.t.ts.net.', HostName: 'clopeux-fake', TailscaleIPs: ['100.64.0.1'] } } };
+    let reads = 0, down = true, clock = 0;
+    const names = new TailnetNames({ read: async () => { reads++; if (down) throw new Error('down'); return status; }, now: () => clock });
+    const named = new People({ dir: path.join(dir, 'named'), libraryService, raggaeUrl: 'http://gw', fetchImpl, names });
+    named.data.owner = ['100.64.0.1'];
+    const role = async (ip, device) => { await names.know(ip); return named.whois({ headers: { 'x-forwarded-for': ip, ...(device ? { 'x-device-id': device } : {}) }, socket: {} }).role; };
+    const warn = console.warn;
+    console.warn = () => {};
+    assert.deepStrictEqual([await role('100.64.0.1'), await role('100.64.1.2', 'ios-new'), reads], ['owner', 'person', 1], 'no names: the list, and Tailscale is not asked every time');
+    console.warn = warn;
+    down = false; clock += 60000;
+    assert.deepStrictEqual([await role('100.64.1.2', 'ios-new'), await role('fd7a:115c:a1e0::2', 'ios-new'), reads], ['owner', 'owner', 2], 'the owner\'s new phone, even one taken for somebody else before');
+    assert.deepStrictEqual([await role('100.64.0.1', 'ios-papa'), await role('100.64.0.1', 'ios-papa')], ['person', 'person'], 'another name is someone else, whatever the list or the device itself says');
+    assert.strictEqual(Object.values(named.data.people).filter(p => p.devices.includes('ios-papa')).length, 1);
+    assert.strictEqual(named.whois({ headers: {}, socket: { remoteAddress: '127.0.0.1' } }).role, 'owner');
+
     s.close();
     await people.busy;
     fs.rmSync(dir, { recursive: true, force: true });

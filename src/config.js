@@ -86,6 +86,9 @@ module.exports = {
     // held by a batch job that has the GPU to itself: songs wait with their CLaMP 3 vectors meanwhile
     GPU_LOCK_DIR: process.env.GPU_LOCK_DIR || 'F:\\VaultWares\\rush-locks\\gpu',
     // people beside the owner: their imports, settings and listening (services/people.js)
+    // the owner's devices by their tailnet name; any other device is someone else's
+    OWNER_DEVICES: process.env.OWNER_DEVICES || '^clopeux-',
+    TAILSCALE_PATH: process.env.TAILSCALE_PATH || (process.platform === 'win32' ? 'C:\\Program Files\\Tailscale\\tailscale.exe' : 'tailscale'),
     PEOPLE_DIR: process.env.PEOPLE_DIR || path.join(__dirname, '..', 'data', 'people'),
     IMPORT_QUEUE_PATH: process.env.IMPORT_QUEUE_PATH || path.join(__dirname, '..', 'data', 'import-queue.json'),
     FINISH_OUTCOMES_PATH: process.env.FINISH_OUTCOMES_PATH || path.join(__dirname, '..', 'data', 'finish-outcomes.jsonl'),

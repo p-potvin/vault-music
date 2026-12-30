@@ -81,7 +81,7 @@ Library) and plays from one at a time; what it keeps on the phone is kept **per 
 Settings > Apple Music. iOS asks for access to the library on the phone (`NSAppleMusicUsageDescription`,
 `MPMediaLibrary.requestAuthorization`); the MediaPlayer framework gives title, artist, album, length, play count, skip
 count, last play and the 0 to 5 star rating. It has no "favorite": songs of the system's own Favorite Songs playlist
-(English names) and songs with 4 or 5 stars count as favorites. No Apple account, key or sign-in. The parts can be sent
+(English and French names; the server knows them too) and songs with 4 or 5 stars count as favorites. No Apple account, key or sign-in. The parts can be sent
 again after an interruption. The playlists show in Playlists > Apple Music, read only; a tap on a song that is not in the
 library requests it.
 
