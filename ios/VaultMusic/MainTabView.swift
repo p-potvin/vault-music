@@ -159,7 +159,7 @@ struct MiniPlayer: View {
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                 if let s = player.current, placement != .inline {
-                    Text(s.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(s.artist.shownName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

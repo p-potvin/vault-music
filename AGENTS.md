@@ -861,6 +861,11 @@ docs/PLAN-20261206-SONG-VERSIONS.md steps 1 and 5, to-dos 3, 5 and 6.
 - `ios/VaultMusic.xcodeproj/project.pbxproj` is written by hand: a new Swift file needs its file reference, build
   file, group and Sources entries.
 - History events from the phone carry `device: ios`, `source: vault-music-ios`.
+- **English and French** (app 1.3.0; `ios/README.md`, Languages): the phone's language decides. Every text shown goes in
+  `Localizable.xcstrings`, the same French under `fr` and `fr-CA`; a text held in a `String` needs `String(localized:)`.
+  Titles vault-raggae or the server writes go in `Server.xcstrings` (`ServerText.swift`). `node tests/ios_strings_test.js`
+  checks it all: a missing text gives no build error, only English on the phone. An artist's or album's name is shown with
+  `.shownName` ("Unknown Artist" stays English as data).
 - The app talks to a server's tailnet address only. Through `music.vaultwares.ca`, the routes behind `tailnetOnly`
   (`src/middleware/tailnet-only.js`), which include the app's `/api/v1/app/library` and the other `/api/v1/app/*`
   routes, refuse the phone: greencloud's nginx forwards the phone's public address. Other routes, such as

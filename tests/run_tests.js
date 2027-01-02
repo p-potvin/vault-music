@@ -60,6 +60,7 @@ const testSuites = [
     { name: 'Lyrics Line Ends', script: 'tests/lyrics_line_ends_test.js' },
     { name: 'Follow Renames', script: 'tests/follow_renames_test.js' },
     { name: 'Rescans Without Holding the Server', script: 'tests/rescan_test.js' },
+    { name: 'iOS App Texts (English and French)', script: 'tests/ios_strings_test.js' },
     { name: 'Search Query Language', script: 'tests/search_query_test.js' },
     { name: 'Song Versions (live, clean, YouTube, podcasts)', script: 'tests/song_versions_test.js' }
 ];

@@ -63,10 +63,13 @@ enum Format {
     static func songsAndLength(_ songs: [Song]) -> String {
         let n = songs.count
         let minutes = Int((songs.compactMap(\.duration).reduce(0, +) / 60).rounded())
-        let count = n == 1 ? "1 song" : "\(n) songs"
-        if minutes >= 120 { return "\(count), \(minutes / 60) hours \(minutes % 60) minutes" }
-        return minutes > 0 ? "\(count), \(minutes) minute\(minutes == 1 ? "" : "s")" : count
+        let count = Format.songs(n)
+        if minutes >= 120 { return "\(count), " + String(localized: "\(minutes / 60) hours") + " " + String(localized: "\(minutes % 60) minutes") }
+        return minutes > 0 ? "\(count), " + String(localized: "\(minutes) minutes") : count
     }
+
+    static func songs(_ n: Int) -> String { String(localized: "\(n) songs") }
+    static func albums(_ n: Int) -> String { String(localized: "\(n) albums") }
 
     static func bytes(_ n: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: n, countStyle: .file)

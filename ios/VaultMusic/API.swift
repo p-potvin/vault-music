@@ -36,7 +36,7 @@ final class API {
     @discardableResult
     func data(_ path: String, method: String = "GET", body: Any? = nil, timeout: TimeInterval = 30,
               server: Server? = nil) async throws -> Data {
-        guard let url = url(path, on: server) else { throw APIError(message: "No server set", status: nil) }
+        guard let url = url(path, on: server) else { throw APIError(message: String(localized: "No server set"), status: nil) }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
@@ -48,11 +48,11 @@ final class API {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            var message = (obj?["error"] as? String) ?? (obj?["detail"] as? String) ?? "The server answered \(status)"
+            var message = ((obj?["error"] as? String) ?? (obj?["detail"] as? String)).map(ServerText.line) ?? String(localized: "The server answered \(status)")
             if status == 403 {
                 // tailnet-only.js judges the caller by the address the proxy forwards: through a public address
                 // (music.vaultwares.ca) that is the phone's public one, even with Tailscale on
-                message = "The server only answers tailnet devices, and it sees this \(DeviceKind.name) from outside the tailnet. Use the server's tailnet address (100.x.x.x:8733) with Tailscale on."
+                message = String(localized: "The server only answers tailnet devices, and it sees this \(DeviceKind.name) from outside the tailnet. Use the server's tailnet address (100.x.x.x:8733) with Tailscale on.")
             }
             throw APIError(message: message, status: status)
         }
@@ -81,7 +81,7 @@ final class API {
         let d = try await data("/health", timeout: 8, server: server)
         let obj = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
         guard (obj["service"] as? String) == "vault-music" else {
-            throw APIError(message: "That address answers, but it is not a vault-music server", status: nil)
+            throw APIError(message: String(localized: "That address answers, but it is not a vault-music server"), status: nil)
         }
         let lib = obj["library"] as? [String: Any] ?? [:]
         let scan: String?

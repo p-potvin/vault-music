@@ -177,9 +177,9 @@ struct Song: Identifiable, Hashable, Codable {
         var icon: String { self == .tastePages ? "sparkles" : "shippingbox" }
         var why: String {
             switch self {
-            case .extra: return "Came with another download"
-            case .tastePages: return "Fetched for your taste pages"
-            case .other: return "On the server, not in your library"
+            case .extra: return String(localized: "Came with another download")
+            case .tastePages: return String(localized: "Fetched for your taste pages")
+            case .other: return String(localized: "On the server, not in your library")
             }
         }
     }
@@ -193,7 +193,7 @@ struct Song: Identifiable, Hashable, Codable {
         var parts: [String] = []
         if let codec, !codec.isEmpty { parts.append(codec.uppercased()) }
         if let bitrate, bitrate > 0 { parts.append("\(bitrate >= 1000 ? bitrate / 1000 : bitrate) kbps") }
-        if let sampleRate, sampleRate > 0 { parts.append(String(format: "%.1f kHz", Double(sampleRate) / 1000)) }
+        if let sampleRate, sampleRate > 0 { parts.append(String(format: "%.1f kHz", locale: .current, Double(sampleRate) / 1000)) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -258,7 +258,7 @@ struct Playlist: Identifiable, Hashable, Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
         id = c.str("id") ?? UUID().uuidString
-        name = c.str("name") ?? "Playlist"
+        name = c.str("name") ?? String(localized: "Playlist")
         trackIds = c.strings("trackIds")
         ownerName = c.str("ownerName")
         ownerDeviceId = c.str("ownerDeviceId")
@@ -274,16 +274,16 @@ enum TastePage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .forYou: return "For You"
-        case .discover: return "Discover"
-        case .newReleases: return "New Releases"
+        case .forYou: return String(localized: "For You")
+        case .discover: return String(localized: "Discover")
+        case .newReleases: return String(localized: "New Releases")
         }
     }
     var blurb: String {
         switch self {
-        case .forYou: return "Near what you play, little of what you skip"
-        case .discover: return "Songs you barely know, close to your taste"
-        case .newReleases: return "The last 90 days, by your artists and genres"
+        case .forYou: return String(localized: "Near what you play, little of what you skip")
+        case .discover: return String(localized: "Songs you barely know, close to your taste")
+        case .newReleases: return String(localized: "The last 90 days, by your artists and genres")
         }
     }
 }
@@ -310,7 +310,7 @@ struct TasteSection: Decodable, Identifiable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
-        title = c.str("title") ?? "Picks"
+        title = c.str("title").map(ServerText.line) ?? String(localized: "Picks")
         items = (try? c.decodeIfPresent([TasteItem].self, forKey: AnyKey("items"))) ?? []
         total = c.int("total") ?? items.count
     }
@@ -351,7 +351,8 @@ struct TasteItem: Decodable, Identifiable, Hashable {
         title = c.str("title")
         artist = c.str("artist")
         album = c.str("album")
-        description = c.str("description")
+        description = c.str("description").map(ServerText.line)
+        if kind == "playlist" { title = title.map(ServerText.line) }       // a made-up name; albums and songs keep theirs
         vwId = c.str("vw_id")
         vwIds = c.strings("vw_ids")
         releaseMbid = c.str("release_mbid")

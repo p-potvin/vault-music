@@ -90,7 +90,7 @@ final class DownloadStore {
                 let (tmp, response) = try await URLSession.shared.download(for: req, delegate: delegate)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     try? FileManager.default.removeItem(at: tmp)
-                    throw APIError(message: "The server answered \((response as? HTTPURLResponse)?.statusCode ?? 0)", status: nil)
+                    throw APIError(message: String(localized: "The server answered \((response as? HTTPURLResponse)?.statusCode ?? 0)"), status: nil)
                 }
                 // Another server was picked meanwhile: this file is the old one's. The loop goes on, since the
                 // queue now holds the new server's songs (a `return` here left them at 0% for good).
@@ -210,8 +210,8 @@ final class Toasts {
     }
     private(set) var current: Toast?
 
-    func show(_ text: String, style: Style = .info) {
-        let t = Toast(text: text, style: style)
+    func show(_ text: LocalizedStringResource, style: Style = .info) {
+        let t = Toast(text: String(localized: text), style: style)
         current = t
         if style == .error { Haptics.warning() }
         Task {

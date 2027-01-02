@@ -31,7 +31,7 @@ final class TasteStore {
             errors[page] = nil
             loadedAt[page] = Date()
         } catch {
-            if (error as? APIError)?.status == 404 { errors[page] = "Nothing built for this page yet." }
+            if (error as? APIError)?.status == 404 { errors[page] = String(localized: "Nothing built for this page yet.") }
             else { errors[page] = error.localizedDescription }
         }
     }
@@ -39,8 +39,8 @@ final class TasteStore {
     /// Why a page is empty, in words.
     func emptyReason(_ page: TastePage) -> String {
         if let e = errors[page] { return e }
-        if views[page]?.remote == true { return "The taste pages are built on the device that holds the library." }
-        return "vault-raggae's Taste Pages Build makes them from the listening history."
+        if views[page]?.remote == true { return String(localized: "The taste pages are built on the device that holds the library.") }
+        return String(localized: "vault-raggae's Taste Pages Build makes them from the listening history.")
     }
 }
 
@@ -57,13 +57,13 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: 30) {
                 OfflineBanner()
                 if case .failed(let why) = library.phase {
-                    EmptyState(title: "Library unavailable", systemImage: "wifi.slash", message: why)
+                    EmptyState(title: String(localized: "Library unavailable"), systemImage: "wifi.slash", message: why)
                 }
 
                 let forYou = taste.views[.forYou]?.sections ?? []
                 if let top = forYou.first {
                     VStack(alignment: .leading, spacing: 12) {
-                        ShelfHeader(title: "Top Picks for You", subtitle: top.title, route: .tasteSection(.forYou, top))
+                        ShelfHeader(title: String(localized: "Top Picks for You"), subtitle: top.title, route: .tasteSection(.forYou, top))
                         Shelf(items: top.items) { item in
                             TasteCard(item: item, page: .forYou, width: m.largeShelf, large: true)
                         }
@@ -78,7 +78,7 @@ struct HomeView: View {
 
                 if !library.recentlyAdded.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        ShelfHeader(title: "Recents", route: .recentlyAdded)
+                        ShelfHeader(title: String(localized: "Recents"), route: .recentlyAdded)
                         Shelf(items: Array(library.recentlyAdded.prefix(20))) { album in
                             AlbumCard(album: album, width: m.shelf)
                         }
@@ -237,16 +237,16 @@ struct TasteCard: View {
         }
     }
 
-    private var title: String { item.squareTitle ?? "Untitled" }
+    private var title: String { item.squareTitle ?? String(localized: "Untitled") }
 
     private var subtitle: String {
         if item.kind == "playlist" {
             let n = item.songs.count
             let here = library.librarySongs(for: item).count
-            return "Playlist · \(n) songs" + (n > here ? " · \(n - here) coming" : "")
+            return String(localized: "Playlist") + " · " + Format.songs(n) + (n > here ? " · " + String(localized: "\(n - here) coming") : "")
         }
-        var parts = [item.artist ?? ""]
-        if library.libraryAlbum(for: item) == nil, let type = item.type, !type.isEmpty { parts.append(type.capitalized) }
+        var parts = [(item.artist ?? "").shownName]
+        if library.libraryAlbum(for: item) == nil, let type = item.type, !type.isEmpty { parts.append(ServerText.releaseType(type)) }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -257,7 +257,7 @@ struct TasteCard: View {
                 CollageView(paths: Array(paths.prefix(4)), name: title, cornerRadius: 12)
                 LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Text(title)
+                Text(title.shownName)
                     .font(large ? .title3.bold() : .headline)
                     .foregroundStyle(.white)
                     .lineLimit(2)
@@ -286,7 +286,7 @@ struct TasteCard: View {
                 .shadow(color: .black.opacity(large ? 0.35 : 0), radius: 12, y: 6)
             VStack(alignment: .leading, spacing: 1) {
                 if item.kind != "playlist" {
-                    Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text(title.shownName).font(.subheadline.weight(.medium)).lineLimit(1)
                 }
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(item.kind == "playlist" && large ? 2 : 1)
                 if large, item.kind == "playlist", let d = item.description, !d.isEmpty {
@@ -328,7 +328,7 @@ struct TastePlaylistMenu: View {
         Button { player.playNext(songs) } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button { player.playLater(songs) } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }
         Button {
-            Task { await library.createPlaylist(named: item.title ?? "\(page.title) mix", with: songs) }
+            Task { await library.createPlaylist(named: item.title ?? String(localized: "\(page.title) mix"), with: songs) }
         } label: { Label("Save as Playlist", systemImage: "plus.square.on.square") }
     }
 }
@@ -375,7 +375,7 @@ struct TastePlaylistView: View {
                     .frame(width: sizeClass == .regular ? 300 : 250)
                     .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
                 VStack(spacing: 4) {
-                    Text(item.title ?? "Playlist").font(.title2.bold()).multilineTextAlignment(.center)
+                    Text(item.title ?? String(localized: "Playlist")).font(.title2.bold()).multilineTextAlignment(.center)
                     Text(page.title).font(.title3).foregroundStyle(Theme.accent)
                     if let d = item.description, !d.isEmpty {
                         Text(d).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -418,8 +418,8 @@ struct ReleaseSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ReleaseCard(title: item.squareTitle ?? "Untitled", artist: item.artist ?? "",
-                    detail: [item.type?.capitalized, item.date.map { String($0.prefix(4)) }].compactMap { $0 }.joined(separator: " · "),
+        ReleaseCard(title: item.squareTitle ?? String(localized: "Untitled"), artist: item.artist ?? "",
+                    detail: [item.type.map(ServerText.releaseType), item.date.map { String($0.prefix(4)) }].compactMap { $0 }.joined(separator: " · "),
                     cover: item.coverPath, mbid: item.releaseMbid, album: library.libraryAlbum(for: item),
                     notForMe: { library.notForMe(item.asMissingSong, target: "album"); dismiss() })
     }
@@ -461,8 +461,8 @@ struct ReleaseCard: View {
                     ArtworkView(path: cover, name: title, cornerRadius: 12, shadow: true)
                         .frame(width: side, height: side)
                     VStack(spacing: 2) {
-                        Text(title).font(.title3.bold()).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
-                        Text(artist).font(.body).foregroundStyle(Theme.accent).lineLimit(1)
+                        Text(title.shownName).font(.title3.bold()).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                        Text(artist.shownName).font(.body).foregroundStyle(Theme.accent).lineLimit(1)
                         Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                     buttons.frame(maxWidth: 420)
@@ -526,7 +526,7 @@ struct ReleaseCard: View {
         .controlSize(.large)
     }
 
-    private func face(_ text: String, _ icon: String) -> some View {
+    private func face(_ text: LocalizedStringKey, _ icon: String) -> some View {
         Label(text, systemImage: icon).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity).frame(height: 30)
     }
 }
