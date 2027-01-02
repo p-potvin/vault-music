@@ -169,7 +169,7 @@ struct SettingsView: View {
                     if let health {
                         LabeledContent("Status") { Label("Connected", systemImage: "circle.fill").labelStyle(StatusLabel(color: Theme.ok)) }
                         LabeledContent("Songs on the server", value: "\(health.tracks)")
-                        LabeledContent("Library", value: health.mode == "remote" ? "Relayed from Clopeux-Desktop" : "On that device")
+                        LabeledContent("Library", value: health.mode == "remote" ? String(localized: "Relayed from Clopeux-Desktop") : String(localized: "On that device"))
                     } else if let healthError {
                         LabeledContent("Status") { Label("Out of reach", systemImage: "circle.fill").labelStyle(StatusLabel(color: Theme.danger)) }
                         Text(healthError).font(.caption).foregroundStyle(.secondary)
@@ -199,7 +199,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    LabeledContent("Waiting to be sent", value: "\(pending) event\(pending == 1 ? "" : "s")")
+                    LabeledContent("Waiting to be sent", value: String(localized: "\(pending) events"))
                     Button("Send Now") {
                         Task {
                             await HistoryQueue.shared.flush()
@@ -347,7 +347,7 @@ struct ServerEditor: View {
             }
             .padding(20)
             .background(Theme.surface)
-            .navigationTitle(server.name.isEmpty ? "New Server" : server.name)
+            .navigationTitle(server.name.isEmpty ? String(localized: "New Server") : server.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -373,12 +373,12 @@ struct ServerEditor: View {
         if server.name.trimmingCharacters(in: .whitespaces).isEmpty { server.name = server.baseURL?.host ?? "vault-music" }
         do {
             let h = try await API.shared.check(server)
-            ok = "\(h.tracks) songs"
+            ok = Format.songs(h.tracks)
             onSave(server)
             try? await Task.sleep(for: .milliseconds(500))
             dismiss()
         } catch {
-            self.error = "\(error.localizedDescription). Saved anyway: it may be off right now."
+            self.error = String(localized: "\(error.localizedDescription). Saved anyway: it may be off right now.")
             onSave(server)
         }
     }
@@ -399,22 +399,22 @@ struct SongInfoSheet: View {
                         ArtworkView(path: song.artworkPath, name: song.album, cornerRadius: 8).frame(width: 72, height: 72)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(song.title).font(.headline)
-                            Text(song.artist).foregroundStyle(Theme.accent)
-                            Text(song.album).font(.subheadline).foregroundStyle(.secondary)
+                            Text(song.artist.shownName).foregroundStyle(Theme.accent)
+                            Text(song.album.shownName).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .listRowBackground(Color.clear)
                 }
                 Section("Details") {
-                    row("Album artist", song.albumArtist)
-                    row("Track", song.track.map { t in song.disc.map { "\(t) (disc \($0))" } ?? "\(t)" })
+                    row("Album artist", song.albumArtist?.shownName)
+                    row("Track", song.track.map { t in song.disc.map { String(localized: "\(t) (disc \($0))") } ?? "\(t)" })
                     row("Year", song.year.map(String.init))
                     row("Genre", song.genre)
                     row("Length", song.duration.map { Format.time($0) })
                     row("Format", song.qualityLabel)
                     row("Size", song.size.map { Format.bytes($0) })
-                    row("Here because", song.notMine?.why ?? (song.origin == nil ? nil : "You asked for it"))
-                    if song.instrumental { row("Lyrics", "Instrumental") }
+                    row("Here because", song.notMine?.why ?? (song.origin == nil ? nil : String(localized: "You asked for it")))
+                    if song.instrumental { row("Lyrics", String(localized: "Instrumental")) }
                 }
                 Section("Listening") {
                     row("Plays", (listening["plays"] as? NSNumber).map { "\($0.intValue)" } ?? "0")
@@ -443,7 +443,7 @@ struct SongInfoSheet: View {
     }
 
     @ViewBuilder
-    private func row(_ label: String, _ value: String?) -> some View {
+    private func row(_ label: LocalizedStringKey, _ value: String?) -> some View {
         if let value, !value.isEmpty {
             LabeledContent(label, value: value)
         }

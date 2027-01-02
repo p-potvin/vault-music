@@ -1,0 +1,75 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSAppleMusicUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import your playlists, favorites and play counts into Vault Music. Nothing in Apple Music is changed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer vos listes de lecture, vos favoris et vos nombres d’écoutes dans Vault Music. Rien n’est modifié dans Apple Music."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer vos listes de lecture, vos favoris et vos nombres d’écoutes dans Vault Music. Rien n’est modifié dans Apple Music."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reach your vault-music server and AirPlay speakers on your network."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joindre votre serveur vault-music et les haut-parleurs AirPlay de votre réseau."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joindre votre serveur vault-music et les haut-parleurs AirPlay de votre réseau."
+          }
+        }
+      }
+    },
+    "UILaunchStoryboardName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LaunchScreen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LaunchScreenFrench"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LaunchScreenFrench"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

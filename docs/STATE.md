@@ -5,13 +5,18 @@ Read this first every session; update it before you stop. Keep it under about 20
 `AGENTS.md`.
 
 Owner: agents
-Last updated: Wed, 30 Dec 2026 (Claude Opus 5.6: a device's tailnet name says whose it is, 1.61.0)
+Last updated: Fri, 01 Jan 2027 20:40 (Claude Opus 5.6: the iPhone app in French, 1.64.0)
 
 ## Mandate
 
 The operator's own music server: the library on Clopeux-Desktop, requests that bring in the right version of each
 song, Catalog Matching, Taste pages, the desktop app and the web app. Tailnet only (`music.vaultwares.ca` resolves
 to the tailnet; port 8733).
+
+## Not built yet
+
+- **1.64.0** (Fri 01 Jan 2027): iPhone app 1.3.0 in English and French, by the phone's language
+  (`ios/README.md`, Languages). Needs a run of Build Unsigned iOS App, its first compile check, then a look on a phone.
 
 ## Live now
 

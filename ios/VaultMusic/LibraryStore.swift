@@ -158,7 +158,7 @@ final class LibraryStore {
         do {
             let data = try await API.shared.data("/api/v1/app/library?mine=1", timeout: 120, server: server)
             guard server.id == self.server?.id else { return }
-            guard let list = Self.decode(data) else { throw APIError(message: "The library could not be read", status: nil) }
+            guard let list = Self.decode(data) else { throw APIError(message: String(localized: "The library could not be read"), status: nil) }
             try? data.write(to: cacheURL(server), options: .atomic)
             apply(list)
             phase = .ready
@@ -168,7 +168,7 @@ final class LibraryStore {
             if let h = try? await API.shared.health(of: server) { lastScan = h.lastScan }
         } catch {
             guard server.id == self.server?.id else { return }
-            let message = (error as? APIError)?.status == 503 ? "The server is still indexing its library" : error.localizedDescription
+            let message = (error as? APIError)?.status == 503 ? String(localized: "The server is still indexing its library") : error.localizedDescription
             phase = songs.isEmpty ? .failed(message) : .offline(message)
         }
     }
@@ -176,7 +176,7 @@ final class LibraryStore {
     /// The desktop polls `/health`'s `library.lastScan` to reload; the phone does it when it comes back to the app.
     func refreshIfChanged() async {
         guard let server, let h = try? await API.shared.health(of: server) else {
-            if !songs.isEmpty, phase == .ready { phase = .offline("The server is out of reach") }
+            if !songs.isEmpty, phase == .ready { phase = .offline(String(localized: "The server is out of reach")) }
             return
         }
         if h.lastScan != lastScan || phase != .ready { await reload() }
@@ -391,7 +391,7 @@ final class LibraryStore {
         becomeMine(held)
         await reloadPlaylists()
         if let failure {
-            let done = added == 0 ? "" : added == 1 ? " (1 song was added first)" : " (\(added) songs were added first)"
+            let done = added == 0 ? "" : added == 1 ? String(localized: " (1 song was added first)") : String(localized: " (\(added) songs were added first)")
             Toasts.shared.show("Not added: \(failure.localizedDescription)\(done)", style: .error)
         } else if todo.isEmpty {
             Toasts.shared.show("Already in “\(playlist.name)”")
@@ -577,7 +577,8 @@ final class LibraryStore {
     func notForMe(_ song: Song, target: String) {
         HistoryQueue.shared.log("not_for_me", song: song, target: target)
         Haptics.soft()
-        let what = target == "song" ? "“\(song.title)”" : target == "album" ? "the album “\(song.album)”" : song.artist
+        let what = target == "song" ? String(localized: "“\(song.title)”")
+            : target == "album" ? String(localized: "the album “\(song.album.shownName)”") : song.artist.shownName
         Toasts.shared.show("Less of \(what) in For You and Discover")
     }
 }

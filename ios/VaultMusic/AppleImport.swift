@@ -116,7 +116,7 @@ final class AppleImporter {
             var state = try await call("/api/v1/apple-import", "POST", [
                 "source": "apple-ios", "songs": library.songs.count, "playlists": library.playlists.count, "separate": !mine,
             ])
-            guard let id = state["id"] as? String else { throw APIError(message: "The server did not start the import", status: nil) }
+            guard let id = state["id"] as? String else { throw APIError(message: String(localized: "The server did not start the import"), status: nil) }
             let size = max(1, state["chunk"] as? Int ?? 500)
             let total = Double(library.songs.count + library.playlists.count)
             for (kind, items) in [("songs", library.songs), ("playlists", library.playlists)] {
@@ -129,7 +129,8 @@ final class AppleImporter {
             }
             let sum = try await call("/api/v1/apple-import/\(id)/finish", "POST", [:])
             let lists = sum["playlists"] as? Int ?? 0, here = sum["inLibrary"] as? Int ?? 0, songs = sum["songs"] as? Int ?? 0
-            phase = .done("\(lists) playlist\(lists == 1 ? "" : "s") imported. \(here) of \(songs) songs are in the library; the others can be requested from each playlist.")
+            phase = .done(String(localized: "\(lists) playlists imported.") + " "
+                + String(localized: "\(here) of \(songs) songs are in the library; the others can be requested from each playlist."))
             Haptics.success()
             await check()
         } catch {
@@ -278,7 +279,7 @@ struct ApplePlaylist: Identifiable, Hashable, Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
         id = c.str("id") ?? UUID().uuidString
-        name = c.str("name") ?? "Playlist"
+        name = c.str("name") ?? String(localized: "Playlist")
         tracks = (try? c.decodeIfPresent([Track].self, forKey: AnyKey("tracks"))) ?? []
     }
 }
@@ -310,7 +311,7 @@ struct ApplePlaylistView: View {
                 ToolbarItem(placement: .topBarTrailing) { DownloadButton(songs: here) }
             }
         } else {
-            EmptyState(title: "Playlist not found", systemImage: "music.note.list")
+            EmptyState(title: String(localized: "Playlist not found"), systemImage: "music.note.list")
         }
     }
 }

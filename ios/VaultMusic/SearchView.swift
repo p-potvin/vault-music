@@ -101,7 +101,7 @@ struct SearchView: View {
                 .accessibilityLabel("Close Search")
             }
             Picker("Search in", selection: $scope) {
-                ForEach(Scope.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(Scope.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -217,7 +217,7 @@ struct SearchView: View {
 
     @ViewBuilder private var catalogRows: some View {
         ForEach(catalogArtists) { a in
-            ResultRow(title: a.name, lines: ["Artist"], art: .artist(a.cover)) {
+            ResultRow(title: a.name, lines: [String(localized: "Artist")], art: .artist(a.cover)) {
                 remember(RecentSearch(kind: .catalogArtist, key: NameKey.of(a.name), title: a.name, art: a.cover))
                 focused = false
                 router.go(.catalogArtist(a.name))
@@ -232,8 +232,8 @@ struct SearchView: View {
         if catalog.isEmpty {
             Group {
                 if catalogFor != words { ProgressView() }
-                else if let catalogError { EmptyState(title: "The catalog did not answer", systemImage: "wifi.slash", message: catalogError) }
-                else { EmptyState(title: "No Results", systemImage: "magnifyingglass", message: "Nothing in the catalog matches “\(words)”.") }
+                else if let catalogError { EmptyState(title: String(localized: "The catalog did not answer"), systemImage: "wifi.slash", message: catalogError) }
+                else { EmptyState(title: String(localized: "No Results"), systemImage: "magnifyingglass", message: String(localized: "Nothing in the catalog matches “\(words)”.")) }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 40)
@@ -293,28 +293,28 @@ struct SearchView: View {
     @ViewBuilder private var libraryRows: some View {
         let m = matches
         ForEach(m.artists) { a in
-            ResultRow(title: a.name, lines: ["Artist"], art: .artist(a.artworkPath)) {
+            ResultRow(title: a.name, lines: [String(localized: "Artist")], art: .artist(a.artworkPath)) {
                 remember(RecentSearch(kind: .artist, key: a.id, title: a.name, art: a.artworkPath, mine: true))
                 focused = false
                 router.go(.artist(a.id))
             }
         }
         ForEach(m.albums) { a in
-            ResultRow(title: a.title, lines: ["Album · \(a.artist)"], art: .square(a.artworkPath ?? a.fallbackArtworkPath)) {
+            ResultRow(title: a.title, lines: [String(localized: "Album · \(a.artist.shownName)")], art: .square(a.artworkPath ?? a.fallbackArtworkPath)) {
                 remember(RecentSearch(kind: .album, key: a.id, title: a.title, artist: a.artist, art: a.artworkPath ?? a.fallbackArtworkPath, year: a.year, mine: true))
                 focused = false
                 router.go(.album(a.id))
             }
         }
         ForEach(m.playlists) { p in
-            ResultRow(title: p.name, lines: ["Playlist"], art: .playlist(p)) {
+            ResultRow(title: p.name, lines: [String(localized: "Playlist")], art: .playlist(p)) {
                 remember(RecentSearch(kind: .playlist, key: p.id, title: p.name, mine: true))
                 focused = false
                 router.go(.playlist(p.id))
             }
         }
         ForEach(m.apple) { p in
-            ResultRow(title: p.name, lines: ["Apple Music Playlist"], art: .square(nil)) {
+            ResultRow(title: p.name, lines: [String(localized: "Apple Music Playlist")], art: .square(nil)) {
                 remember(RecentSearch(kind: .applePlaylist, key: p.id, title: p.name, mine: true))
                 focused = false
                 router.go(.applePlaylist(p.id))
@@ -322,15 +322,15 @@ struct SearchView: View {
         }
         if !m.songs.isEmpty {
             heading("Songs")
-            SongList(songs: m.songs, context: .search, name: "“\(words)”", tapped: rememberSong)
+            SongList(songs: m.songs, context: .search, name: String(localized: "“\(words)”"), tapped: rememberSong)
         }
         if !lyricHits.isEmpty {
             heading("In the Lyrics")
-            SongList(songs: lyricHits, context: .search, name: "Lyrics: “\(deepFor)”", tapped: rememberSong)
+            SongList(songs: lyricHits, context: .search, name: String(localized: "Lyrics: “\(deepFor)”"), tapped: rememberSong)
         }
         if !soundHits.isEmpty {
             heading("Sounds Like “\(deepFor)”")
-            SongList(songs: soundHits, context: .search, name: "Sounds like “\(deepFor)”", tapped: rememberSong)
+            SongList(songs: soundHits, context: .search, name: String(localized: "Sounds like “\(deepFor)”"), tapped: rememberSong)
         }
         if searchingDeep {
             HStack(spacing: 10) { ProgressView(); Text("Listening for “\(deepFor)”…").foregroundStyle(.secondary) }
@@ -343,7 +343,7 @@ struct SearchView: View {
         }
     }
 
-    private func heading(_ text: String) -> some View {
+    private func heading(_ text: LocalizedStringKey) -> some View {
         Text(text).font(.title3.bold())
             .padding(.top, 10)
             .listRowBackground(Color.clear)
@@ -352,7 +352,7 @@ struct SearchView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func action(_ text: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
+    private func action(_ text: LocalizedStringKey, _ icon: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) { Label(text, systemImage: icon).foregroundStyle(Theme.accent) }
             .listRowBackground(Color.clear)
     }
@@ -398,7 +398,7 @@ struct ResultRow: View {
             HStack(spacing: 14) {
                 picture.frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body).lineLimit(1)
+                    Text(title.shownName).font(.body).lineLimit(1)
                     ForEach(lines, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -429,8 +429,8 @@ struct ReleaseRow: View {
 
     var body: some View {
         let album = library.album(titled: release.title, by: release.artist)
-        let what = [release.genres.first ?? "Album", release.artist, release.year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
-        ResultRow(title: release.title, lines: [what] + (album.map { [library.isMine($0) ? "In Your Library" : "On the server"] } ?? []),
+        let what = [release.genres.first ?? String(localized: "Album"), release.artist.shownName, release.year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+        ResultRow(title: release.title, lines: [what] + (album.map { [library.isMine($0) ? String(localized: "In Your Library") : String(localized: "On the server")] } ?? []),
                   art: .square(album?.artworkPath ?? release.coverURL?.absoluteString), action: action)
             .contextMenu {
                 if album == nil {
@@ -464,7 +464,7 @@ struct CatalogArtistView: View {
     var body: some View {
         List {
             if let a = library.artist(named: name) {
-                ResultRow(title: "In Your Library", lines: ["\(a.albums.count) album\(a.albums.count == 1 ? "" : "s") · \(a.songCount) songs"],
+                ResultRow(title: String(localized: "In Your Library"), lines: [Format.albums(a.albums.count) + " · " + Format.songs(a.songCount)],
                           art: .artist(a.artworkPath)) { router.go(.artist(a.id)) }
             }
             ForEach(releases) { r in
@@ -476,11 +476,11 @@ struct CatalogArtistView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(AppBackground())
-        .navigationTitle(name)
+        .navigationTitle(name.shownName)
         .overlay {
             if !loaded { ProgressView() }
-            else if let error, releases.isEmpty { EmptyState(title: "The catalog did not answer", systemImage: "wifi.slash", message: error) }
-            else if releases.isEmpty { EmptyState(title: "Nothing by \(name)", systemImage: "music.microphone", message: "The catalog has no release under this name.") }
+            else if let error, releases.isEmpty { EmptyState(title: String(localized: "The catalog did not answer"), systemImage: "wifi.slash", message: error) }
+            else if releases.isEmpty { EmptyState(title: String(localized: "Nothing by \(name.shownName)"), systemImage: "music.microphone", message: String(localized: "The catalog has no release under this name.")) }
         }
         .task { if !loaded { await load() } }
     }
@@ -529,12 +529,12 @@ struct RecentSearch: Codable, Identifiable, Hashable {
         let what: String
         switch kind {
         case .words: return []
-        case .artist, .catalogArtist: what = "Artist"
-        case .album, .release: what = "Album"
-        case .playlist, .applePlaylist: what = "Playlist"
-        case .song: what = "Song"
+        case .artist, .catalogArtist: what = String(localized: "Artist")
+        case .album, .release: what = String(localized: "Album")
+        case .playlist, .applePlaylist: what = String(localized: "Playlist")
+        case .song: what = String(localized: "Song")
         }
-        return [[what, artist].compactMap { $0 }.joined(separator: " · ")] + (mine ? ["From Your Library"] : [])
+        return [[what, artist?.shownName].compactMap { $0 }.joined(separator: " · ")] + (mine ? [String(localized: "From Your Library")] : [])
     }
 
     var release: CatalogRelease {

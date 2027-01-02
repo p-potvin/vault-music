@@ -355,7 +355,11 @@ final class Player {
     private func failed(_ song: Song, _ message: String?) {
         guard current?.id == song.id else { return }
         failures += 1
-        Toasts.shared.show("“\(song.title)” could not play\(message.map { ": \($0)" } ?? "")", style: .error)
+        if let message {
+            Toasts.shared.show("“\(song.title)” could not play: \(message)", style: .error)
+        } else {
+            Toasts.shared.show("“\(song.title)” could not play", style: .error)
+        }
         if failures < 4 && hasNext {
             Task {
                 try? await Task.sleep(for: .seconds(1))
@@ -421,8 +425,8 @@ final class Player {
         guard let s = current else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: s.title,
-            MPMediaItemPropertyArtist: s.artist,
-            MPMediaItemPropertyAlbumTitle: s.album,
+            MPMediaItemPropertyArtist: s.artist.shownName,
+            MPMediaItemPropertyAlbumTitle: s.album.shownName,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,

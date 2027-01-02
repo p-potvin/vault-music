@@ -26,8 +26,13 @@
 		300000000000000000000011 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* Theme.swift */; };
 		300000000000000000000012 /* VaultMusicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* VaultMusicApp.swift */; };
 		300000000000000000000013 /* AppleImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000013 /* AppleImport.swift */; };
+		300000000000000000000014 /* ServerText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* ServerText.swift */; };
 		300000000000000000000065 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000065 /* LaunchScreen.storyboard */; };
+		30000000000000000000006A /* LaunchScreenFrench.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000006A /* LaunchScreenFrench.storyboard */; };
 		300000000000000000000066 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000066 /* Assets.xcassets */; };
+		300000000000000000000067 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000067 /* Localizable.xcstrings */; };
+		300000000000000000000068 /* Server.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000068 /* Server.xcstrings */; };
+		300000000000000000000069 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000069 /* InfoPlist.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -51,9 +56,14 @@
 		200000000000000000000011 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		200000000000000000000012 /* VaultMusicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultMusicApp.swift; sourceTree = "<group>"; };
 		200000000000000000000013 /* AppleImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleImport.swift; sourceTree = "<group>"; };
+		200000000000000000000014 /* ServerText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerText.swift; sourceTree = "<group>"; };
 		200000000000000000000064 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		200000000000000000000065 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		20000000000000000000006A /* LaunchScreenFrench.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreenFrench.storyboard; sourceTree = "<group>"; };
 		200000000000000000000066 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		200000000000000000000067 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		200000000000000000000068 /* Server.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Server.xcstrings; sourceTree = "<group>"; };
+		200000000000000000000069 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -97,9 +107,14 @@
 				200000000000000000000011 /* Theme.swift */,
 				200000000000000000000012 /* VaultMusicApp.swift */,
 				200000000000000000000013 /* AppleImport.swift */,
+				200000000000000000000014 /* ServerText.swift */,
 				200000000000000000000064 /* Info.plist */,
 				200000000000000000000065 /* LaunchScreen.storyboard */,
+				20000000000000000000006A /* LaunchScreenFrench.storyboard */,
 				200000000000000000000066 /* Assets.xcassets */,
+				200000000000000000000067 /* Localizable.xcstrings */,
+				200000000000000000000068 /* Server.xcstrings */,
+				200000000000000000000069 /* InfoPlist.xcstrings */,
 			);
 			path = VaultMusic;
 			sourceTree = "<group>";
@@ -153,6 +168,8 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				fr,
+				"fr-CA",
 				Base,
 			);
 			mainGroup = 100000000000000000000003;
@@ -171,7 +188,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				300000000000000000000065 /* LaunchScreen.storyboard in Resources */,
+				30000000000000000000006A /* LaunchScreenFrench.storyboard in Resources */,
 				300000000000000000000066 /* Assets.xcassets in Resources */,
+				300000000000000000000067 /* Localizable.xcstrings in Resources */,
+				300000000000000000000068 /* Server.xcstrings in Resources */,
+				300000000000000000000069 /* InfoPlist.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -201,6 +222,7 @@
 				300000000000000000000011 /* Theme.swift in Sources */,
 				300000000000000000000012 /* VaultMusicApp.swift in Sources */,
 				300000000000000000000013 /* AppleImport.swift in Sources */,
+				300000000000000000000014 /* ServerText.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -271,9 +293,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = ca.vaultwares.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -297,9 +320,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = ca.vaultwares.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

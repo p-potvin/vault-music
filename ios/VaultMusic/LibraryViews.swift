@@ -26,7 +26,7 @@ struct LibraryHomeView: View {
                 row("Requests", "icloud.and.arrow.down", .requests, count: nil)
 
                 if !library.recentlyAdded.isEmpty {
-                    ShelfHeader(title: "Recents", route: .recentlyAdded)
+                    ShelfHeader(title: String(localized: "Recents"), route: .recentlyAdded)
                         .padding(.top, 26)
                         .padding(.bottom, 12)
                     LazyVGrid(columns: CardMetrics(sizeClass: sizeClass).columns, spacing: 22) {
@@ -36,7 +36,7 @@ struct LibraryHomeView: View {
                 }
 
                 if case .failed(let why) = library.phase {
-                    EmptyState(title: "Library unavailable", systemImage: "wifi.slash", message: why)
+                    EmptyState(title: String(localized: "Library unavailable"), systemImage: "wifi.slash", message: why)
                 } else if library.phase == .loading && library.songs.isEmpty {
                     ProgressView("Loading the library…").frame(maxWidth: .infinity).padding(40)
                 }
@@ -54,7 +54,7 @@ struct LibraryHomeView: View {
         .refreshable { await library.reload() }
     }
 
-    private func row(_ title: String, _ icon: String, _ route: Route, count: Int?) -> some View {
+    private func row(_ title: LocalizedStringKey, _ icon: String, _ route: Route, count: Int?) -> some View {
         NavigationLink(value: route) {
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
@@ -109,11 +109,11 @@ struct SongsView: View {
         let list = songs
         List {
             if query.isEmpty {
-                PlayShuffleButtons(songs: list, context: .library, name: "Songs")
+                PlayShuffleButtons(songs: list, context: .library, name: String(localized: "Songs"))
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
             }
-            SongList(songs: list, context: .library, name: "Songs")
+            SongList(songs: list, context: .library, name: String(localized: "Songs"))
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -121,7 +121,7 @@ struct SongsView: View {
         .navigationTitle("Songs")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Find in Songs")
         .toolbar { SortMenu(selection: $sort) }
-        .overlay { if library.songs.isEmpty { EmptyState(title: "No Songs", systemImage: "music.note") } }
+        .overlay { if library.songs.isEmpty { EmptyState(title: String(localized: "No Songs"), systemImage: "music.note") } }
     }
 }
 
@@ -131,7 +131,7 @@ struct SortMenu<S: Hashable & Identifiable & RawRepresentable & CaseIterable>: T
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Picker("Sort By", selection: $selection) {
-                    ForEach(S.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(S.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
                 }
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
@@ -176,7 +176,7 @@ struct AlbumsView: View {
         .navigationTitle("Albums")
         .searchable(text: $query, prompt: "Find in Albums")
         .toolbar { SortMenu(selection: $sort) }
-        .overlay { if library.albums.isEmpty { EmptyState(title: "No Albums", systemImage: "square.stack") } }
+        .overlay { if library.albums.isEmpty { EmptyState(title: String(localized: "No Albums"), systemImage: "square.stack") } }
     }
 }
 
@@ -209,8 +209,8 @@ struct ArtistsView: View {
                         .frame(width: 52, height: 52)
                         .clipShape(Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(artist.name).font(.body)
-                        Text("\(artist.albums.count) album\(artist.albums.count == 1 ? "" : "s") · \(artist.songCount) songs")
+                        Text(artist.name.shownName).font(.body)
+                        Text(verbatim: Format.albums(artist.albums.count) + " · " + Format.songs(artist.songCount))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -223,7 +223,7 @@ struct ArtistsView: View {
         .background(AppBackground())
         .navigationTitle("Artists")
         .searchable(text: $query, prompt: "Find in Artists")
-        .overlay { if library.artists.isEmpty { EmptyState(title: "No Artists", systemImage: "music.microphone") } }
+        .overlay { if library.artists.isEmpty { EmptyState(title: String(localized: "No Artists"), systemImage: "music.microphone") } }
     }
 }
 
@@ -234,11 +234,11 @@ struct FavoritesView: View {
         let songs = library.favorites
         List {
             if !songs.isEmpty {
-                PlayShuffleButtons(songs: songs, context: .favorites, name: "Favorite Songs")
+                PlayShuffleButtons(songs: songs, context: .favorites, name: String(localized: "Favorite Songs"))
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
             }
-            SongList(songs: songs, context: .favorites, name: "Favorite Songs")
+            SongList(songs: songs, context: .favorites, name: String(localized: "Favorite Songs"))
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -246,7 +246,7 @@ struct FavoritesView: View {
         .navigationTitle("Favorite Songs")
         .overlay {
             if songs.isEmpty {
-                EmptyState(title: "No Favorites", systemImage: "star", message: "Songs you favorite show here, on every device of this server.")
+                EmptyState(title: String(localized: "No Favorites"), systemImage: "star", message: String(localized: "Songs you favorite show here, on every device of this server."))
             }
         }
     }
@@ -262,13 +262,13 @@ struct DownloadedView: View {
         let songs = downloads.songs.map { library.song(id: $0.id) ?? $0 }
         List {
             if !songs.isEmpty {
-                PlayShuffleButtons(songs: songs, context: .downloads, name: "Downloaded")
+                PlayShuffleButtons(songs: songs, context: .downloads, name: String(localized: "Downloaded"))
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
             }
-            SongList(songs: songs, context: .downloads, name: "Downloaded")
+            SongList(songs: songs, context: .downloads, name: String(localized: "Downloaded"))
             if !songs.isEmpty {
-                Text("\(songs.count) songs · \(Format.bytes(downloads.totalBytes)) on this \(DeviceKind.name)")
+                Text("\(Format.songs(songs.count)) · \(Format.bytes(downloads.totalBytes)) on this \(DeviceKind.name)")
                     .font(.footnote).foregroundStyle(.secondary)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
@@ -289,8 +289,8 @@ struct DownloadedView: View {
         }
         .overlay {
             if songs.isEmpty {
-                EmptyState(title: "Nothing Downloaded", systemImage: "arrow.down.circle",
-                           message: "Download songs, albums or playlists to play them when the server is out of reach.")
+                EmptyState(title: String(localized: "Nothing Downloaded"), systemImage: "arrow.down.circle",
+                           message: String(localized: "Download songs, albums or playlists to play them when the server is out of reach."))
             }
         }
     }
@@ -308,7 +308,7 @@ struct AlbumDetailView: View {
         if let album = library.album(id: albumID) {
             content(album)
         } else {
-            EmptyState(title: "Album not found", systemImage: "square.stack", message: "It may have been moved or deleted on the server.")
+            EmptyState(title: String(localized: "Album not found"), systemImage: "square.stack", message: String(localized: "It may have been moved or deleted on the server."))
         }
     }
 
@@ -321,11 +321,11 @@ struct AlbumDetailView: View {
                     .frame(width: sizeClass == .regular ? 320 : 270)
                     .padding(.top, 8)
                 VStack(spacing: 4) {
-                    Text(album.title).font(.title2.bold()).multilineTextAlignment(.center)
+                    Text(album.title.shownName).font(.title2.bold()).multilineTextAlignment(.center)
                     Button {
                         router.go(library.artistRoute(album.artist))
                     } label: {
-                        Text(album.artist).font(.title3).foregroundStyle(Theme.accent)
+                        Text(album.artist.shownName).font(.title3).foregroundStyle(Theme.accent)
                     }
                     .buttonStyle(.plain)
                     Text([album.genre, album.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
@@ -365,7 +365,7 @@ struct AlbumDetailView: View {
 
             if let artist = library.artist(named: album.artist), artist.albums.count > 1 {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("More by \(artist.name)").font(.title3.bold())
+                    Text("More by \(artist.name.shownName)").font(.title3.bold())
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 14) {
                             ForEach(artist.albums.filter { $0.id != album.id }) { AlbumCard(album: $0, width: 140) }
@@ -402,7 +402,7 @@ struct ArtistDetailView: View {
         if let artist = library.artist(id: artistID) {
             content(artist)
         } else {
-            EmptyState(title: "Artist not found", systemImage: "music.microphone")
+            EmptyState(title: String(localized: "Artist not found"), systemImage: "music.microphone")
         }
     }
 
@@ -424,7 +424,7 @@ struct ArtistDetailView: View {
                         .overlay(LinearGradient(colors: [.clear, Theme.background.opacity(0.4), Theme.background],
                                                 startPoint: .top, endPoint: .bottom))
                     HStack(alignment: .bottom) {
-                        Text(artist.name).font(.largeTitle.bold()).lineLimit(2).shadow(radius: 8)
+                        Text(artist.name.shownName).font(.largeTitle.bold()).lineLimit(2).shadow(radius: 8)
                         Spacer()
                         Button {
                             Haptics.tap()
@@ -434,7 +434,7 @@ struct ArtistDetailView: View {
                         }
                         .buttonStyle(.glassProminent)
                         .buttonBorderShape(.circle)
-                        .accessibilityLabel("Shuffle \(artist.name)")
+                        .accessibilityLabel("Shuffle \(artist.name.shownName)")
                     }
                     .padding(20)
                 }
@@ -464,7 +464,7 @@ struct ArtistDetailView: View {
                 if !genres.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("About").font(.title2.bold())
-                        Text("\(artist.albums.count) albums · \(artist.songCount) songs · \(genres.prefix(3).joined(separator: ", "))")
+                        Text(verbatim: [Format.albums(artist.albums.count), Format.songs(artist.songCount), genres.prefix(3).joined(separator: ", ")].joined(separator: " · "))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 20)
@@ -553,7 +553,7 @@ struct PlaylistRow: View {
             PlaylistCover(playlist: playlist).frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 2) {
                 Text(playlist.name).lineLimit(1)
-                Text("\(songs.count) songs\(playlist.ownerName.map { " · \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: Format.songs(songs.count) + (playlist.ownerName.map { " · \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
     }
@@ -586,7 +586,7 @@ struct PlaylistDetailView: View {
         if let pl = library.playlist(id: playlistID) {
             content(pl)
         } else {
-            EmptyState(title: "Playlist not found", systemImage: "music.note.list")
+            EmptyState(title: String(localized: "Playlist not found"), systemImage: "music.note.list")
         }
     }
 
@@ -747,12 +747,12 @@ struct RequestsView: View {
                         .frame(width: 28)
                         .symbolEffect(.pulse, isActive: r.status == "searching" || r.status == "downloading")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.name).lineLimit(2)
-                        Text([r.kind.capitalized, r.title != nil || r.album != nil ? r.artist : nil, r.status.replacingOccurrences(of: "-", with: " ")]
+                        Text(r.name.shownName).lineLimit(2)
+                        Text([ServerText.requestKind(r.kind), r.title != nil || r.album != nil ? r.artist.shownName : nil, ServerText.requestStatus(r.status)]
                             .compactMap { $0 }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary)
                         if let e = r.error, !e.isEmpty, r.status == "failed" || r.status == "not-found" {
-                            Text(e).font(.caption2).foregroundStyle(Theme.danger.opacity(0.85)).lineLimit(2)
+                            Text(ServerText.line(e)).font(.caption2).foregroundStyle(Theme.danger.opacity(0.85)).lineLimit(2)
                         }
                     }
                 }
@@ -770,8 +770,8 @@ struct RequestsView: View {
         .navigationTitle("Requests")
         .overlay {
             if loading && requests.isEmpty { ProgressView() }
-            else if let error, requests.isEmpty { EmptyState(title: "Requests unavailable", systemImage: "wifi.slash", message: error) }
-            else if requests.isEmpty { EmptyState(title: "No Requests", systemImage: "icloud.and.arrow.down", message: "Albums and songs you ask for show here.") }
+            else if let error, requests.isEmpty { EmptyState(title: String(localized: "Requests unavailable"), systemImage: "wifi.slash", message: error) }
+            else if requests.isEmpty { EmptyState(title: String(localized: "No Requests"), systemImage: "icloud.and.arrow.down", message: String(localized: "Albums and songs you ask for show here.")) }
         }
         .refreshable { await load() }
         .task { await load() }

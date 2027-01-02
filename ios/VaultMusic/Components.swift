@@ -47,7 +47,7 @@ struct SongRow: View {
                     }
                 }
                 if let sub = subtitle ?? (showArtwork ? song.artist : nil) {
-                    Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(sub.shownName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,8 +158,8 @@ struct SongPreview: View {
                 .frame(width: 260, height: 260)
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).font(.headline).lineLimit(2)
-                Text(song.artist).foregroundStyle(Theme.accent).lineLimit(1)
-                Text([song.album, song.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                Text(song.artist.shownName).foregroundStyle(Theme.accent).lineLimit(1)
+                Text([song.album.shownName, song.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
@@ -254,8 +254,8 @@ struct AlbumCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 ArtworkView(path: album.artworkPath, fallbackPath: album.fallbackArtworkPath, name: album.title, cornerRadius: 10)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(album.title).font(.subheadline.weight(.medium)).lineLimit(1).foregroundStyle(.primary)
-                    Text(subtitle ?? album.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(album.title.shownName).font(.subheadline.weight(.medium)).lineLimit(1).foregroundStyle(.primary)
+                    Text(subtitle ?? album.artist.shownName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(width: width)
@@ -272,8 +272,8 @@ struct AlbumPreview: View {
         VStack(alignment: .leading, spacing: 10) {
             ArtworkView(path: album.artworkPath, fallbackPath: album.fallbackArtworkPath, name: album.title, cornerRadius: 10)
                 .frame(width: 260, height: 260)
-            Text(album.title).font(.headline).lineLimit(2)
-            Text(album.artist).foregroundStyle(Theme.accent).lineLimit(1)
+            Text(album.title.shownName).font(.headline).lineLimit(2)
+            Text(album.artist.shownName).foregroundStyle(Theme.accent).lineLimit(1)
             Text(Format.songsAndLength(album.songs)).font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
@@ -383,7 +383,7 @@ struct ShuffleAddButtons: View {
         }
     }
 
-    private func face(_ title: String, _ icon: String) -> some View {
+    private func face(_ title: LocalizedStringKey, _ icon: String) -> some View {
         Label(title, systemImage: icon)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -555,8 +555,8 @@ struct OfflineBanner: View {
             HStack(spacing: 10) {
                 Image(systemName: "wifi.exclamationmark").foregroundStyle(Theme.gold)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(library.server?.name ?? "The server") is out of reach").font(.subheadline.weight(.semibold))
-                    Text("\(why). The \(downloads.saved.count) downloaded songs play.").font(.caption).foregroundStyle(.secondary)
+                    Text("\(library.server?.name ?? String(localized: "The server")) is out of reach").font(.subheadline.weight(.semibold))
+                    Text(verbatim: "\(why). " + String(localized: "The \(downloads.saved.count) downloaded songs play.")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Retry") { Task { await library.reload() } }.buttonStyle(.glass).controlSize(.small)

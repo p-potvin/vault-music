@@ -85,6 +85,26 @@ count, last play and the 0 to 5 star rating. It has no "favorite": songs of the 
 again after an interruption. The playlists show in Playlists > Apple Music, read only; a tap on a song that is not in the
 library requests it.
 
+## Languages (1.3.0)
+
+English and French. The app is in the phone's language (or the one picked for it in Settings > Apps > Vault Music >
+Language); any language but French gives English. Three string catalogs, written by hand:
+
+- `Localizable.xcstrings`: the app's own texts, keyed by the English. A literal in `Text`, `Label`, `Button`… is looked
+  up by itself; a text that goes through a `String` needs `String(localized: "…")`. Counts are one key with plural forms
+  (`%lld songs`: `Format.songs`).
+- `Server.xcstrings`: what the server writes in English (taste page titles, credits, request states and reasons),
+  translated by `ServerText.swift`. A text it does not know is shown as it came.
+- `InfoPlist.xcstrings`: the two permission questions, and the launch screen's file: iOS shows a launch storyboard as it
+  is, so French has its own (`LaunchScreenFrench.storyboard`, the same but for its line).
+
+"Unknown Artist" / "Unknown Album" are data (compared, sent to the server): they stay English there and are translated on
+screen by `shownName` (`ServerText.swift`). Use it wherever an artist's or album's name is shown.
+
+The French is Quebec French, the same text under `fr-CA` and `fr` (with `fr-CA` alone, a phone set to French (France)
+could fall back to English). `node tests/ios_strings_test.js` fails on a text no catalog has, a missing translation, or
+other placeholders than the English. Still English: genres, and server errors not in `Server.xcstrings`.
+
 ## Adding a source file
 
 `VaultMusic.xcodeproj/project.pbxproj` is written by hand: a new `.swift` file needs a PBXFileReference, a

@@ -28,7 +28,7 @@ struct NowPlayingView: View {
                     compactLayout(song)
                 }
             } else {
-                EmptyState(title: "Not Playing", systemImage: "music.note")
+                EmptyState(title: String(localized: "Not Playing"), systemImage: "music.note")
             }
         }
         .preferredColorScheme(.dark)
@@ -131,7 +131,7 @@ struct NowPlayingView: View {
             if v.translation.width < -60 { player.next() } else if v.translation.width > 60 { player.previous() }
             else if v.translation.height > 80 { dismiss() }
         })
-        .accessibilityLabel("Artwork for \(song.album)")
+        .accessibilityLabel("Artwork for \(song.album.shownName)")
     }
 
     private func titleRow(_ song: Song) -> some View {
@@ -141,7 +141,7 @@ struct NowPlayingView: View {
                     .font(.title3.bold())
                     .lineLimit(1)
                 Button { goToArtist(song) } label: {
-                    Text(song.artist).font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                    Text(song.artist.shownName).font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
                 }
                 .buttonStyle(.plain)
             }
@@ -161,7 +161,7 @@ struct NowPlayingView: View {
             .onTapGesture { mode = .art }
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).font(.headline).lineLimit(1)
-                Text(song.artist).font(.subheadline).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                Text(song.artist.shownName).font(.subheadline).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             favoriteButton(song)
@@ -310,7 +310,7 @@ struct ScrubberView: View {
                 Text(Format.time(time))
                 Spacer()
                 if let q = player.current?.codec?.uppercased(), !q.isEmpty {
-                    Text(["FLAC", "ALAC", "WAV"].contains(q) ? "Lossless" : q)
+                    Text(["FLAC", "ALAC", "WAV"].contains(q) ? String(localized: "Lossless") : q)
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Color.white.opacity(0.12), in: .capsule)
@@ -543,7 +543,7 @@ struct CreditsBlock: View {
             Text("Credits").font(.title3.bold())
             ForEach(credits.sections) { s in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.role.capitalized).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
+                    Text(ServerText.role(s.role)).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
                     Text(s.people.map(\.name).joined(separator: ", ")).font(.subheadline)
                 }
             }
@@ -581,7 +581,7 @@ struct QueueView: View {
                         .buttonStyle(.glass)
                         .tint(player.repeatMode != .off ? Theme.accent : nil)
                         .foregroundStyle(player.repeatMode != .off ? .white : .white.opacity(0.7))
-                        .accessibilityLabel("Repeat \(player.repeatMode.rawValue)")
+                        .accessibilityLabel(player.repeatMode == .one ? "Repeat one" : player.repeatMode == .all ? "Repeat all" : "Repeat off")
                     }
                 }
             }
@@ -612,7 +612,7 @@ struct QueueView: View {
                         queueRow(s).onTapGesture { player.jumpToUpcoming(i) }
                     }
                 } header: {
-                    Text(player.contextName.isEmpty ? "Continue Playing" : "Continue Playing from \(player.contextName)")
+                    Text(player.contextName.isEmpty ? "Continue Playing" : "Continue Playing from \(player.contextName.shownName)")
                         .foregroundStyle(.white.opacity(0.6))
                 }
             }
@@ -631,7 +631,7 @@ struct QueueView: View {
             ArtworkView(path: s.artworkPath, name: s.album, cornerRadius: 5).frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(s.artist).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                Text(s.artist.shownName).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
             }
             Spacer()
         }
